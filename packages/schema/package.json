@@ -26,7 +26,7 @@
     "typescript": "catalog:",
     "vite-plus": "catalog:",
     "jscpd": "5.4.3",
-    "knip": "6.45.1"
+    "knip": "6.48.0"
   },
   "private": true
 }
