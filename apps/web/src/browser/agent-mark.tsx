@@ -2,6 +2,7 @@ const LETTER: Record<string, string> = {
   agy: 'A',
   'claude-code': 'C',
   codex: 'X',
+  copilot: 'CP',
   dim: 'DM',
   dsh: 'D',
   grok: 'G',

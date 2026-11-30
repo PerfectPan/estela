@@ -6,6 +6,7 @@ const AGENT_NAMES: Record<string, string> = {
   agy: 'Antigravity CLI',
   'claude-code': 'Claude Code',
   codex: 'Codex',
+  copilot: 'GitHub Copilot CLI',
   dim: 'DimCode',
   dsh: 'DeepSeek Harness',
   grok: 'Grok',

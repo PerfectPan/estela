@@ -63,6 +63,7 @@ Anything a log does not record is shown as `unavailable`, never estimated.
 | DeepSeek Harness | `~/.dsh/sessions/` |
 | DimCode | `~/.dimcode/v2/dimcode.sqlite` |
 | Gemini CLI | `~/.gemini/tmp/` |
+| GitHub Copilot CLI | `~/.copilot/session-state/` |
 | Grok | `~/.grok/sessions/` |
 | Kimi Code | `~/.kimi-code/sessions/` |
 | OpenCode | `~/.local/share/opencode/opencode.db` |

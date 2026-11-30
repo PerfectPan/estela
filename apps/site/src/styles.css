@@ -62,6 +62,7 @@
   --ring: color-mix(in srgb, var(--kind-request) 50%, transparent);
   --agent-claude-code: #c15f3c;
   --agent-codex: var(--foreground);
+  --agent-copilot: #167970;
   --agent-dsh: #3355e6;
   --agent-grok: #5a6169;
   --agent-gemini-cli: #286599;
@@ -104,6 +105,7 @@
   --ring: color-mix(in srgb, var(--kind-request) 55%, transparent);
   --agent-claude-code: #d97757;
   --agent-codex: var(--foreground);
+  --agent-copilot: #2ec4b6;
   --agent-dsh: #6b85ff;
   --agent-grok: var(--muted-foreground);
   --agent-gemini-cli: #4796e3;

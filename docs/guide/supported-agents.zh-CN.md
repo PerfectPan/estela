@@ -1,10 +1,10 @@
 > 中文阅读版。以英文原文 docs/guide/supported-agents.md 为准。
 
-<!-- source-blob: e69b195be2fa689a5cc829b0f3e1e076ae1ac758 -->
+<!-- source-blob: 6bda04d9a6be232595b5c875b267c8e11e752b08 -->
 
 # 支持的代理
 
-Estela 读取十二个代理的日志。读取器位于 [`@rivus/agent-kit`](https://www.npmjs.com/package/@rivus/agent-kit) 0.27.0 中，已打包进 CLI。
+Estela 读取十三个代理的日志。读取器位于 [`@rivus/agent-kit`](https://www.npmjs.com/package/@rivus/agent-kit) 0.28.0 中，已打包进 CLI。
 
 ## 会话位置
 
@@ -16,6 +16,7 @@ Estela 读取十二个代理的日志。读取器位于 [`@rivus/agent-kit`](htt
 | DeepSeek Harness | `~/.dsh/sessions/<cwd>/<session-id>/session.v4.jsonl.zstd` | `DSH_HOME` |
 | DimCode | `~/.dimcode/v2/dimcode.sqlite` | `DIMCODE_HOME` |
 | Gemini CLI | `~/.gemini/tmp/**/chats/*.jsonl`，以及没有同目录 `.jsonl` 文件的旧版 `*.json` 对话 | `GEMINI_CLI_HOME` |
+| GitHub Copilot CLI | `~/.copilot/session-state/<session-id>/events.jsonl` | `COPILOT_HOME` |
 | Grok | `~/.grok/sessions/<cwd>/<session-id>/` | `GROK_HOME` |
 | Kimi Code | `~/.kimi-code/sessions/<work-dir>/<session-id>/agents/main/wire.jsonl` | `KIMI_CODE_HOME` |
 | OpenCode | `~/.local/share/opencode/opencode.db` | `XDG_DATA_HOME` |
@@ -35,17 +36,18 @@ Estela 能展示什么取决于代理写入日志的内容。下表依据各读�
 
 | 代理 | 测试版本 | 系统提示词 | 工具定义 | 用量 | 缓存 Token 类别 | 子代理 | 上下文压缩 | 时长 | 钩子 |
 |---|---|---|---|---|---|---|---|---|---|
-| Antigravity CLI | 1.5.10 | 未读取 | 未读取 | 按请求 | 仅读取 | 未读取 | 是，不含 Token 数 | 未读取 | 未读取 |
+| Antigravity CLI | 1.5.10 | 未读取 | 未读取 | 按请求 | 仅读取 | 是 | 是，不含 Token 数 | 未读取 | 未读取 |
 | Claude Code | 未记录 | 来自提示词快照（Claude Code 2.1.268 及更高版本） | 来自提示词快照（2.1.268 及更高版本） | 按请求 | 读取、写入（5 分钟和 1 小时） | 是 | 是，含压缩前后 Token 数 | 是 | 是 |
 | Codex | 未记录 | 当 rollout 有记录时（较旧的 rollout 不记录） | 当 rollout 有记录时 | 按请求 | 读取，有记录时含写入 | 是 | 是，含压缩前 Token 数 | 是 | 是 |
 | DeepSeek Harness | 格式 v4（代理版本未记录） | 是 | 是 | 按请求 | 读取、写入 | 是（本地子代理） | 是，含 Token 数 | 是 | 是 |
-| DimCode | 0.5.27 | 未读取 | 未读取 | 按用量记录（见下文） | 读取、写入 | 未读取 | 未读取 | 按运行 | 未读取 |
+| DimCode | 0.5.27 | 未读取 | 未读取 | 按用量记录（见下文） | 读取、写入 | 是 | 是，含 Token 数 | 按运行 | 未读取 |
 | Gemini CLI | 未记录 | 未记录 | 未记录 | 按请求 | 仅读取 | 未记录 | 是，含 Token 数 | 未记录 | 未记录 |
+| GitHub Copilot CLI | 1.0.114（格式 v1） | 是 | 未记录 | 按请求 | 读取、写入 | 是 | 是，含 Token 数 | 是 | 是 |
 | Grok | 格式 v1（代理版本未记录） | 当会话目录包含提示词文件时 | 当会话目录包含工具文件时 | 按轮次（见下文） | 读取、写入 | 是 | 是，含 Token 数 | 是 | 是 |
 | Kimi Code | 2.6.0（wire 协议 1.5） | 是 | 当 wire 有记录时 | 按请求 | 读取、写入 | 是 | 是，含 Token 数 | 是 | 是 |
 | OpenCode | 未记录 | 未记录 | 未记录 | 按请求 | 读取、写入 | 是 | 是，含压缩前 Token 数 | 是 | 未记录 |
-| Pi | 格式 v3（代理版本未记录） | 未记录 | 未记录 | 按请求 | 读取、写入 | 未记录 | 是，含 Token 数 | 未记录 | 未记录 |
-| Qoder CLI | 1.1.88 | 未读取 | 未读取 | 按请求 | 读取、写入（5 分钟和 1 小时） | 是 | 是，不含 Token 数 | 未读取 | 未读取 |
+| Pi | 格式 v3（代理版本未记录） | 当系统消息有记录时 | 当系统消息有记录时 | 按请求 | 读取、写入 | 未记录 | 是，含 Token 数 | 未记录 | 未记录 |
+| Qoder CLI | 1.1.88 | 未读取 | 未读取 | 按请求 | 读取、写入（5 分钟和 1 小时） | 是 | 是，含 Token 数 | 未读取 | 是 |
 | ZCode | 未记录 | 按对话 | 未读取 | 按请求 | 读取、写入 | 是 | 是，含 Token 数 | 是 | 未读取 |
 
 Estela 读取每个代理的请求、Token 用量和模型产生的推理文本。只要代理记录了缓存读取和缓存写入类别，请求的输入 Token 就包含这些类别。

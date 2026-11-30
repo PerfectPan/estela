@@ -1,6 +1,6 @@
 > 中文阅读版。以英文原文 README.md 为准。
 
-<!-- source-blob: d1d9970101f7160dbf9be1b32c9a90dda2293ac6 -->
+<!-- source-blob: a17040baa4c2980b424e2311363950521b55cad0 -->
 
 <p align="center">
   <a href="README.md">English</a> · <strong>简体中文</strong>
@@ -67,6 +67,7 @@ npx @rivus/estela
 | DeepSeek Harness | `~/.dsh/sessions/` |
 | DimCode | `~/.dimcode/v2/dimcode.sqlite` |
 | Gemini CLI | `~/.gemini/tmp/` |
+| GitHub Copilot CLI | `~/.copilot/session-state/` |
 | Grok | `~/.grok/sessions/` |
 | Kimi Code | `~/.kimi-code/sessions/` |
 | OpenCode | `~/.local/share/opencode/opencode.db` |

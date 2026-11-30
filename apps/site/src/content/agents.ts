@@ -14,6 +14,12 @@ export const AGENTS = [
     home: 'CODEX_HOME',
   },
   {
+    id: 'copilot',
+    name: 'GitHub Copilot CLI',
+    paths: ['~/.copilot/session-state/<session-id>/events.jsonl'],
+    home: 'COPILOT_HOME',
+  },
+  {
     id: 'dsh',
     name: 'DeepSeek Harness',
     paths: ['~/.dsh/sessions/<cwd>/<session-id>/session.v4.jsonl.zstd'],

@@ -1,6 +1,6 @@
 # @rivus/estela
 
-A local viewer for agent sessions: every request, what the model saw, and what it cost. It lists the sessions of Antigravity CLI, Claude Code, Codex, DeepSeek Harness, DimCode, Gemini CLI, Grok, Kimi Code, OpenCode, Pi, Qoder CLI, and ZCode on this machine, opens one in a workspace in your browser, and rebuilds the context the model received at any event. Anything a log does not record is shown as `unavailable`, never estimated.
+A local viewer for agent sessions: every request, what the model saw, and what it cost. It lists the sessions of Antigravity CLI, Claude Code, Codex, DeepSeek Harness, DimCode, Gemini CLI, GitHub Copilot CLI, Grok, Kimi Code, OpenCode, Pi, Qoder CLI, and ZCode on this machine, opens one in a workspace in your browser, and rebuilds the context the model received at any event. Anything a log does not record is shown as `unavailable`, never estimated.
 
 Requires Node.js 24 or later.
 
