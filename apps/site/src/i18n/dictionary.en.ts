@@ -129,7 +129,7 @@ export const en = {
   },
   agents: {
     eyebrow: 'Supported agents',
-    title: 'Twelve agents, found where they keep their sessions.',
+    title: 'Thirteen agents, found where they keep their sessions.',
     lead: "Each agent's home override applies. A folder that does not exist shows 0 sessions and the path it checked; a file that cannot be parsed is listed with the file, line, and reason.",
     grok: 'Grok records token usage per turn, so a Grok session has one request per turn.',
   },

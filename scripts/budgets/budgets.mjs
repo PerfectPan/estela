@@ -84,9 +84,10 @@ export const BUDGETS = [
     id: 'cli-mjs',
     label: 'dist/cli.mjs',
     unit: 'bytes',
-    limit: 1230 * KB,
+    limit: 1550 * KB,
     enforced: true,
-    reason: '1,023.6 kB with the MCP tools and the price snapshot (856.9 kB before them); about 20 % of headroom.',
+    reason:
+      '1,293.8 kB with @rivus/agent-kit 0.28.0 (thirteen agents including GitHub Copilot CLI, MCP tools, and the price snapshot); about 20 % of headroom.',
   },
   {
     id: 'tarball',

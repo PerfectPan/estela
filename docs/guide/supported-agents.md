@@ -1,6 +1,6 @@
 # Supported agents
 
-Estela reads the logs of twelve agents. The readers live in [`@rivus/agent-kit`](https://www.npmjs.com/package/@rivus/agent-kit) 0.27.0, bundled into the CLI.
+Estela reads the logs of thirteen agents. The readers live in [`@rivus/agent-kit`](https://www.npmjs.com/package/@rivus/agent-kit) 0.28.0, bundled into the CLI.
 
 ## Where sessions are found
 
@@ -12,6 +12,7 @@ Estela reads the logs of twelve agents. The readers live in [`@rivus/agent-kit`]
 | DeepSeek Harness | `~/.dsh/sessions/<cwd>/<session-id>/session.v4.jsonl.zstd` | `DSH_HOME` |
 | DimCode | `~/.dimcode/v2/dimcode.sqlite` | `DIMCODE_HOME` |
 | Gemini CLI | `~/.gemini/tmp/**/chats/*.jsonl`, and a legacy `*.json` chat without its `.jsonl` sibling | `GEMINI_CLI_HOME` |
+| GitHub Copilot CLI | `~/.copilot/session-state/<session-id>/events.jsonl` | `COPILOT_HOME` |
 | Grok | `~/.grok/sessions/<cwd>/<session-id>/` | `GROK_HOME` |
 | Kimi Code | `~/.kimi-code/sessions/<work-dir>/<session-id>/agents/main/wire.jsonl` | `KIMI_CODE_HOME` |
 | OpenCode | `~/.local/share/opencode/opencode.db` | `XDG_DATA_HOME` |
@@ -31,17 +32,18 @@ What Estela can show depends on what the agent writes to its log. This table com
 
 | Agent | Tested against | System prompt | Tool definitions | Usage | Cache token classes | Subagents | Compaction | Durations | Hooks |
 |---|---|---|---|---|---|---|---|---|---|
-| Antigravity CLI | 1.5.10 | not read | not read | per request | read only | not read | yes, without token counts | not read | not read |
+| Antigravity CLI | 1.5.10 | not read | not read | per request | read only | yes | yes, without token counts | not read | not read |
 | Claude Code | not recorded | from prompt snapshots (Claude Code 2.1.268 and later) | from prompt snapshots (2.1.268 and later) | per request | read, write (5-minute and 1-hour) | yes | yes, with tokens before and after | yes | yes |
 | Codex | not recorded | when the rollout records it (older rollouts do not) | when the rollout records them | per request | read, write when recorded | yes | yes, with tokens before | yes | yes |
 | DeepSeek Harness | format v4 (agent version not recorded) | yes | yes | per request | read, write | yes (local subagents) | yes, with tokens | yes | yes |
-| DimCode | 0.5.27 | not read | not read | per usage record (below) | read, write | not read | not read | per run | not read |
+| DimCode | 0.5.27 | not read | not read | per usage record (below) | read, write | yes | yes, with tokens | per run | not read |
 | Gemini CLI | not recorded | not recorded | not recorded | per request | read only | not recorded | yes, with tokens | not recorded | not recorded |
+| GitHub Copilot CLI | 1.0.114 (format v1) | yes | not recorded | per request | read, write | yes | yes, with tokens | yes | yes |
 | Grok | format v1 (agent version not recorded) | when the session folder has the prompt file | when the session folder has the tools file | per turn (below) | read, write | yes | yes, with tokens | yes | yes |
 | Kimi Code | 2.6.0 (wire protocol 1.5) | yes | when the wire records them | per request | read, write | yes | yes, with tokens | yes | yes |
 | OpenCode | not recorded | not recorded | not recorded | per request | read, write | yes | yes, with tokens before | yes | not recorded |
-| Pi | format v3 (agent version not recorded) | not recorded | not recorded | per request | read, write | not recorded | yes, with tokens | not recorded | not recorded |
-| Qoder CLI | 1.1.88 | not read | not read | per request | read, write (5-minute and 1-hour) | yes | yes, without token counts | not read | not read |
+| Pi | format v3 (agent version not recorded) | when system messages record it | when system messages record them | per request | read, write | not recorded | yes, with tokens | not recorded | not recorded |
+| Qoder CLI | 1.1.88 | not read | not read | per request | read, write (5-minute and 1-hour) | yes | yes, with tokens | not read | yes |
 | ZCode | not recorded | per conversation | not read | per request | read, write | yes | yes, with tokens | yes | not read |
 
 Estela reads requests, token usage, and the reasoning text the model produced for every agent. A request's input tokens include its cache reads and writes wherever the agent records those classes.

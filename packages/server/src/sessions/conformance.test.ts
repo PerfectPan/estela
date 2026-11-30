@@ -104,6 +104,11 @@ const PI: ConformanceSession[] = [
     records: 8,
     capabilities: ['requests', 'usage', 'compaction', 'compactionTokens'],
   },
+  {
+    path: 'prompt/session.jsonl',
+    records: 9,
+    capabilities: ['requests', 'usage', 'compaction', 'compactionTokens', 'systemPrompt', 'toolSchemas'],
+  },
   { path: 'unknown-type/session.jsonl', records: 3, capabilities: [] },
 ]
 
@@ -187,13 +192,36 @@ const GROK: ConformanceSession[] = [
   { path: 'unknown-type/updates.jsonl', records: 1, capabilities: [] },
 ]
 
-// The five agents below come with the fixtures their kit reader's own conformance suite uses, copied as they are.
+// The six agents below come with the fixtures their kit reader's own conformance suite uses, copied as they are.
+
+const COPILOT: ConformanceSession[] = [
+  {
+    path: 'session-state/sess-1/events.jsonl',
+    records: 19,
+    capabilities: [
+      'requests',
+      'usage',
+      'durations',
+      'reasoning',
+      'compaction',
+      'compactionTokens',
+      'hooks',
+      'subagents',
+      'systemPrompt',
+    ],
+  },
+]
 
 const QODER: ConformanceSession[] = [
   {
     path: 'projects/-u-me-work/s-1.jsonl',
     records: 6,
-    capabilities: ['requests', 'usage', 'reasoning', 'compaction', 'subagents'],
+    capabilities: ['requests', 'usage', 'reasoning', 'compaction', 'compactionTokens', 'subagents'],
+  },
+  {
+    path: 'projects/-u-me-work/s-hooks.jsonl',
+    records: 9,
+    capabilities: ['requests', 'usage', 'hooks'],
   },
 ]
 
@@ -231,10 +259,14 @@ const KIMI: ConformanceSession[] = [
 
 const AGY: ConformanceSession[] = [
   {
-    // Discovery lists the full transcript when the folder has both.
+    // Discovery lists the full transcript when the folder has both; `sub-1` is a lane of `conv-1`, not its own session.
     path: 'antigravity-cli/brain/conv-1/.system_generated/logs/transcript_full.jsonl',
-    records: 6,
-    capabilities: ['requests', 'usage', 'reasoning', 'compaction'],
+    files: [
+      'antigravity-cli/brain/conv-1/.system_generated/logs/transcript_full.jsonl',
+      'antigravity-cli/brain/sub-1/.system_generated/logs/transcript_full.jsonl',
+    ],
+    records: 14,
+    capabilities: ['requests', 'usage', 'reasoning', 'compaction', 'subagents'],
   },
 ]
 
@@ -285,14 +317,14 @@ const ZCODE: ConformanceSession[] = [
   },
 ]
 
-/** The kit's runner checks that each listed key is covered, so every row is listed: two messages, then two usage rows. */
+/** The kit's runner checks that each listed key is covered: messages, subagent messages, compaction, and usage rows. */
 const DIM: ConformanceSession[] = [
   {
     path: 'dimcode.sqlite',
     sessionId: 's1',
-    records: 4,
-    recordKeys: Array.from({ length: 4 }, (_, index) => `dimcode.sqlite\0${index + 1}`),
-    capabilities: ['requests', 'usage', 'durations', 'reasoning'],
+    records: 8,
+    recordKeys: Array.from({ length: 5 }, (_, index) => `dimcode.sqlite\0${index + 1}`),
+    capabilities: ['requests', 'usage', 'durations', 'reasoning', 'compaction', 'compactionTokens', 'subagents'],
   },
 ]
 
@@ -301,6 +333,7 @@ const DIM: ConformanceSession[] = [
  * the folder their home rule names.
  */
 const DISCOVERY_ROOTS: Partial<Record<string, string>> = {
+  copilot: 'session-state',
   qoder: 'projects',
   kimi: 'sessions',
   agy: 'antigravity-cli/brain',
@@ -350,6 +383,7 @@ afterAll(() => {
 const SUITES = [
   ['claude-code', CLAUDE],
   ['codex', CODEX],
+  ['copilot', COPILOT],
   ['grok', GROK],
   ['pi', PI],
   ['gemini-cli', GEMINI],
