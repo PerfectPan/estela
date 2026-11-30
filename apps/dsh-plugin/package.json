@@ -66,10 +66,10 @@
     "@rivus/estela-web": "workspace:*",
     "@tailwindcss/vite": "catalog:",
     "@types/node": "catalog:",
-    "@types/react": "^18.3.28",
+    "@types/react": "^18.3.31",
     "tinyexec": "catalog:",
     "typescript": "catalog:",
-    "vite-plugin-solid": "^2.11.15",
+    "vite-plugin-solid": "^2.11.17",
     "vite-plus": "catalog:",
     "zod": "catalog:"
   }
