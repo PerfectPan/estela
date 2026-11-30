@@ -35,12 +35,15 @@
       "groupName": "npm major"
     },
     {
-      "extends": ["packages:vitePlus"],
-      "groupName": "vite-plus toolchain"
+      "matchPackageNames": ["vite-plus"],
+      "groupName": "vite-plus toolchain",
+      "prBodyNotes": [
+        "Align the `vite` catalog alias (`@voidzero-dev/vite-plus-core`) and `apps/web`'s `rolldown` devDependency with `npm view vite-plus@<version> dependencies` and the core's bundled `rolldown` before merging."
+      ]
     },
     {
-      "description": "apps/web pins rolldown to the vite-plus core's bundledVersions.rolldown, so it moves only with a vite-plus upgrade; a standalone bump breaks the CLI build.",
-      "matchPackageNames": ["rolldown"],
+      "description": "vitest, @voidzero-dev/vite-plus-core, and apps/web's rolldown pin move only with a vite-plus upgrade; standalone bumps break peers, duplicate core, or break the CLI build.",
+      "matchPackageNames": ["vitest", "@vitest/**", "@voidzero-dev/vite-plus-core", "rolldown"],
       "enabled": false
     },
     {
