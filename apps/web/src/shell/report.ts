@@ -12,6 +12,7 @@ const sessionSummarySchema = z.object({
   requests: z.optional(z.number()),
   inputTokens: z.optional(z.number()),
   outputTokens: z.optional(z.number()),
+  tokensPerSecond: z.optional(z.number()),
   durationMs: z.optional(z.number()),
   compactions: z.optional(z.number()),
   subagents: z.optional(z.number()),

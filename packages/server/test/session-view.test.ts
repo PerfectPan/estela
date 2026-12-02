@@ -18,8 +18,11 @@ const platform = createNodePlatform()
 const claudeLoad = async (relative: string) =>
   loadSession({ agent: 'claude-code', path: fixture('claude-code', relative) }, { platform })
 
-/** Every moved fixture session, by agent and path under its conformance root. */
-const FIXTURES: readonly (readonly [string, string])[] = [
+/**
+ * Every moved fixture session, by agent, path under its conformance root, and session id for a database. The last
+ * four record a duration per request (DimCode's per run, which pairs no request), so their summaries rate them.
+ */
+const FIXTURES: readonly (readonly [string, string, string?])[] = [
   ['claude-code', 'plain/session.jsonl'],
   ['claude-code', 'compaction/session.jsonl'],
   ['claude-code', 'subagent/session.jsonl'],
@@ -38,6 +41,11 @@ const FIXTURES: readonly (readonly [string, string])[] = [
   ['codex', 'rollout-features.jsonl'],
   ['dsh', 'parent/session.v4.jsonl'],
   ['kimi', 'sessions/wd_demo_111111111111/session_demo-3/agents/main/wire.jsonl'],
+  ['copilot', 'session-state/sess-1/events.jsonl'],
+  ['dsh', 'timed/session.v4.jsonl'],
+  ['dim', 'dimcode.sqlite', 's1'],
+  ['kilo', 'kilo.db', 's1'],
+  ['qwen-code', 'projects/demo/chats/sess-1.jsonl'],
 ]
 
 /** The system and tools slots of one request's reconstruction: name, status, recording snapshot. */
@@ -51,15 +59,16 @@ describe('catalog summary equals the workspace header summary', () => {
   // The list runs the kit adapter's summarize pass through `summarizeRow`; the workspace
   // header sums the canonical `Trace` the kit's output maps to (`fold` through the TraceStore).
   // One number family: the two paths must agree on every fixture.
-  for (const [agent, relative] of FIXTURES) {
+  for (const [agent, relative, sessionId] of FIXTURES) {
     it(`${agent} ${relative}`, async () => {
       const path = fixture(agent, relative)
+      const target = { agent, path, ...(sessionId === undefined ? {} : { sessionId }) }
       // The kit's own call, with the path the server hands it.
-      const loaded = await loadTranscript(platform, { agent, path })
+      const loaded = await loadTranscript(platform, target)
       if (!loaded.ok) {
         throw new Error(`${path}: ${loaded.error._tag}`)
       }
-      const listed = await summarizeRow(platform, undefined, { agent, path })
+      const listed = await summarizeRow(platform, undefined, target)
       if (!('summary' in listed)) {
         throw new Error(`${path}: ${listed.error.reason}`)
       }
@@ -75,6 +84,25 @@ describe('catalog summary equals the workspace header summary', () => {
       })
     })
   }
+
+  it('rates a session over the requests that pair output tokens with their own duration, in both summaries', async () => {
+    const rates = async ([agent, relative, sessionId]: (typeof FIXTURES)[number]) => {
+      const target = { agent, path: fixture(agent, relative), ...(sessionId === undefined ? {} : { sessionId }) }
+      const loaded = await loadTranscript(platform, target)
+      const listed = await summarizeRow(platform, undefined, target)
+      if (!loaded.ok || !('summary' in listed)) {
+        throw new Error(relative)
+      }
+      return {
+        listed: listed.summary.tokensPerSecond,
+        folded: summaryOf(fold(transcriptToTrace(loaded.value))).tokensPerSecond,
+      }
+    }
+    // Kilo CLI's three requests pair 7 + 2 + 1 output tokens with 1000 ms each.
+    expect(await rates(['kilo', 'kilo.db', 's1'])).toEqual({ listed: 10 / 3, folded: 10 / 3 })
+    // DimCode records a duration per run, a turn's, which no request pairs.
+    expect(await rates(['dim', 'dimcode.sqlite', 's1'])).toEqual({ listed: undefined, folded: undefined })
+  })
 })
 
 describe('view rules on the loaded fixtures', () => {

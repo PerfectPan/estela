@@ -1,7 +1,14 @@
 import type { AgentListEntry, SessionListRow } from '@rivus/estela-rpc'
 import { Show } from 'solid-js'
 import { locale, translate as t } from '@/i18n/locale.ts'
-import { formatDuration, formatInOut, formatNumber, formatOptional, formatWhen } from '@/lib/format.ts'
+import {
+  formatDuration,
+  formatInOut,
+  formatNumber,
+  formatOptional,
+  formatTokensPerSecond,
+  formatWhen,
+} from '@/lib/format.ts'
 import { ContextShape } from '@/browser/context-shape.tsx'
 import { AgentMark } from '@/browser/agent-mark.tsx'
 import { Metric } from '@/components/metric.tsx'
@@ -22,6 +29,8 @@ export function SessionPreview(props: {
   const when = () => (props.row.lastActiveAt ? formatWhen(props.row.lastActiveAt, locale(), props.now) : '')
   const pair = (left: string, right: string) => (left === dash() && right === dash() ? dash() : `${left} · ${right}`)
   const inOut = () => formatInOut(props.row.inputTokens, props.row.outputTokens, dash())
+  const speed = () =>
+    props.row.tokensPerSecond === undefined ? undefined : formatTokensPerSecond(props.row.tokensPerSecond, locale())
   const shape = () => props.row.shape ?? []
 
   return (
@@ -78,6 +87,9 @@ export function SessionPreview(props: {
         />
         <Metric value={num(props.row.requests)} label={t('browser.requestsLabel')} />
         <Metric value={inOut()} label={t('browser.tokensInOut')} />
+        <Show when={speed()}>
+          {rate => <Metric value={rate()} label={t('speed.label')} title={t('speed.basis')} testId="list-speed" />}
+        </Show>
         <Metric
           value={pair(num(props.row.compactions), num(props.row.subagents))}
           label={t('browser.compactionsSubagents')}

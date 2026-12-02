@@ -1,0 +1,72 @@
+{
+  "version": 1,
+  "updated_at": "2026-11-30T00:30:00Z",
+  "agent": "teammate",
+  "sessionId": "demo__teamtask__reviewer__second",
+  "taskType": "team",
+  "origin": {
+    "source": "cli",
+    "mode": "user",
+    "sessionId": "demo__teamtask__reviewer__second",
+    "parentThreadId": "demo",
+    "subagent": "reviewer"
+  },
+  "messages": [
+    {
+      "id": "tu1",
+      "role": "user",
+      "content": "Check formatting",
+      "ts": 1796000000600
+    },
+    {
+      "id": "ta1",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "text",
+          "text": "Formatting checked."
+        }
+      ],
+      "ts": 1796000001000,
+      "modelInfo": {
+        "id": "test-model",
+        "provider": "example"
+      },
+      "metrics": {
+        "inputTokens": 20,
+        "outputTokens": 5,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 0,
+        "cost": 0.002
+      }
+    },
+    {
+      "id": "tu2",
+      "role": "user",
+      "content": "Check types",
+      "ts": 1796000001800
+    },
+    {
+      "id": "ta2",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "text",
+          "text": "Types checked."
+        }
+      ],
+      "ts": 1796000001900,
+      "modelInfo": {
+        "id": "test-model",
+        "provider": "example"
+      },
+      "metrics": {
+        "inputTokens": 40,
+        "outputTokens": 5,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 0,
+        "cost": 0.004
+      }
+    }
+  ]
+}

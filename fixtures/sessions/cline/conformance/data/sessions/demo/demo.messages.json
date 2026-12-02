@@ -1,0 +1,198 @@
+{
+  "version": 1,
+  "updated_at": "2026-11-30T01:00:00Z",
+  "agent": "lead",
+  "sessionId": "demo",
+  "origin": {
+    "source": "cli",
+    "mode": "user",
+    "sessionId": "demo",
+    "version": "3.0.76"
+  },
+  "messages": [
+    {
+      "id": "u1",
+      "role": "user",
+      "content": [
+        {
+          "type": "text",
+          "text": "Inspect the project"
+        },
+        {
+          "type": "image",
+          "data": "example",
+          "mediaType": "image/png"
+        },
+        {
+          "type": "file",
+          "path": "/work/project/README.md",
+          "content": "Example project"
+        }
+      ],
+      "ts": 1796000000000
+    },
+    {
+      "id": "a1",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "thinking",
+          "thinking": "Check the project files."
+        },
+        {
+          "type": "redacted_thinking",
+          "data": "example"
+        },
+        {
+          "type": "tool_use",
+          "id": "read-1",
+          "name": "read_file",
+          "input": {
+            "path": "README.md"
+          }
+        }
+      ],
+      "ts": 1796000001000,
+      "modelInfo": {
+        "id": "test-model",
+        "provider": "example"
+      },
+      "metrics": {
+        "inputTokens": 120,
+        "outputTokens": 20,
+        "cacheReadTokens": 40,
+        "cacheWriteTokens": 5,
+        "cost": 0.012
+      }
+    },
+    {
+      "id": "result1",
+      "role": "user",
+      "content": [
+        {
+          "type": "tool_result",
+          "tool_use_id": "read-1",
+          "name": "read_file",
+          "content": "Access denied",
+          "is_error": true
+        }
+      ],
+      "ts": 1796000001100
+    },
+    {
+      "id": "a2",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "text",
+          "text": "Read failed."
+        }
+      ],
+      "ts": 1796000001200,
+      "modelInfo": {
+        "id": "test-model",
+        "provider": "example"
+      },
+      "metrics": {
+        "inputTokens": 80,
+        "outputTokens": 5,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 0,
+        "cost": 0.008
+      },
+      "metadata": {
+        "modelToolActivities": [
+          {
+            "execution": "provider",
+            "toolCallId": "search-1",
+            "toolName": "search",
+            "input": {
+              "query": "example"
+            },
+            "output": "Found result",
+            "isError": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "compact",
+      "role": "user",
+      "content": [
+        {
+          "type": "text",
+          "text": "Context compacted"
+        }
+      ],
+      "ts": 1796000001300,
+      "metadata": {
+        "kind": "compaction",
+        "reason": "manual_compaction",
+        "displayOnly": true,
+        "displayRole": "system",
+        "usageBefore": {
+          "inputTokens": 9999
+        }
+      }
+    },
+    {
+      "id": "display",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "text",
+          "text": "Retried after a transient error"
+        }
+      ],
+      "ts": 1796000001400,
+      "metadata": {
+        "displayOnly": true,
+        "displayRole": "error"
+      }
+    },
+    {
+      "id": "u2",
+      "role": "user",
+      "content": "Summarize findings",
+      "ts": 1796000001500
+    },
+    {
+      "id": "a3",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "text",
+          "text": "Project summary."
+        }
+      ],
+      "ts": 1796000001600,
+      "modelInfo": {
+        "id": "test-model",
+        "provider": "example"
+      },
+      "metrics": {
+        "inputTokens": 10,
+        "outputTokens": 5,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 0,
+        "cost": 0.001
+      }
+    },
+    {
+      "role": "unsupported",
+      "content": []
+    },
+    {
+      "id": "unknown-part",
+      "role": "assistant",
+      "ts": 1796000001700,
+      "content": [
+        {
+          "type": "future_part",
+          "value": "retained as unknown"
+        }
+      ]
+    }
+  ],
+  "system_prompt": "Inspect project files and report findings."
+}

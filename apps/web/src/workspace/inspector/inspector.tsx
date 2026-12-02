@@ -11,7 +11,7 @@ import { cx } from '@/lib/cva'
 import { exitCode, isShortened, pretty, toolName } from '@/lib/event-text.ts'
 import { messageOf } from '@/lib/error-message.ts'
 import { createEventCache, rawFetchKey } from '@/lib/event-cache.ts'
-import { elapsedFrom, formatDuration, formatTokens } from '@/lib/format.ts'
+import { elapsedFrom, formatDuration, formatTokens, formatTokensPerSecond } from '@/lib/format.ts'
 import { costBasisText, priceVersionText, requestCostDetail, requestCostText } from '@/lib/cost-text.ts'
 import { ContextCompare } from './context-compare.tsx'
 import { INSPECTOR_TABS, type InspectorTab } from './inspector-tab.ts'
@@ -138,6 +138,7 @@ export function Inspector(props: { state: WorkspaceState; start: number; embedde
           ? t('inspector.outTokens', { value: formatTokens(request.outputTokens) })
           : '',
         request.durationMs !== undefined ? formatDuration(request.durationMs, locale()) : '',
+        request.tokensPerSecond !== undefined ? formatTokensPerSecond(request.tokensPerSecond, locale()) : '',
         finishReason ? t('common.finishReason', { reason: finishReason }) : '',
         requestCost()?.kind === 'priced' ? requestCostText(requestCost()!) : '',
       ].filter(Boolean)

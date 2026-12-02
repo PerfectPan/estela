@@ -20,8 +20,9 @@ The agent, working directory, start time, and title, then the session's numbers:
 | subagents | Subagent lanes |
 | failed tool calls | Tool results the log marks as errors |
 | list cost | The [list cost](#cost) of the session |
+| output speed (beta) | Output tokens per second over requests that record their own duration (shown only when recorded; see [Output speed](#output-speed-beta)) |
 
-A number the agent cannot record shows "—" (see [Concepts](concepts.md#capabilities)).
+A number the agent cannot record shows "—" (see [Concepts](concepts.md#capabilities)); output speed is omitted when no request records both output tokens and its own duration.
 
 ## Timeline
 
@@ -33,14 +34,14 @@ Drag across the timeline to select a time range; the ledger then shows only the 
 
 The ledger lists the events. The chips at the top show all events, only requests, only tools, or only failures. Two layouts:
 
-- **Turns** groups events under one header per turn, with the turn's prompt, request count, duration, and cost. A subagent's events sit behind one row at the tool call that started it; expand it to see them.
+- **Turns** groups events under one header per turn, with the turn's prompt, request count, duration, output speed (when recorded), and cost. A subagent's events sit behind one row at the tool call that started it; expand it to see them.
 - **Agents** groups events under one header per lane, with that lane's cost.
 
 "Dim events hidden from the model" greys out events a compaction removed. A compaction is its own row, with the tokens before and after it and how many events it removed.
 
 ## Inspector
 
-Selecting an event opens it in the inspector. Its first line shows, for a request, the model, input and output tokens, finish reason, and cost; below it the cost split by token class (see [Cost](#cost)). The tabs:
+Selecting an event opens it in the inspector. Its first line shows, for a request, the model, input and output tokens, duration, output speed (when recorded), finish reason, and cost; below it the cost split by token class (see [Cost](#cost)). The tabs:
 
 | Tab | Shows |
 |---|---|
@@ -81,6 +82,15 @@ The rules:
 - Amounts are US dollars: two decimals from a cent up, two significant digits below a cent, and `<$0.0001` below that.
 
 A report shows the same costs. The ATIF export carries them in ATIF's own cost fields ([Export formats](../reference/export-formats.md#metrics-and-cost)).
+
+## Output speed (Beta)
+
+For agents that record per-request duration alongside output tokens (OpenCode, ZCode, Kilo CLI, GitHub Copilot CLI, DeepSeek Harness, and Qwen Code), Estela shows output speed in `tok/s` as a Beta metric:
+
+- **Per request** (in the inspector): `outputTokens * 1000 / durationMs`, where `outputTokens` includes reasoning tokens when the model reports them.
+- **Per turn and per session** (in the turn header, the session header, and the session browser's preview): the sum of `outputTokens` divided by the sum of `durationMs` over the request-level records that carry both a valid output count and a positive duration. Requests missing either value, turn- or session-level usage records, and turn-duration markers (which include tool time) are excluded.
+
+When no request in a turn or session pairs output tokens with its own duration, output speed is omitted rather than shown as 0 or estimated.
 
 ## Connection
 

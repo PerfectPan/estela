@@ -26,7 +26,7 @@ const report: ReportTrace = {
     sourceFiles: ['/logs/s.jsonl'],
     view: { maxString: 4096, budgetBytes: 12_000_000, withinBudget: true },
   },
-  summary: { turns: 1, contextShape: [1, 2] },
+  summary: { turns: 1, tokensPerSecond: 42.5, contextShape: [1, 2] },
   events: [
     {
       id: 'c',

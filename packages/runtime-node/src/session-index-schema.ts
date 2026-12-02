@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite'
 import * as z from 'zod/mini'
 
 /** Bump when the table layout changes. A different `user_version` is deleted and rebuilt. */
-const INDEX_LAYOUT_VERSION = 5
+const INDEX_LAYOUT_VERSION = 6
 /**
  * node:sqlite is synchronous: a busy wait blocks the event loop. Under WAL, readers never
  * wait; a writer waits at most this long for another process's write lock, then gives up
@@ -132,6 +132,7 @@ function createSchema(db: DatabaseSync): void {
       requests INTEGER,
       tokens_in INTEGER,
       tokens_out INTEGER,
+      tokens_per_second REAL,
       duration_ms INTEGER,
       compactions INTEGER,
       subagents INTEGER,

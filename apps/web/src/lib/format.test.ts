@@ -10,6 +10,7 @@ import {
   formatOptional,
   formatPercent,
   formatTokens,
+  formatTokensPerSecond,
   formatUsd,
   formatWhen,
   relativeDay,
@@ -32,6 +33,23 @@ describe('formatTokens', () => {
     expect(formatTokens(999.5)).toBe('1k')
     expect(formatTokens(999.9)).toBe('1k')
     expect(formatTokens(0)).toBe('0')
+  })
+})
+
+describe('formatTokensPerSecond', () => {
+  it('writes one decimal with the locale grouping and the same unit in every locale', () => {
+    expect(formatTokensPerSecond(42.5, 'en')).toBe('42.5 tok/s')
+    expect(formatTokensPerSecond(45.16, 'en')).toBe('45.2 tok/s')
+    expect(formatTokensPerSecond(42, 'en')).toBe('42 tok/s')
+    expect(formatTokensPerSecond(1234.5, 'en')).toBe('1,234.5 tok/s')
+    expect(formatTokensPerSecond(42.5, 'zh-CN')).toBe('42.5 tok/s')
+  })
+
+  it('keeps two significant digits below 1 and an exact 0 as 0', () => {
+    expect(formatTokensPerSecond(0.4, 'en')).toBe('0.4 tok/s')
+    expect(formatTokensPerSecond(0.0423, 'en')).toBe('0.042 tok/s')
+    expect(formatTokensPerSecond(0.999, 'en')).toBe('1 tok/s')
+    expect(formatTokensPerSecond(0, 'en')).toBe('0 tok/s')
   })
 })
 

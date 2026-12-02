@@ -1,9 +1,11 @@
 // @vitest-environment happy-dom
+import type { SessionSummary } from '@rivus/agent-kit/transcript'
 import type { Trace } from '@rivus/estela-schema'
 import type { LoadClient } from './load-session.ts'
 import { createSignal } from 'solid-js'
 import { render } from 'solid-js/web'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
+import { en } from '@/i18n/dictionary.en.ts'
 import { TopBar } from '@/shell/top-bar.tsx'
 import { sample } from '@/testsupport/ledger-trace.ts'
 import { ErrorPanel } from './error-panel.tsx'
@@ -13,7 +15,10 @@ import { createWorkspaceState } from './workspace-state.ts'
 
 const tick = () => new Promise(resolve => setTimeout(resolve, 0))
 
-function fakeConnect(trace: Trace = sample(), options: { viewError?: string; lost?: boolean } = {}) {
+function fakeConnect(
+  trace: Trace = sample(),
+  options: { viewError?: string; lost?: boolean; summary?: SessionSummary } = {},
+) {
   const client: LoadClient = {
     status: options.lost ? 'disconnected' : 'connected',
     onStatus: () => () => {},
@@ -22,7 +27,7 @@ function fakeConnect(trace: Trace = sample(), options: { viewError?: string; los
       if (options.viewError) {
         throw new Error(options.viewError)
       }
-      return { traceId: 't1', trace, summary: { turns: 2, requests: 2 }, bytes: 100 }
+      return { traceId: 't1', trace, summary: options.summary ?? { turns: 2, requests: 2 }, bytes: 100 }
     },
     event: async () => {
       throw new Error('unexpected get-event')
@@ -133,15 +138,14 @@ describe('Workspace shell split', () => {
     jump!.click()
     expect(document.activeElement).toBe(page.querySelector('[data-testid="ledger"]'))
   })
-  it('moves inspector tab focus with arrow keys inside a shadow root', () => {
+  const mountInspector = (trace: Trace, summary: SessionSummary): ShadowRoot => {
     const host = document.body.appendChild(document.createElement('div'))
     const shadow = host.attachShadow({ mode: 'open' })
-    const trace = sample()
     mount(() => {
       const state = createWorkspaceState({
         traceId: 't1',
         trace,
-        summary: { turns: 2, requests: 2 },
+        summary,
         event: async () => {
           throw new Error('unexpected get-event')
         },
@@ -149,6 +153,11 @@ describe('Workspace shell split', () => {
       state.setSelectedKey('e:r1')
       return <Inspector state={state} start={0} />
     }, shadow)
+    return shadow
+  }
+
+  it('moves inspector tab focus with arrow keys inside a shadow root', () => {
+    const shadow = mountInspector(sample(), { turns: 2, requests: 2 })
     const tablist = shadow.querySelector<HTMLElement>('[role="tablist"]')
     expect(tablist).not.toBeNull()
     const tabs = [...shadow.querySelectorAll<HTMLElement>('[role="tab"]')]
@@ -156,6 +165,43 @@ describe('Workspace shell split', () => {
     tabs[0]!.focus()
     tablist!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, composed: true }))
     expect(shadow.activeElement).toBe(tabs[1])
+  })
+
+  it('draws the output speed (beta) in the header and the inspector meta row only when a request recorded its duration', async () => {
+    // `r1` outputs 85 tokens over 2000 ms (42.5 tok/s); `r2` records no duration, so it has no rate.
+    const rated = sample()
+    const r1 = rated.events.find(event => event.id === 'r1')!
+    if (r1.kind !== 'request') {
+      throw new Error('r1 is a request')
+    }
+    r1.payload = { ...r1.payload, usage: { inputTokens: 100, outputTokens: 85 }, durationMs: 2000 }
+    const root = mount(() => (
+      <Workspace
+        traceId="t1"
+        connect={fakeConnect(rated, { summary: { turns: 2, requests: 2, tokensPerSecond: 42.5 } })}
+      />
+    ))
+    await tick()
+    const speed = root.querySelector('[data-testid="session-speed"]')
+    expect(speed?.textContent).toBe(`${en.speed.label}42.5 tok/s`)
+    expect(speed?.getAttribute('title')).toBe(en.speed.basis)
+    dispose?.()
+
+    const shadow = mountInspector(rated, { turns: 2, requests: 2, tokensPerSecond: 42.5 })
+    const meta = [...shadow.querySelectorAll('span')].map(span => span.textContent)
+    expect(meta).toContain('42.5 tok/s')
+    expect(meta.indexOf('42.5 tok/s')).toBe(meta.indexOf('2s') + 1)
+  })
+
+  it('draws no speed at all for a session whose requests record no duration', async () => {
+    const root = mount(() => (
+      <Workspace traceId="t1" connect={fakeConnect(sample(), { summary: { turns: 2, requests: 2 } })} />
+    ))
+    await tick()
+    expect(root.querySelector('[data-testid="session-speed"]')).toBeNull()
+    expect(root.querySelector('[data-testid="ledger"]')).not.toBeNull()
+    expect(root.textContent).not.toContain('tok/s')
+    expect(root.textContent).not.toContain('output speed')
   })
 })
 

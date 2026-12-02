@@ -4,7 +4,7 @@ Estela shows what an agent's log records and nothing else. These are the words t
 
 ## Session
 
-One conversation with an agent, as the agent saved it: a JSONL file, a folder of files, or rows in a database (OpenCode, DimCode, ZCode). Estela reads it and never writes to it. A session has a title (the agent's own, or the first prompt), a working directory, and the agent's version when the log records them.
+One conversation with an agent, as the agent saved it: a JSONL file, a folder of files, or rows in a database (OpenCode, DimCode, Goose, Kilo CLI, ZCode). Estela reads it and never writes to it. A session has a title (the agent's own, or the first prompt), a working directory, and the agent's version when the log records them.
 
 ## Event
 
@@ -26,7 +26,7 @@ A log line that is not valid JSON is skipped and counted; it does not stop the s
 
 ## Request
 
-One call to the model, with what the log recorded about it: the model, input tokens (cache reads and writes included), output tokens, cache-read and cache-write tokens, the finish reason, and the duration. A field the log does not record is missing, not zero. Most agents record one request per model call; Grok records usage once per turn, so each Grok request covers a whole turn (see [Supported agents](supported-agents.md#known-limits)).
+One call to the model, with what the log recorded about it: the model, input tokens (cache reads and writes included), output tokens, cache-read and cache-write tokens, the finish reason, and the duration. A field the log does not record is missing, not zero. Most agents record one request per model call; Grok Build records usage once per turn, so each Grok Build request covers a whole turn (see [Supported agents](supported-agents.md#known-limits)).
 
 ## Turn
 

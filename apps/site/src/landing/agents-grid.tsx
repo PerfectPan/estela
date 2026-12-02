@@ -38,8 +38,8 @@ export function AgentsGrid({ t, sectionId, headingId }: { t: Dictionary; section
               <code className="mt-auto pt-4 font-mono text-[11px] text-muted-foreground">${agent.home}</code>
             </li>
           ))}
-          {/* Thirteen agents leave one cell at sm (2 cols) and three cells at lg (4 cols). */}
-          <li className="flex flex-col justify-end bg-background p-5 text-[13px] leading-relaxed text-muted-foreground sm:col-span-1 lg:col-span-3">
+          {/* Eighteen agents fill nine rows at sm (2 cols) and leave two cells on the fifth row at lg (4 cols). */}
+          <li className="flex flex-col justify-end bg-background p-5 text-[13px] leading-relaxed text-muted-foreground sm:col-span-2 lg:col-span-2">
             {t.agents.grok}
           </li>
         </ul>

@@ -7,13 +7,22 @@ import { Metric } from '@/components/metric.tsx'
 import type { MessageKey } from '@/i18n/locale.ts'
 import { locale, translate as t } from '@/i18n/locale.ts'
 import { escapeBidi } from '@/lib/preview.ts'
-import { formatDuration, formatInOut, formatNumber, formatOptional, formatPercent, formatStart } from '@/lib/format.ts'
+import {
+  formatDuration,
+  formatInOut,
+  formatNumber,
+  formatOptional,
+  formatPercent,
+  formatStart,
+  formatTokensPerSecond,
+} from '@/lib/format.ts'
 import { agentName } from '@/lib/agent-names.ts'
 import { costBasisText, costHeadline, totalCostDetail } from '@/lib/cost-text.ts'
 
 /**
- * Agent, working directory, start time, title, the seven numbers from `fold`, and the list cost.
- * A number whose capability the agent does not declare is `undefined` and shows "—".
+ * Agent, working directory, start time, title, the numbers from `fold`, and the list cost.
+ * A number whose capability the agent does not declare is `undefined` and shows "—"; the output
+ * speed (beta) is drawn only when a request recorded its own duration.
  */
 const dash = () => t('common.dash')
 /** The singular label for exactly one; a count the agent does not record ("—") keeps the plural. */
@@ -29,6 +38,10 @@ export function SessionHeader(props: {
   const num = (value: number | undefined) => formatOptional(value, v => formatNumber(v, locale()), dash())
   const duration = () => formatOptional(props.summary.durationMs, v => formatDuration(v, locale()), dash())
   const tokens = () => formatInOut(props.summary.inputTokens, props.summary.outputTokens, dash())
+  const speed = () =>
+    props.summary.tokensPerSecond === undefined
+      ? undefined
+      : formatTokensPerSecond(props.summary.tokensPerSecond, locale())
   const started = () => props.trace.session.startedAt ?? props.trace.events[0]?.ts
   const failed = () => props.summary.failedTools ?? 0
   const compactions = () => props.summary.compactions ?? 0
@@ -58,6 +71,18 @@ export function SessionHeader(props: {
         label={countLabel(props.summary.requests, 'workspace.request', 'workspace.requests')}
       />
       <Metric term compact={compact} value={tokens()} label={t('workspace.tokensInOut')} />
+      <Show when={speed()}>
+        {rate => (
+          <Metric
+            term
+            compact={compact}
+            value={rate()}
+            label={t('speed.label')}
+            title={t('speed.basis')}
+            testId="session-speed"
+          />
+        )}
+      </Show>
       <Show when={!compact || compactions() > 0}>
         <Metric
           term
