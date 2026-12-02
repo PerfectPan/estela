@@ -82,6 +82,31 @@ describe('projectRequests', () => {
     expect(requests[2]).toMatchObject({ agentId: 'main', inputTokens: 40, durationMs: 7 })
     expect(requests[2]).not.toHaveProperty('outputTokens')
   })
+
+  it('rates a request by its own output tokens over its own duration, when both are usable and it is one whole request', () => {
+    const requests = projectRequests(
+      synthetic([
+        ['a', on('request', { usage: { outputTokens: 85 }, durationMs: 2000 })],
+        // Output tokens without a duration, and a duration without output tokens, give no rate.
+        ['b', on('request', { usage: { outputTokens: 85 } })],
+        ['c', on('request', { durationMs: 2000 })],
+        ['d', on('request', { usage: { outputTokens: 85 }, durationMs: 0 })],
+        ['t', on('request', { usage: { outputTokens: 85 }, durationMs: 2000, granularity: 'turn' })],
+        ['s', on('request', { usage: { outputTokens: 85 }, durationMs: 2000, granularity: 'session' })],
+        ['w', on('request', { usage: { outputTokens: 85 }, durationMs: 2000, granularity: 'request' })],
+      ]),
+    )
+    expect(requests.map(entry => entry.tokensPerSecond)).toEqual([
+      42.5,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      42.5,
+    ])
+    expect(requests[1]).not.toHaveProperty('tokensPerSecond')
+  })
 })
 
 describe('projectLanes', () => {
@@ -172,6 +197,53 @@ describe('projectTurns', () => {
     )
     expect(turns[0]!.totals.durationMs).toBe(7)
     expect(projectTurns(synthetic([]))).toEqual([])
+  })
+
+  it('rates a turn by its paired requests and never by its turn duration', () => {
+    const turns = projectTurns(
+      synthetic([
+        ['p', on('user', {})],
+        // 100 over 1000 ms and 300 over 3000 ms: 400 * 1000 / 4000.
+        ['a', on('request', { usage: { outputTokens: 100 }, durationMs: 1000 })],
+        ['b', on('request', { usage: { outputTokens: 300 }, durationMs: 3000 })],
+        // Unpaired requests and aggregates stay out of both sums.
+        ['c', on('request', { usage: { outputTokens: 1000 } })],
+        ['t', on('request', { usage: { outputTokens: 1000 }, durationMs: 10, granularity: 'turn' })],
+        ['p2', on('user', {})],
+        ['r', on('request', { usage: { outputTokens: 5 }, durationMs: 100 })],
+        // The marker sets `durationMs` (wall clock, tool time included) and nothing else.
+        ['d', on('system', { type: 'turn_duration', durationMs: 60000 })],
+      ]),
+    )
+    expect(turns[0]!.totals).toEqual({
+      events: 5,
+      requests: 4,
+      outputTokens: 2400,
+      failedTools: 0,
+      durationMs: 4010,
+      tokensPerSecond: 100,
+    })
+    expect(turns[1]!.totals).toEqual({
+      events: 3,
+      requests: 1,
+      outputTokens: 5,
+      failedTools: 0,
+      durationMs: 60000,
+      tokensPerSecond: 50,
+    })
+    expect(turns[1]!.totals.tokensPerSecond).not.toBe((5 * 1000) / 60000)
+  })
+
+  it('leaves a turn without a paired request unrated', () => {
+    const turns = projectTurns(
+      synthetic([
+        ['p', on('user', {})],
+        ['r', on('request', { usage: { outputTokens: 10 } })],
+        ['d', on('system', { type: 'turn_duration', durationMs: 60000 })],
+      ]),
+    )
+    expect(turns[0]!.totals).toEqual({ events: 3, requests: 1, outputTokens: 10, failedTools: 0, durationMs: 60000 })
+    expect(turns[0]!.totals).not.toHaveProperty('tokensPerSecond')
   })
 
   it('folds consecutive hooks only', () => {

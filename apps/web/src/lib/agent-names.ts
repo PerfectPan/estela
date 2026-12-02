@@ -4,17 +4,22 @@
  */
 const AGENT_NAMES: Record<string, string> = {
   agy: 'Antigravity CLI',
+  auggie: 'Auggie CLI',
   'claude-code': 'Claude Code',
+  cline: 'Cline CLI',
   codex: 'Codex',
   copilot: 'GitHub Copilot CLI',
   dim: 'DimCode',
   dsh: 'DeepSeek Harness',
-  grok: 'Grok',
+  goose: 'Goose',
+  grok: 'Grok Build',
   'gemini-cli': 'Gemini CLI',
+  kilo: 'Kilo CLI',
   kimi: 'Kimi Code',
   opencode: 'OpenCode',
   pi: 'Pi',
   qoder: 'Qoder CLI',
+  'qwen-code': 'Qwen Code',
   zcode: 'ZCode',
 }
 

@@ -93,7 +93,7 @@ describe.skipIf(cannotLock)('#171: one agent folder that cannot be read', () => 
       () => ready(server.output()) && server.output().stderr.includes(warning('stat')),
     )
     const output = server.output()
-    expect(output.stdout).toMatch(/^Grok: 1\/1 files read$/m)
+    expect(output.stdout).toMatch(/^Grok Build: 1\/1 files read$/m)
     expect(output.stdout).toContain('Claude Code: 0 files, could not read ~/.claude/projects\n')
     expectRedacted(output, home.home)
   })
@@ -108,7 +108,7 @@ describe.skipIf(cannotLock)('#171: one agent folder that cannot be read', () => 
       'the Ready line and the warning of the pass behind it',
       () => ready(server.output()) && server.output().stderr.includes(warning('stat')),
     )
-    expect(server.output().stdout).toContain('Grok: 1 sessions from the index')
+    expect(server.output().stdout).toContain('Grok Build: 1 sessions from the index')
     expectRedacted(server.output(), home.home)
   })
 
@@ -151,7 +151,7 @@ describe.skipIf(cannotLock)('#171: one agent folder that cannot be read', () => 
       () => ready(server.output()) && server.output().stderr.includes(warning('scandir')),
     )
     const output = server.output()
-    expect(output.stdout).toMatch(/^Grok: 1\/1 files read$/m)
+    expect(output.stdout).toMatch(/^Grok Build: 1\/1 files read$/m)
     expect(output.stdout).toContain('Claude Code: 0 files, could not read ~/.claude/projects\n')
     expectRedacted(output, where.home)
   })

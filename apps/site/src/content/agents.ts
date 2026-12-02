@@ -6,7 +6,19 @@ export const AGENTS = [
     paths: ['~/.gemini/antigravity-cli/brain/<conversation-id>/.system_generated/logs/transcript_full.jsonl'],
     home: 'ANTIGRAVITY_GEMINI_DIR',
   },
+  {
+    id: 'auggie',
+    name: 'Auggie CLI',
+    paths: ['~/.augment/sessions-v2/<project>/<session-id>.jsonl'],
+    home: 'AUGGIE_CODING_AGENT_DIR',
+  },
   { id: 'claude-code', name: 'Claude Code', paths: ['~/.claude/projects/'], home: 'CLAUDE_CONFIG_DIR' },
+  {
+    id: 'cline',
+    name: 'Cline CLI',
+    paths: ['~/.cline/data/sessions/<session-id>/<session-id>.messages.json'],
+    home: 'CLINE_SESSION_DATA_DIR',
+  },
   {
     id: 'codex',
     name: 'Codex',
@@ -27,7 +39,9 @@ export const AGENTS = [
   },
   { id: 'dim', name: 'DimCode', paths: ['~/.dimcode/v2/dimcode.sqlite'], home: 'DIMCODE_HOME' },
   { id: 'gemini-cli', name: 'Gemini CLI', paths: ['~/.gemini/tmp/**/chats/*.jsonl'], home: 'GEMINI_CLI_HOME' },
-  { id: 'grok', name: 'Grok', paths: ['~/.grok/sessions/<cwd>/<session-id>/'], home: 'GROK_HOME' },
+  { id: 'goose', name: 'Goose', paths: ['~/.local/share/goose/sessions/sessions.db'], home: 'GOOSE_PATH_ROOT' },
+  { id: 'grok', name: 'Grok Build', paths: ['~/.grok/sessions/<cwd>/<session-id>/'], home: 'GROK_HOME' },
+  { id: 'kilo', name: 'Kilo CLI', paths: ['~/.local/share/kilo/kilo.db'], home: 'XDG_DATA_HOME' },
   {
     id: 'kimi',
     name: 'Kimi Code',
@@ -37,5 +51,11 @@ export const AGENTS = [
   { id: 'opencode', name: 'OpenCode', paths: ['~/.local/share/opencode/opencode.db'], home: 'XDG_DATA_HOME' },
   { id: 'pi', name: 'Pi', paths: ['~/.pi/agent/sessions/<cwd>/<time>_<id>.jsonl'], home: 'PI_CODING_AGENT_DIR' },
   { id: 'qoder', name: 'Qoder CLI', paths: ['~/.qoder/projects/<cwd>/<session-id>.jsonl'], home: 'QODER_CONFIG_DIR' },
+  {
+    id: 'qwen-code',
+    name: 'Qwen Code',
+    paths: ['~/.qwen/projects/<cwd>/chats/<session-id>.jsonl'],
+    home: 'QWEN_HOME',
+  },
   { id: 'zcode', name: 'ZCode', paths: ['~/.zcode/cli/db/db.sqlite'], home: 'ZCODE_STORAGE_DIR' },
 ] as const

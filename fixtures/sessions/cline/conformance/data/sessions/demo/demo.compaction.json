@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "updated_at": "2026-11-30T01:00:00Z",
+  "agent": "lead",
+  "sessionId": "demo",
+  "origin": {
+    "source": "cli",
+    "mode": "user",
+    "sessionId": "demo",
+    "version": "3.0.76"
+  },
+  "messages": [
+    {
+      "id": "duplicate-total",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "text",
+          "text": "Ignore sidecar accounting"
+        }
+      ],
+      "ts": 1796000001800,
+      "modelInfo": {
+        "id": "test-model",
+        "provider": "example"
+      },
+      "metrics": {
+        "inputTokens": 99999,
+        "outputTokens": 5,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 0,
+        "cost": 9.9999
+      }
+    }
+  ],
+  "system_prompt": "Inspect project files and report findings."
+}

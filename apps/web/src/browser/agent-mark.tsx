@@ -1,16 +1,21 @@
 const LETTER: Record<string, string> = {
   agy: 'A',
+  auggie: 'AU',
   'claude-code': 'C',
+  cline: 'CL',
   codex: 'X',
   copilot: 'CP',
   dim: 'DM',
   dsh: 'D',
+  goose: 'GO',
   grok: 'G',
   'gemini-cli': 'GM',
+  kilo: 'KL',
   kimi: 'K',
   opencode: 'O',
   pi: 'P',
   qoder: 'Q',
+  'qwen-code': 'QW',
   zcode: 'Z',
 }
 

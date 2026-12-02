@@ -148,6 +148,18 @@ export function formatOptional(value: number | undefined, text: (value: number) 
   return value === undefined ? dash : text(value)
 }
 
+/**
+ * Output tokens per second: `42.5 tok/s`, `1,234.5 tok/s`. One decimal; below 1, two significant digits, so a slow
+ * request never reads as 0. `tok/s` in every locale, like the token abbreviation; numbers go through `Intl.NumberFormat`.
+ */
+export function formatTokensPerSecond(value: number, locale: string): string {
+  const number =
+    Math.abs(value) < 1
+      ? new Intl.NumberFormat(locale, { maximumSignificantDigits: 2 }).format(value)
+      : new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(value)
+  return `${number} tok/s`
+}
+
 /** Ledger time column: elapsed since the session start, `36:10` or `1:02:05`. Locale-independent. */
 function formatElapsed(ms: number): string {
   const total = Math.max(0, Math.floor(ms / 1000))

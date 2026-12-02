@@ -1,5 +1,6 @@
-import type { Trace, TraceEvent } from '@rivus/estela-schema'
+import type { EventOf, Trace, TraceEvent } from '@rivus/estela-schema'
 import { mainAgentId, promptStarts, recordUserStart, requestUsage, shadowedIn } from './lanes.ts'
+import { pairedTokensPerSecond } from './tokens-per-second.ts'
 
 /** A ledger row: one event, or one run of consecutive `hook` events. */
 export type TurnRow = { type: 'event'; eventId: string } | { type: 'hooks'; eventIds: string[]; count: number }
@@ -13,6 +14,11 @@ export interface TurnTotals {
   failedTools: number
   /** From a `turn_duration` marker in the turn, else the sum of request durations; `undefined` when neither is recorded. */
   durationMs?: number
+  /**
+   * Output tokens per second over the turn's requests that pair their own output tokens with their own duration;
+   * a `turn_duration` marker never enters it. `undefined` when no request paired.
+   */
+  tokensPerSecond?: number
 }
 
 export interface Turn {
@@ -37,11 +43,13 @@ function addKnown(total: number | undefined, value: number | undefined): number 
 
 function totalsOf(events: TraceEvent[]): TurnTotals {
   const totals: TurnTotals = { events: events.length, requests: 0, failedTools: 0 }
+  const requests: EventOf<'request'>[] = []
   let marked: number | undefined
   let requestDuration: number | undefined
   for (const event of events) {
     if (event.kind === 'request') {
       totals.requests += 1
+      requests.push(event)
       const usage = requestUsage(event)
       const input = addKnown(totals.inputTokens, usage.inputTokens)
       if (input !== undefined) {
@@ -61,6 +69,10 @@ function totalsOf(events: TraceEvent[]): TurnTotals {
   const duration = marked ?? requestDuration
   if (duration !== undefined) {
     totals.durationMs = duration
+  }
+  const rate = pairedTokensPerSecond(requests)
+  if (rate !== undefined) {
+    totals.tokensPerSecond = rate
   }
   return totals
 }

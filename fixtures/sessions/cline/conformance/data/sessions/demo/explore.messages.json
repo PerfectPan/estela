@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "updated_at": "2026-11-30T00:10:00Z",
+  "agent": "subagent",
+  "sessionId": "demo__explore",
+  "origin": {
+    "source": "cli",
+    "mode": "user",
+    "sessionId": "demo__explore",
+    "parentThreadId": "demo",
+    "subagent": "explore"
+  },
+  "messages": [
+    {
+      "id": "cu1",
+      "role": "user",
+      "content": "Inspect tests",
+      "ts": 1796000000500
+    },
+    {
+      "id": "ca1",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "text",
+          "text": "Tests inspected."
+        }
+      ],
+      "ts": 1796000000900,
+      "modelInfo": {
+        "id": "test-model",
+        "provider": "example"
+      },
+      "metrics": {
+        "inputTokens": 30,
+        "outputTokens": 5,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 0,
+        "cost": 0.003
+      }
+    }
+  ],
+  "system_prompt": "Inspect tests."
+}

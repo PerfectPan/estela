@@ -1,6 +1,7 @@
 import type { SessionSummary } from '@rivus/agent-kit/transcript'
 import type { Trace, TraceEvent } from '@rivus/estela-schema'
 import { mainAgentId, promptStarts } from './lanes.ts'
+import { pairedTokensPerSecond } from './tokens-per-second.ts'
 
 export interface TraceFold extends SessionSummary {
   /** True when any event has `parentId`. */
@@ -28,6 +29,9 @@ export function summaryOf(summary: SessionSummary): SessionSummary {
   }
   if (summary.durationMs !== undefined) {
     out.durationMs = summary.durationMs
+  }
+  if (summary.tokensPerSecond !== undefined) {
+    out.tokensPerSecond = summary.tokensPerSecond
   }
   if (summary.compactions !== undefined) {
     out.compactions = summary.compactions
@@ -120,6 +124,7 @@ export function fold(trace: Trace): TraceFold {
     return input === undefined ? [] : [input]
   })
   const usage = capabilities.has('usage')
+  const durations = capabilities.has('durations')
   return {
     hasTree: trace.events.some(event => event.parentId != null),
     hasShadowing: trace.events.some(event => event.shadowedBy != null),
@@ -128,7 +133,9 @@ export function fold(trace: Trace): TraceFold {
     requests: gated(capabilities.has('requests'), requestEvents.length),
     inputTokens: gated(usage, usageSum(trace.events, 'inputTokens')),
     outputTokens: gated(usage, usageSum(trace.events, 'outputTokens')),
-    durationMs: gated(capabilities.has('durations'), durationSum(trace.events)),
+    durationMs: gated(durations, durationSum(trace.events)),
+    // Each request's own duration paired with its output tokens; the turn durations `durationMs` prefers never enter it.
+    tokensPerSecond: gated(usage && durations, pairedTokensPerSecond(requestEvents)),
     compactions: gated(
       capabilities.has('compaction'),
       trace.events.filter(event => event.kind === 'compaction').length,

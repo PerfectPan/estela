@@ -125,9 +125,9 @@ export const zhCN = {
   },
   agents: {
     eyebrow: '支持的 Agent',
-    title: '十三种 Agent，从它们保存会话的位置读取。',
+    title: '十八种 Agent，从它们保存会话的位置读取。',
     lead: '各 Agent 的 home 目录覆盖设置同样生效。目录不存在时显示 0 个会话和检查过的路径；无法解析的文件会列出文件、行号和原因。',
-    grok: 'Grok 只按轮次记录 Token 用量，因此 Grok 会话每轮对应一个请求。',
+    grok: 'Grok Build 只按轮次记录 Token 用量，因此 Grok Build 会话每轮对应一个请求。',
   },
   privacy: {
     eyebrow: '隐私',

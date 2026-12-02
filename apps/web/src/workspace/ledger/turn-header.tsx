@@ -4,7 +4,7 @@ import { EyeIcon } from '@/components/icons.tsx'
 import { CollapseChevron } from './collapse-chevron.tsx'
 import { locale, plural, translate as t } from '@/i18n/locale.ts'
 import { costBasisText, costShort } from '@/lib/cost-text.ts'
-import { formatDuration, formatNumber } from '@/lib/format.ts'
+import { formatDuration, formatNumber, formatTokensPerSecond } from '@/lib/format.ts'
 import { previewText } from '@/lib/preview.ts'
 import type { RowContext } from './row-frame.tsx'
 
@@ -28,11 +28,20 @@ export function TurnHeader(props: {
     return [
       plural(turn.requests, 'ledger.requestCountOne', 'ledger.requestCount', formatNumber(turn.requests, locale())),
       turn.durationMs !== undefined ? formatDuration(turn.durationMs, locale()) : '',
+      turn.tokensPerSecond !== undefined ? formatTokensPerSecond(turn.tokensPerSecond, locale()) : '',
       cost() ? costShort(cost()!) : '',
     ]
       .filter(Boolean)
       .join(' · ')
   }
+  // The hover names what the cost and the speed are computed over; neither shows when the turn has none.
+  const title = () =>
+    [
+      cost()?.requests ? costBasisText(props.ctx.cost.version) : '',
+      props.group.turn.totals.tokensPerSecond !== undefined ? t('speed.basis') : '',
+    ]
+      .filter(Boolean)
+      .join('\n')
   return (
     <div class="flex h-full items-center gap-2.5 border-b border-border bg-secondary pr-4 pl-[18px]">
       <CollapseChevron collapsed={props.collapsed} onToggle={props.onToggle} />
@@ -48,11 +57,7 @@ export function TurnHeader(props: {
           {t('ledger.hiddenBadge')}
         </span>
       </Show>
-      <span
-        class="shrink-0 font-mono text-[11.5px] text-subtle"
-        title={cost()?.requests ? costBasisText(props.ctx.cost.version) : undefined}
-        data-testid="turn-totals"
-      >
+      <span class="shrink-0 font-mono text-[11.5px] text-subtle" title={title() || undefined} data-testid="turn-totals">
         {totals()}
       </span>
     </div>

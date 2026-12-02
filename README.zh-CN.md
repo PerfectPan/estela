@@ -1,6 +1,6 @@
 > 中文阅读版。以英文原文 README.md 为准。
 
-<!-- source-blob: a17040baa4c2980b424e2311363950521b55cad0 -->
+<!-- source-blob: b5dc992792cb2232c31bac18c6dd4e562203dfa5 -->
 
 <p align="center">
   <a href="README.md">English</a> · <strong>简体中文</strong>
@@ -62,17 +62,22 @@ npx @rivus/estela
 | 代理 | 会话位置 |
 |---|---|
 | Antigravity CLI | `~/.gemini/antigravity-cli/brain/` |
+| Auggie CLI | `~/.augment/sessions-v2/` |
 | Claude Code | `~/.claude/projects/` |
+| Cline CLI | `~/.cline/data/sessions/` |
 | Codex | `~/.codex/sessions/`、`~/.codex/archived_sessions/` |
 | DeepSeek Harness | `~/.dsh/sessions/` |
 | DimCode | `~/.dimcode/v2/dimcode.sqlite` |
 | Gemini CLI | `~/.gemini/tmp/` |
 | GitHub Copilot CLI | `~/.copilot/session-state/` |
-| Grok | `~/.grok/sessions/` |
+| Goose | `~/.local/share/goose/sessions/sessions.db` |
+| Grok Build | `~/.grok/sessions/` |
+| Kilo CLI | `~/.local/share/kilo/kilo.db` |
 | Kimi Code | `~/.kimi-code/sessions/` |
 | OpenCode | `~/.local/share/opencode/opencode.db` |
 | Pi | `~/.pi/agent/sessions/` |
 | Qoder CLI | `~/.qoder/projects/` |
+| Qwen Code | `~/.qwen/projects/` |
 | ZCode | `~/.zcode/cli/db/db.sqlite` |
 
 各代理的主目录覆盖变量都会生效。各代理日志记录的内容（系统提示词、工具定义、用量、子代理、上下文压缩）不同，见[支持的代理](docs/guide/supported-agents.zh-CN.md)。

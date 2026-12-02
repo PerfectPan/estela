@@ -118,10 +118,10 @@ export const BUDGETS = [
     id: 'dsh-host',
     label: 'dsh plugin dist/host.mjs',
     unit: 'bytes',
-    limit: 970 * KB,
+    limit: 1260 * KB,
     enforced: true,
     reason:
-      '803.6 kB (803,574 B) with the DevFrame-free server core, TraceStore, and agent-kit; about 20 % of headroom.',
+      '1,053.1 kB with the DevFrame-free server core, TraceStore, and @rivus/agent-kit 0.30.0 (eighteen built-in agents); about 20 % of headroom.',
   },
   {
     id: 'dsh-tarball',

@@ -1,7 +1,7 @@
 import type { TranscriptEventKind } from '@rivus/agent-kit/transcript'
 import type { Trace, TraceEvent, TraceEventPayloads } from '@rivus/estela-schema'
 import { describe, expect, it } from 'vite-plus/test'
-import { downsample, fold } from './fold.ts'
+import { downsample, fold, summaryOf } from './fold.ts'
 
 const source = { file: 'fixture.json', offset: 0, length: 1, line: 1 }
 
@@ -89,5 +89,97 @@ describe('fold', () => {
     expect(summary.contextShape?.[0]).toBe(0)
     expect(summary.contextShape?.[119]).toBe(120)
     expect(downsample([1, 2, 3], 10)).toEqual([1, 2, 3])
+  })
+})
+
+describe('fold tokensPerSecond', () => {
+  const request = (id: string, payload: Partial<TraceEventPayloads['request']> = {}) =>
+    event({ id, kind: 'request', payload })
+  const paired = [
+    request('r1', { usage: { outputTokens: 100 }, durationMs: 2000 }),
+    request('r2', { usage: { outputTokens: 50 }, durationMs: 1000 }),
+  ]
+
+  it('divides the paired output tokens by the paired milliseconds, never averaging the rates', () => {
+    // (100 + 50) * 1000 / (2000 + 1000) = 50, where the mean of 50 and 50 would hide the weighting.
+    expect(fold(trace({ capabilities: ['usage', 'durations'], events: paired })).tokensPerSecond).toBe(50)
+    const weighted = [
+      request('a', { usage: { outputTokens: 100 }, durationMs: 1000 }),
+      request('b', { usage: { outputTokens: 300 }, durationMs: 3000 }),
+    ]
+    // 400 * 1000 / 4000 = 100; the mean of the rates (100, 100) agrees, but a heavier request pulls it.
+    expect(fold(trace({ capabilities: ['usage', 'durations'], events: weighted })).tokensPerSecond).toBe(100)
+    const skewed = [
+      request('a', { usage: { outputTokens: 10 }, durationMs: 100 }),
+      request('b', { usage: { outputTokens: 10 }, durationMs: 9900 }),
+    ]
+    // 20 * 1000 / 10000 = 2, not the mean of 100 and ~1.
+    expect(fold(trace({ capabilities: ['usage', 'durations'], events: skewed })).tokensPerSecond).toBe(2)
+  })
+
+  it('is undefined without the usage or the durations capability, whatever the requests record', () => {
+    expect(fold(trace({ capabilities: ['usage'], events: paired })).tokensPerSecond).toBeUndefined()
+    expect(fold(trace({ capabilities: ['durations'], events: paired })).tokensPerSecond).toBeUndefined()
+    expect(fold(trace({ capabilities: [], events: paired })).tokensPerSecond).toBeUndefined()
+  })
+
+  it('pairs only requests with usable output tokens and their own positive duration, and never a turn duration', () => {
+    const events = [
+      ...paired,
+      // Output tokens without a duration add to neither sum.
+      request('r3', { usage: { outputTokens: 1000 } }),
+      // A duration without output tokens adds to neither sum.
+      request('r4', { usage: { inputTokens: 5 }, durationMs: 5000 }),
+      // Zero and negative durations never pair.
+      request('r5', { usage: { outputTokens: 1000 }, durationMs: 0 }),
+      request('r6', { usage: { outputTokens: 1000 }, durationMs: -1 }),
+      // Negative and non-finite output never pairs.
+      request('r7', { usage: { outputTokens: -5 }, durationMs: 100 }),
+      request('r8', { usage: { outputTokens: Number.NaN }, durationMs: 100 }),
+      request('r9', { usage: { outputTokens: Number.POSITIVE_INFINITY }, durationMs: 100 }),
+      request('r10', { usage: { outputTokens: 1000 }, durationMs: Number.POSITIVE_INFINITY }),
+      // A turn or session aggregate is no request.
+      request('r11', { usage: { outputTokens: 1000 }, durationMs: 10, granularity: 'turn' }),
+      request('r12', { usage: { outputTokens: 1000 }, durationMs: 10, granularity: 'session' }),
+      // An explicit request granularity pairs like an absent one.
+      request('r13', { usage: { outputTokens: 10 }, durationMs: 1000, granularity: 'request' }),
+      // A recorded turn duration is wall clock, tool time included.
+      event({ id: 'd1', kind: 'system', payload: { type: 'turn_duration', durationMs: 500000 } }),
+    ]
+    const summary = fold(trace({ capabilities: ['usage', 'durations'], events }))
+    expect(summary.tokensPerSecond).toBe(40)
+    expect(summary.durationMs).toBe(500000)
+  })
+
+  it('is undefined, never 0, NaN or Infinity, when no request paired', () => {
+    const events = [
+      request('r1', { usage: { outputTokens: 100 } }),
+      request('r2', { usage: { outputTokens: 100 }, durationMs: 10, granularity: 'turn' }),
+      event({ id: 'd1', kind: 'system', payload: { type: 'turn_duration', durationMs: 500 } }),
+    ]
+    const summary = fold(trace({ capabilities: ['usage', 'durations'], events }))
+    expect(summary.tokensPerSecond).toBeUndefined()
+    expect(summaryOf(summary)).not.toHaveProperty('tokensPerSecond')
+    expect(fold(trace({ capabilities: ['usage', 'durations'], events: [] })).tokensPerSecond).toBeUndefined()
+  })
+
+  it('keeps 0 for a paired request that output nothing', () => {
+    const summary = fold(
+      trace({
+        capabilities: ['usage', 'durations'],
+        events: [request('r1', { usage: { outputTokens: 0 }, durationMs: 500 })],
+      }),
+    )
+    expect(summary.tokensPerSecond).toBe(0)
+  })
+
+  it('summaryOf copies tokensPerSecond and leaves it out when absent', () => {
+    const summary = fold(trace({ capabilities: ['usage', 'durations'], events: paired }))
+    expect(summaryOf(summary).tokensPerSecond).toBe(50)
+    const none = fold(
+      trace({ capabilities: ['usage', 'durations'], events: [request('r1', { usage: { outputTokens: 1 } })] }),
+    )
+    expect(summaryOf(none)).not.toHaveProperty('tokensPerSecond')
+    expect(summaryOf({ turns: 1 })).toEqual({ turns: 1 })
   })
 })

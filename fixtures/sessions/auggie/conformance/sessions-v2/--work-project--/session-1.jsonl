@@ -1,0 +1,16 @@
+{"type":"session","version":3,"id":"session-1","timestamp":"2026-01-01T00:00:00Z","cwd":"/work/project"}
+{"type":"model_change","id":"m1","parentId":null,"timestamp":"2026-01-01T00:00:01Z","provider":"augment","modelId":"example-model"}
+{"type":"message","id":"u1","parentId":"m1","timestamp":"2026-01-01T00:00:02Z","message":{"role":"user","content":[{"type":"text","text":"Inspect the project"},{"type":"image","mimeType":"image/png","data":"synthetic"}]}}
+{"type":"message","id":"a1","parentId":"u1","timestamp":"2026-01-01T00:00:03Z","message":{"role":"assistant","api":"augment-chat-stream","provider":"augment","model":"example-model","requestId":"request-a1","content":[{"type":"thinking","thinking":"Inspect first"},{"type":"text","text":"Reading"},{"type":"toolCall","id":"call-1","name":"read","arguments":{"path":"README.md"}}],"usage":{"input":100,"output":20,"cacheRead":50,"cacheWrite":10,"totalTokens":180,"cost":{"total":0.01}},"stopReason":"toolUse"}}
+{"type":"message","id":"t1","parentId":"a1","timestamp":"2026-01-01T00:00:04Z","message":{"role":"toolResult","toolCallId":"call-1","toolName":"read","content":[{"type":"text","text":"Missing file"}],"isError":true}}
+{"type":"message","id":"a2","parentId":"t1","timestamp":"2026-01-01T00:00:05Z","message":{"role":"assistant","api":"augment-chat-stream","provider":"augment","model":"example-model","requestId":"request-a2","content":[{"type":"text","text":"No README found"}],"usage":{"input":20,"output":5,"cacheRead":0,"cacheWrite":0,"totalTokens":25,"cost":{"total":0.01}},"stopReason":"stop"}}
+{"type":"message","id":"ua","parentId":"a2","timestamp":"2026-01-01T00:00:06Z","message":{"role":"user","content":"Abandoned prompt"}}
+{"type":"message","id":"aa","parentId":"ua","timestamp":"2026-01-01T00:00:07Z","message":{"role":"assistant","api":"augment-chat-stream","provider":"augment","model":"example-model","requestId":"request-aa","content":[{"type":"text","text":"Abandoned response"}],"usage":{"input":9,"output":1,"cacheRead":0,"cacheWrite":0,"totalTokens":10,"cost":{"total":0.01}},"stopReason":"stop"}}
+{"type":"message","id":"u2","parentId":"a2","timestamp":"2026-01-01T00:00:08Z","message":{"role":"user","content":"Try another approach"}}
+{"type":"compaction","id":"c1","parentId":"u2","timestamp":"2026-01-01T00:00:09Z","summary":"Inspected project","firstKeptEntryId":"u2","protectedHeadEntryId":"m1","tokensBefore":400}
+{"type":"custom","id":"sub1","parentId":"c1","timestamp":"2026-01-01T00:00:10Z","customType":"subagent-usage","data":{"input":8,"output":4,"total":14}}
+{"type":"message","id":"a3","parentId":"sub1","timestamp":"2026-01-01T00:00:11Z","message":{"role":"assistant","api":"augment-chat-stream","provider":"augment","model":"example-model","requestId":"request-a3","content":[{"type":"text","text":"Done"}],"usage":{"input":10,"output":2,"cacheRead":0,"cacheWrite":0,"totalTokens":12,"cost":{"total":0}},"stopReason":"stop"}}
+{"type":"session_info","id":"info","parentId":"a3","timestamp":"2026-01-01T00:00:12Z","name":"Project inspection"}
+{"type":"future_record","id":"f1","parentId":"info","timestamp":"2026-01-01T00:00:13Z","future":true}
+{"type":"queue_state","steering":[],"followUp":[]}
+not-json

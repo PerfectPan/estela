@@ -106,16 +106,21 @@ html[data-theme="dark"],
   /* Agent marks. The Claude Code orange is the agent's brand color from the design; it has no token. */
   --agent-claude-code: #d97757;
   --agent-codex: var(--foreground);
+  --agent-cline: #6ba6ff;
   --agent-copilot: #2ec4b6;
   --agent-dsh: #6b85ff;
+  --agent-goose: #3cc98f;
   --agent-grok: var(--muted-foreground);
   --agent-gemini-cli: #4796e3;
   --agent-opencode: #9aa4ae;
   --agent-pi: #8b7cf6;
   --agent-qoder: #4fbf7f;
+  --agent-qwen-code: #b896f5;
   --agent-dim: #d49a2a;
+  --agent-kilo: #f08080;
   --agent-kimi: #4fb3d9;
   --agent-agy: #e06b9f;
+  --agent-auggie: #8f9aff;
   --agent-zcode: #a3b545;
   /* "Unavailable" hatching and its edge, the muted reasoning text, and the subagent "open lane" link (design mockup values). */
   --hatch: #3a434c;
@@ -150,16 +155,21 @@ html[data-theme="light"],
   --selection-ring: color-mix(in srgb, var(--kind-request) 50%, transparent);
   /* Brand color, as in the light design. */
   --agent-claude-code: #c15f3c;
+  --agent-cline: #2b6fd6;
   --agent-copilot: #167970;
   --agent-dsh: #3355e6;
+  --agent-goose: #0e8a5f;
   --agent-grok: #5a6169;
   --agent-gemini-cli: #286599;
   --agent-opencode: #5f6b76;
   --agent-pi: #6653c7;
   --agent-qoder: #2f7d4f;
+  --agent-qwen-code: #7a3fc9;
   --agent-dim: #8a5a00;
+  --agent-kilo: #c23a3a;
   --agent-kimi: #1f6f8b;
   --agent-agy: #b0306a;
+  --agent-auggie: #4d5ae0;
   --agent-zcode: #5c6b1e;
   --hatch: #c9c6bf;
   --hatch-edge: #b4b1aa;

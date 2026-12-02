@@ -267,6 +267,11 @@ export const en = {
     hitRate: '{{ value }} cache hits',
     share: '{{ label }} {{ value }}',
   },
+  speed: {
+    label: 'output speed (beta)',
+    basis:
+      'Beta. Output tokens per second over the model calls that record their own duration, reasoning tokens included. Tool time is not counted; agents that record no per-request duration show no speed.',
+  },
   compare: {
     open: 'Compare with another request',
     with: 'Compared with',

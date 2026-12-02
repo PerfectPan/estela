@@ -1,6 +1,7 @@
 import type { Lane } from '@rivus/agent-kit/transcript'
 import type { EventOf, Trace, TraceEvent } from '@rivus/estela-schema'
 import { laneOf, mainAgentId, promptStarts, requestUsage } from './lanes.ts'
+import { requestTokensPerSecond } from './tokens-per-second.ts'
 
 /** One model request, for timeline bars. Numbers are `undefined` when the agent did not record them. */
 export interface RequestEntry {
@@ -13,6 +14,8 @@ export interface RequestEntry {
   inputTokens?: number
   outputTokens?: number
   durationMs?: number
+  /** Output tokens per second of this request's own duration; `undefined` for a turn or session aggregate or an unrecorded figure. */
+  tokensPerSecond?: number
   /** Other events with this request's `requestId`, in order. */
   eventIds: string[]
 }
@@ -46,6 +49,10 @@ function requestEntry(event: EventOf<'request'>, lane: string, members: string[]
   Object.assign(entry, requestUsage(event))
   if (durationMs !== undefined) {
     entry.durationMs = durationMs
+  }
+  const rate = requestTokensPerSecond(event)
+  if (rate !== undefined) {
+    entry.tokensPerSecond = rate
   }
   return entry
 }

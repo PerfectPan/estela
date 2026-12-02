@@ -295,6 +295,11 @@ export const zhCN = {
     hitRate: '缓存命中 {{ value }}',
     share: '{{ label }} {{ value }}',
   },
+  speed: {
+    label: '输出速度（Beta）',
+    basis:
+      'Beta。只统计记录了单次请求耗时的模型调用，按输出 Token（含推理 Token）除以请求耗时计算，不含工具耗时；不记录单次请求耗时的代理不显示此项。',
+  },
   compare: {
     open: '与另一个请求对比',
     with: '对比对象',
