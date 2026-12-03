@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -87,6 +87,96 @@ async function treeContains(dir: string, needle: string): Promise<boolean> {
 
 function mcpMessage(message: unknown): string {
   return `${JSON.stringify(message)}\n`
+}
+
+function isolatedCatalogEnv(home: string, cache: string): NodeJS.ProcessEnv {
+  const env = childEnv()
+  for (const name of [
+    'ESTELA_PATH',
+    'ESTELA_REDACT',
+    'ESTELA_MCP_TOKEN',
+    'CLAUDE_CONFIG_DIR',
+    'CODEX_HOME',
+    'DSH_HOME',
+    'GROK_HOME',
+    'GEMINI_CLI_HOME',
+    'PI_CODING_AGENT_DIR',
+    'XDG_DATA_HOME',
+  ]) {
+    delete env[name]
+  }
+  return { ...env, HOME: home, USERPROFILE: home, XDG_CACHE_HOME: cache }
+}
+
+/** Sends initialize + one `tools/call` over stdio to `bin.mjs` and collects stdout/stderr once id 2 arrives. */
+function runMcpCall(
+  args: string[],
+  env: NodeJS.ProcessEnv,
+  toolName: string,
+  toolArgs: Record<string, unknown>,
+): Promise<{ stdout: string; stderr: string }> {
+  const request = [
+    mcpMessage({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: {
+        protocolVersion: '2025-11-25',
+        capabilities: {},
+        clientInfo: { name: 'estela-smoke', version: '0.0.0' },
+      },
+    }),
+    mcpMessage({ jsonrpc: '2.0', method: 'notifications/initialized' }),
+    mcpMessage({
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'tools/call',
+      params: { name: toolName, arguments: toolArgs },
+    }),
+  ].join('')
+  const child = spawn(process.execPath, ['bin.mjs', ...args], {
+    cwd: cliDir,
+    env,
+    stdio: ['pipe', 'pipe', 'pipe'],
+  })
+  return new Promise((resolve, reject) => {
+    let stdout = ''
+    let stderr = ''
+    let settled = false
+    // Declared before `finish`, which clears it; armed once the handlers are in place.
+    let timer: NodeJS.Timeout | undefined
+    const finish = () => {
+      if (settled) {
+        return
+      }
+      settled = true
+      clearTimeout(timer)
+      child.kill()
+      const done = () => resolve({ stdout, stderr })
+      if (child.exitCode !== null || child.signalCode !== null) {
+        done()
+      } else {
+        child.once('close', done)
+      }
+    }
+    child.stdout.setEncoding('utf8')
+    child.stderr.setEncoding('utf8')
+    child.stdout.on('data', (chunk: string) => {
+      stdout += chunk
+      const completeLines = stdout.split('\n').slice(0, -1)
+      if (completeLines.some(line => line.includes('"id":2'))) {
+        finish()
+      }
+    })
+    child.stderr.on('data', (chunk: string) => {
+      stderr += chunk
+    })
+    child.on('error', reject)
+    child.once('close', finish)
+    timer = setTimeout(finish, 20000)
+    child.stdin.write(request)
+    child.stdin.end()
+  })
 }
 
 describe('cli smoke', () => {
@@ -177,6 +267,66 @@ describe('cli smoke', () => {
         continue
       }
       expect(() => JSON.parse(trimmed)).not.toThrow()
+    }
+  })
+
+  it('mcp --no-index serves the catalog without creating, reading, or writing the session index', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'estela-mcp-no-index-'))
+    try {
+      const home = join(root, 'home')
+      const sessionFile = join(home, '.claude/projects/app/session.jsonl')
+      await mkdir(join(sessionFile, '..'), { recursive: true })
+      await writeFile(
+        sessionFile,
+        `${JSON.stringify({
+          type: 'user',
+          uuid: 'u-1',
+          timestamp: '2026-02-01T00:00:00.000Z',
+          sessionId: 's-no-index',
+          version: '2.0.0',
+          cwd: join(home, 'work/demo'),
+          message: { role: 'user', content: 'Check the no-index flag' },
+        })}\n`,
+      )
+
+      // 1. Fresh cache with `--no-index`: serves the session and creates nothing under XDG_CACHE_HOME.
+      const freshCache = join(root, 'cache-no-index')
+      await mkdir(freshCache, { recursive: true })
+      const noIndex = await runMcpCall(
+        ['mcp', '--no-index'],
+        isolatedCatalogEnv(home, freshCache),
+        'estela_list_sessions',
+        { agent: 'claude-code' },
+      )
+      expect(noIndex.stdout).toContain('Check the no-index flag')
+      expect(noIndex.stderr).not.toContain('session index unavailable')
+      expect(await readdir(freshCache)).toEqual([])
+
+      // 2. Corrupt sentinel at the index path with `--no-index`: never opened, overwritten, or warned on.
+      const sentinelCache = join(root, 'cache-sentinel')
+      const sentinelFile = join(sentinelCache, 'rivus-estela', 'index.sqlite')
+      await mkdir(join(sentinelFile, '..'), { recursive: true })
+      await writeFile(sentinelFile, 'not-a-sqlite-database')
+      const untouched = await runMcpCall(
+        ['mcp', '--no-index'],
+        isolatedCatalogEnv(home, sentinelCache),
+        'estela_list_sessions',
+        { agent: 'claude-code' },
+      )
+      expect(untouched.stdout).toContain('Check the no-index flag')
+      expect(untouched.stderr).not.toContain('session index unavailable')
+      expect(await readFile(sentinelFile, 'utf8')).toBe('not-a-sqlite-database')
+
+      // 3. Control without `--no-index`: the same command opens and writes the index.
+      const defaultCache = join(root, 'cache-default')
+      await mkdir(defaultCache, { recursive: true })
+      const withIndex = await runMcpCall(['mcp'], isolatedCatalogEnv(home, defaultCache), 'estela_list_sessions', {
+        agent: 'claude-code',
+      })
+      expect(withIndex.stdout).toContain('Check the no-index flag')
+      expect(existsSync(join(defaultCache, 'rivus-estela', 'index.sqlite'))).toBe(true)
+    } finally {
+      await rm(root, { recursive: true, force: true })
     }
   })
 })

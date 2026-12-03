@@ -24,3 +24,5 @@ build/
 coverage/
 tmp/
 temp/
+# `vp pack` copies the repository's skills/estela/SKILL.md into the package (apps/cli/vite.config.ts).
+apps/cli/skills/

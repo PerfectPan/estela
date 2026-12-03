@@ -21,6 +21,7 @@ import {
   start,
   waitFor,
 } from './cli-process.ts'
+import { repo } from './prepare-run.ts'
 
 const ctx = inject('smoke')
 
@@ -73,7 +74,7 @@ async function filesContaining(dir: string, needle: string): Promise<string[]> {
 }
 
 describe('installed tarball', () => {
-  it('ships only dist, the README, the license, and the notices', () => {
+  it('ships only dist, the agent skill, the README, the license, and the notices', async () => {
     expect(ctx.files).toEqual(
       expect.arrayContaining([
         'LICENSE',
@@ -84,13 +85,22 @@ describe('installed tarball', () => {
         'dist/THIRD-PARTY-NOTICES.txt',
         'dist/web/index.html',
         'dist/fixtures/demo.trace.json',
+        'skills/estela/SKILL.md',
       ]),
     )
     expect(
       ctx.files.filter(
-        file => !['LICENSE', 'README.md', 'package.json', 'CHANGELOG.md'].includes(file) && !file.startsWith('dist/'),
+        file =>
+          !['LICENSE', 'README.md', 'package.json', 'CHANGELOG.md', 'skills/estela/SKILL.md'].includes(file)
+          && !file.startsWith('dist/'),
       ),
     ).toEqual([])
+    const shippedSkill = await readFile(
+      join(ctx.installDir, 'node_modules/@rivus/estela/skills/estela/SKILL.md'),
+      'utf8',
+    )
+    const sourceSkill = await readFile(join(repo, 'skills/estela/SKILL.md'), 'utf8')
+    expect(shippedSkill).toBe(sourceSkill)
   })
 
   it('--help through npx', async () => {

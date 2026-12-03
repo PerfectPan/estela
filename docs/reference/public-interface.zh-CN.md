@@ -1,6 +1,6 @@
 > 中文阅读版。以英文原文 docs/reference/public-interface.md 为准。
 
-<!-- source-blob: 27ac85746529b1033fa1e84008b574001d016375 -->
+<!-- source-blob: 54246594f5763fb83ebec19f9d7a7c7e66efdda8 -->
 
 # 公共接口与兼容性
 
@@ -20,7 +20,7 @@
 |---|---|---|
 | `estela` | `[session]`（默认为 `ESTELA_PATH`） | `--port <n>`（0–65535；默认为 7392 或下一个空闲端口）、`--host <host>`（默认为 `localhost`）、`--open` / `--no-open`（默认开启）、`--auth` / `--no-auth`（默认开启）、`--mcp` / `--no-mcp`（默认关闭）、`--pick` / `--no-pick`、`--index` / `--no-index`（默认开启） |
 | `estela build` | `[session]`（默认为 `ESTELA_PATH`，否则为内置示例 trace） | `--out-dir <dir>`（默认为 `dist-static`） |
-| `estela mcp` | `[session]`（默认为 `ESTELA_PATH`，否则为发现的所有会话） | 无 |
+| `estela mcp` | `[session]`（默认为 `ESTELA_PATH`，否则为发现的所有会话） | `--index` / `--no-index`（默认开启；传入会话参数时无效） |
 | `estela export-atif` | `[session]`（默认为 `ESTELA_PATH`，否则为内置示例 trace） | `--out <file>`（默认为 `estela-<session>.atif.json`） |
 | `estela export-otlp` | `[session]`（默认为 `ESTELA_PATH`，否则为内置示例 trace） | `--out <file>`（默认为 `estela-<session>.otlp.json`） |
 
@@ -34,7 +34,7 @@
 - `build --out-dir` 只接受新目录、空目录，或仅包含先前 Estela 报告 `index.html` 的目录，并拒绝 `/`、工作目录、主目录、符号链接和非目录路径。
 - 当默认文件名已存在（包括符号链接）时，`export-atif` 和 `export-otlp` 会追加 `-2`、`-3` 等后缀，并拒绝通过传入 `--out` 的符号链接写入。
 
-用于检测变更的测试：`apps/cli/src/entry/routes.test.ts`（覆盖所有路由、选项、默认值和两套帮助文本）、`apps/cli/src/entry/app.test.ts`（用法错误、`--`、版本输出行）以及 `apps/e2e/src/cli.smoke.ts`（在已安装的 tarball 上测试 `--help`、`--version` 和未知参数）。
+用于检测变更的测试：`apps/cli/src/entry/routes.test.ts`（覆盖所有路由、选项、默认值和两套帮助文本）、`apps/cli/src/entry/app.test.ts`（用法错误、`--`、版本输出行）、`apps/cli/src/entry/commands/mcp.test.ts`（`mcp --index` / `--no-index`）、`apps/cli/test/cli-smoke.test.ts`（`mcp --no-index`）以及 `apps/e2e/src/cli.smoke.ts`（在已安装的 tarball 上测试 `--help`、`--version`、未知参数以及包内附带的技能文件）。
 
 `--help`、进度行和错误消息的措辞及排版面向人工阅读，可能在任意版本中调整。
 
@@ -64,7 +64,7 @@
 
 ### MCP 工具
 
-覆盖范围：七个工具名称及其输入 schema（属性名、类型、范围、默认值以及拒绝未知属性），详见 [MCP 工具参考](mcp-tools.zh-CN.md#输入)；40,000 字符的上限；`@e<n>` / `@l<n>` 形式的 id；以及结果和错误始终脱敏。测试：`packages/server/src/agent-tools/inputs.test.ts`（schema 与错误文本）、`packages/server/test/agent-tools.test.ts`（工具列表、schema、遍历流程、恶意会话）、`apps/e2e/src/mcp.smoke.ts`（S17、S18，以及在已安装 tarball 上测试 `--mcp` HTTP 路由）、`apps/cli/test/cli-smoke.test.ts`（S10）。
+覆盖范围：七个工具名称及其输入 schema（属性名、类型、范围、默认值以及拒绝未知属性），详见 [MCP 工具参考](mcp-tools.zh-CN.md#输入)；40,000 字符的上限；`@e<n>` / `@l<n>` 形式的 id；以及结果和错误始终脱敏。测试：`packages/server/src/agent-tools/inputs.test.ts`（schema 与错误文本）、`packages/server/test/agent-tools.test.ts`（工具列表、schema、遍历流程、恶意会话）、`apps/e2e/src/mcp.smoke.ts`（S17、S18、S19，以及在已安装 tarball 上测试 `--mcp` HTTP 路由）、`apps/cli/test/cli-smoke.test.ts`（S10、`mcp --no-index`）。
 
 结果字段已记录在[参考文档](mcp-tools.zh-CN.md#结果)中，并将在与代理用户评审字段结构后，从 1.0 起纳入覆盖范围；在此之前它们可能在 minor 版本中变更。错误文本面向人工阅读：输入无效时 Estela 部分以 `estela_<tool>: <field>:` 开头，DevFrame 会添加其自身前缀。
 

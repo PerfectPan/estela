@@ -134,7 +134,10 @@ function commandOf(intent: Execute): () => Promise<void> {
     }
     case '/mcp': {
       const named = session ?? sessionFromEnv()
-      const input: McpInput = { target: named === undefined ? undefined : commandLineTarget(named) }
+      const input: McpInput = {
+        target: named === undefined ? undefined : commandLineTarget(named),
+        index: intent.model.index !== false,
+      }
       return () => runMcp(input)
     }
     case '/export-atif':

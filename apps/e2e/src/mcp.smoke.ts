@@ -1,3 +1,4 @@
+import { existsSync, readdirSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { request as httpRequest } from 'node:http'
 import { homedir } from 'node:os'
@@ -131,6 +132,34 @@ describe('mcp without a path: the session catalog', () => {
 
   it('stdout carries only protocol and stderr no escape sequences', () => {
     expectCleanOutput(client.lines(), server.output().stderr)
+  })
+
+  it('S19: --no-index serves the same catalog and creates no session index', async () => {
+    // The default run above opened its index under its XDG_CACHE_HOME.
+    expect(existsSync(join(ctx.root, 'mcp-cache', 'rivus-estela', 'index.sqlite'))).toBe(true)
+    const cache = join(ctx.root, 'mcp-no-index-cache')
+    await mkdir(cache, { recursive: true })
+    const bare = start(ctx.node, [ctx.bin, 'mcp', '--no-index'], {
+      cwd: ctx.installDir,
+      env: smokeEnv({ home, cache, fakeBin: ctx.fakeBin, node: ctx.node }, openLogPath(ctx, 's19')),
+      input: true,
+    })
+    const withoutIndex = mcpClient(bare)
+    await withoutIndex.initialize()
+    try {
+      const listed = await withoutIndex.call('estela_list_sessions', { agent: 'claude-code', hasFailedTools: true })
+      expect(listed.isError, listed.text).toBe(false)
+      expect(z.parse(sessions, JSON.parse(listed.text)).sessions.map(row => row.title)).toContain('Run the tests')
+      // Without the index, search runs the same substring rule in memory.
+      const found = await withoutIndex.call('estela_search_sessions', { query: 'Run the tests' })
+      expect(found.isError, found.text).toBe(false)
+      expect(z.parse(sessions, JSON.parse(found.text)).sessions.map(row => row.title)).toContain('Run the tests')
+      // The index lives at $XDG_CACHE_HOME/rivus-estela/: --no-index created nothing there.
+      expect(readdirSync(cache)).toEqual([])
+      expectCleanOutput(withoutIndex.lines(), bare.output().stderr)
+    } finally {
+      await bare.stop()
+    }
   })
 })
 
