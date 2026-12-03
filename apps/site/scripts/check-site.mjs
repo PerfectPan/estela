@@ -45,21 +45,24 @@ async function waitForHydratedDocs(cdp, expectedPath, headingId, label) {
 
 async function scrollAway(cdp, maxY, label) {
   let targetY = 0
-  // Retry inside waitFor and accept only when scrollY holds on a subsequent poll, so a late
-  // anchor scroll (such as useHashScroll after hydration) or smooth-scroll animation cannot win the race.
+  let stablePolls = 0
+  // Retry inside waitFor and accept only after scrollY holds within 2 px across three consecutive
+  // polls, so a late anchor scroll (such as useHashScroll after hydration) or an in-flight smooth
+  // scroll that has only moved a few pixels on the first poll cannot win the race.
   await waitFor(
     () =>
       evaluate(
         cdp,
         `(() => {
           const y = Math.min(${maxY}, document.documentElement.scrollHeight - window.innerHeight);
-          if (Math.abs(window.scrollY - y) < 20) return { settled: true, y };
+          if (Math.abs(window.scrollY - y) <= 2) return { atTarget: true, y };
           window.scrollTo({ left: 0, top: y, behavior: 'instant' });
-          return { settled: false, y };
+          return { atTarget: false, y };
         })()`,
       ).then(result => {
         targetY = result.y
-        return result.settled
+        stablePolls = result.atTarget ? stablePolls + 1 : 0
+        return stablePolls >= 3
       }),
     label,
   )
@@ -319,12 +322,14 @@ async function main() {
     // Clicking a TOC anchor, scrolling away, and switching languages does not jump back to the TOC target.
     await evaluate(cdp, `localStorage.setItem('estela-lang', 'en')`)
     await cdp.send('Page.navigate', { url: `${origin}${base}docs/guide/privacy/` })
+    await waitForHydratedDocs(
+      cdp,
+      `${base}docs/guide/privacy/`,
+      'what-a-report-still-contains',
+      'privacy TOC hydration',
+    )
     await waitFor(
-      () =>
-        evaluate(
-          cdp,
-          `document.readyState === 'complete' && Boolean(document.querySelector('a[href="#what-a-report-still-contains"]'))`,
-        ),
+      () => evaluate(cdp, `Boolean(document.querySelector('a[href="#what-a-report-still-contains"]'))`),
       'privacy TOC',
     )
     await click(cdp, 'a[href="#what-a-report-still-contains"]')
@@ -332,6 +337,7 @@ async function main() {
       () => evaluate(cdp, `location.hash === '#what-a-report-still-contains' && window.scrollY > 300`),
       'TOC scroll',
     )
+    await assertHeadingInViewport(cdp, 'what-a-report-still-contains', 'TOC scroll')
     await scrollAway(cdp, 300, 'scroll to 300 after TOC')
     await click(cdp, 'button[lang="zh-CN"]')
     await waitFor(
