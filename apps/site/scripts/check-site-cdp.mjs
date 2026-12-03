@@ -325,6 +325,18 @@ export async function evaluate(cdp, expression) {
   return res.result.value
 }
 
+// Page-side source that `click` and `waitForHydratedDocs` share, with `el` in scope. It is `true` once React has
+// attached `__reactContainer$` to the document with a committed child and `__reactProps$` to the element, and
+// otherwise names the missing mark. Both are private to React DOM 19.3: a React that changes them fails the check
+// by timeout, never by a false pass.
+const HYDRATION_MARKS = `(() => {
+  const rootKey = Object.keys(document).find(k => k.startsWith('__reactContainer$'));
+  if (!rootKey) return 'no React root on the document';
+  if (!document[rootKey]?.stateNode?.current?.child) return 'React root not committed';
+  if (!Object.keys(el).some(k => k.startsWith('__reactProps$'))) return 'element without React props';
+  return true;
+})()`
+
 /** Clicks the first visible matching element, waiting for React hydration on non-link controls. */
 export async function click(cdp, selector) {
   await waitFor(
@@ -336,19 +348,104 @@ export async function click(cdp, selector) {
             n => n.offsetParent !== null && getComputedStyle(n).visibility !== 'hidden' && !n.closest('[aria-hidden="true"]'),
           );
           if (!el) return false;
-          // React attaches __reactContainer$ (committed once current.child !== null) on document and __reactProps$ on hydrated nodes;
-          // wait for both on buttons so pre-hydration clicks are not dropped, while leaving <a href> links unblocked.
-          const isNativeLink = el.tagName === 'A' && el.hasAttribute('href');
-          if (!isNativeLink) {
-            const rootKey = Object.keys(document).find(k => k.startsWith('__reactContainer$'));
-            const rootCommitted = Boolean(rootKey && document[rootKey]?.stateNode?.current?.child);
-            const hasReactProps = Object.keys(el).some(k => k.startsWith('__reactProps$'));
-            if (!rootCommitted || !hasReactProps) return false;
-          }
+          // Wait for the hydration marks on buttons so pre-hydration clicks are not dropped, while leaving <a href> links unblocked.
+          if (!(el.tagName === 'A' && el.hasAttribute('href')) && ${HYDRATION_MARKS} !== true) return false;
           el.click();
           return true;
         })()`,
       ),
     `visible ${selector}`,
   )
+}
+
+/**
+ * Waits for the docs page at `expectedPath` whose heading `headingId` has hydrated, the commit after which
+ * `useHashScroll` scrolls to the hash once for this history entry. A timeout names the state last seen.
+ */
+export async function waitForHydratedDocs(cdp, expectedPath, headingId, label, timeoutMs = 15_000) {
+  let lastState = 'not read'
+  try {
+    await waitFor(
+      () =>
+        evaluate(
+          cdp,
+          `(() => {
+            if (document.readyState !== 'complete') return 'document still loading';
+            if (location.pathname !== ${JSON.stringify(expectedPath)}) return 'another path: ' + location.pathname;
+            const el = document.getElementById(${JSON.stringify(headingId)});
+            if (!el) return 'no heading';
+            return ${HYDRATION_MARKS};
+          })()`,
+        ).then(result => {
+          if (result !== true) {
+            lastState = String(result)
+          }
+          return result === true
+        }),
+      label,
+      timeoutMs,
+    )
+  } catch (error) {
+    throw new Error(`${error.message} (last state: ${lastState})`, { cause: error })
+  }
+}
+
+/** Waits until the heading `id` is inside the viewport on a page that has scrolled to it. */
+export async function assertHeadingInViewport(cdp, id, label, timeoutMs = 5_000) {
+  await waitFor(
+    () =>
+      evaluate(
+        cdp,
+        `(() => {
+          const el = document.getElementById(${JSON.stringify(id)});
+          if (!el) return false;
+          const top = el.getBoundingClientRect().top;
+          return window.scrollY > 0 && top >= 0 && top < window.innerHeight;
+        })()`,
+      ),
+    `${label} heading #${id} inside viewport`,
+    timeoutMs,
+  )
+}
+
+/**
+ * Scrolls instantly to `min(maxY, max scroll)` and resolves with that position once `scrollY` has stayed within
+ * 2 px of it for three consecutive polls. The target is read once, so the test is of one fixed position. The first
+ * instant scroll always runs, which cancels a smooth scroll still in flight; a page that moves again (a late anchor
+ * scroll) is scrolled back the same way before the count restarts. A timeout reports the last position next to the
+ * target, which tells a target the document cannot reach from a competing scroll.
+ */
+export async function scrollAway(cdp, maxY, label, timeoutMs = 15_000) {
+  const read = () =>
+    evaluate(cdp, `({ y: window.scrollY, max: document.documentElement.scrollHeight - window.innerHeight })`)
+  const first = await read()
+  const targetY = Math.min(maxY, first.max)
+  let instantScrolls = 0
+  let stablePolls = 0
+  let last = first
+  const scrollInstantly = async () => {
+    await evaluate(cdp, `window.scrollTo({ left: 0, top: ${targetY}, behavior: 'instant' })`)
+    instantScrolls += 1
+  }
+  await scrollInstantly()
+  try {
+    await waitFor(
+      async () => {
+        last = await read()
+        stablePolls = Math.abs(last.y - targetY) <= 2 ? stablePolls + 1 : 0
+        if (stablePolls === 0) {
+          await scrollInstantly()
+        }
+        return stablePolls >= 3
+      },
+      label,
+      timeoutMs,
+    )
+  } catch (error) {
+    throw new Error(
+      `${error.message} (last scrollY ${Math.round(last.y)} of max ${last.max}, target ${targetY}, ${instantScrolls} instant scroll(s))`,
+      { cause: error },
+    )
+  }
+  return targetY
 }

@@ -1,4 +1,12 @@
-import { assert, click, evaluate, waitFor } from './check-site-cdp.mjs'
+import {
+  assert,
+  assertHeadingInViewport,
+  click,
+  evaluate,
+  scrollAway,
+  waitFor,
+  waitForHydratedDocs,
+} from './check-site-cdp.mjs'
 
 async function openIsolatedTrackedPage({ chrome, prefix, lang, disableCache = false, errors, badResponses }) {
   const page = await chrome.openIsolatedPage()
@@ -395,6 +403,68 @@ export async function checkIndexHtmlNormalization({ chrome, origin, base, errors
       5_000,
     )
   } finally {
+    await page.close()
+  }
+}
+
+/**
+ * Verifies the two scroll-away steps of the main check hold when every script arrives 1.2 s late, so the article
+ * hydrates, and `useHashScroll` scrolls to the hash, around the steps instead of well before them: a direct open of
+ * export-formats/#atif and a TOC anchor on privacy/, each followed by a language switch.
+ */
+export async function checkScrollAwayWithDelayedJs({ chrome, origin, base, errors, badResponses, setJsDelayMs }) {
+  const page = await openIsolatedTrackedPage({
+    chrome,
+    prefix: 'delayed-js-scroll-away',
+    lang: 'en',
+    disableCache: true,
+    errors,
+    badResponses,
+  })
+  setJsDelayMs(1200, 1200)
+  try {
+    const { cdp } = page
+    const assertScrollKeptAcrossSwitch = async (y, h1Zh, h1En, label) => {
+      await click(cdp, 'button[lang="zh-CN"]')
+      await waitFor(
+        () =>
+          evaluate(cdp, `document.querySelector('[data-docs] h1')?.textContent?.trim() === ${JSON.stringify(h1Zh)}`),
+        `${label} zh-CN H1`,
+      )
+      await click(cdp, 'button[lang="en"]')
+      await waitFor(
+        () =>
+          evaluate(cdp, `document.querySelector('[data-docs] h1')?.textContent?.trim() === ${JSON.stringify(h1En)}`),
+        `${label} en H1`,
+      )
+      await new Promise(resolve => setTimeout(resolve, 100))
+      const after = await evaluate(cdp, `window.scrollY`)
+      assert(Math.abs(after - y) < 40, `${label}: the language switch moved scroll from ${y} to ${after}`)
+    }
+
+    await cdp.send('Page.navigate', { url: `${origin}${base}docs/reference/export-formats/#atif` })
+    await waitForHydratedDocs(cdp, `${base}docs/reference/export-formats/`, 'atif', 'delayed export-formats hydration')
+    await assertHeadingInViewport(cdp, 'atif', 'delayed #atif')
+    const atifScrollY = await scrollAway(cdp, 2300, 'delayed scroll away on export-formats')
+    await assertScrollKeptAcrossSwitch(atifScrollY, '导出格式', 'Export formats', 'delayed export-formats')
+
+    await cdp.send('Page.navigate', { url: `${origin}${base}docs/guide/privacy/` })
+    await waitForHydratedDocs(
+      cdp,
+      `${base}docs/guide/privacy/`,
+      'what-a-report-still-contains',
+      'delayed privacy hydration',
+    )
+    await click(cdp, 'a[href="#what-a-report-still-contains"]')
+    await waitFor(
+      () => evaluate(cdp, `location.hash === '#what-a-report-still-contains' && window.scrollY > 300`),
+      'delayed TOC scroll',
+    )
+    await assertHeadingInViewport(cdp, 'what-a-report-still-contains', 'delayed TOC')
+    const tocScrollY = await scrollAway(cdp, 300, 'delayed scroll to 300 after TOC')
+    await assertScrollKeptAcrossSwitch(tocScrollY, '隐私与脱敏', 'Privacy and redaction', 'delayed TOC')
+  } finally {
+    setJsDelayMs(0)
     await page.close()
   }
 }
