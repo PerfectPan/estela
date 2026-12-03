@@ -1,8 +1,9 @@
 import type { SessionListRow } from '@rivus/estela-rpc'
 import { redact, redactText } from '@rivus/agent-kit/redact'
-import { describe, expect, it } from 'vite-plus/test'
+import { describe, expect, expectTypeOf, it } from 'vite-plus/test'
 import { withinDirectory } from '../catalog/rows.ts'
-import { listSessionPage, type SessionSource } from './session-list.ts'
+import { type CutPath } from './bounds.ts'
+import { listSessionPage, type SessionPage, type SessionSource } from './session-list.ts'
 
 const DAY = 24 * 60 * 60 * 1000
 const T0 = Date.UTC(2026, 10, 1)
@@ -120,6 +121,10 @@ describe('listSessionPage', () => {
     await expect(listSessionPage(sourceOf(rows), { agent: 'x' }, redaction)).rejects.toThrow(
       'unknown agent "x"; this server reads claude-code, codex',
     )
+  })
+
+  it('types `truncated` as the tools return it', () => {
+    expectTypeOf<SessionPage['sessions'][number]['truncated']>().toEqualTypeOf<CutPath[] | undefined>()
   })
 
   it('redacts list text before cutting it', async () => {

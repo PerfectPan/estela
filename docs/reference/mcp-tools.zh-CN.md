@@ -1,6 +1,6 @@
 > 中文阅读版。以英文原文 docs/reference/mcp-tools.md 为准。
 
-<!-- source-blob: 81760fecae6eab37667b6d715d21140cf03790ff -->
+<!-- source-blob: 7592421b38d52130f32d2be6945f94323f523fed -->
 
 # MCP 工具参考
 
@@ -80,7 +80,7 @@
 
 ### `estela_get_event`
 
-`{ traceId, maxChars, event }`。`maxChars` 为实际使用的长度上限。事件结构：`id`、`seq`、`ts`、`kind`、`lane`、`parentId?`、`requestId?`、`shadowedBy?`（将其移出模型上下文的上下文压缩）、`source`（`{ file, line }`）、`payload`、`original?`（解析后的日志记录，仅当 `original: true`）、`originalUnavailable?`（无法读回原记录的原因）、`truncated?`、`omitted?`（为满足大小上限而省略的 `original` 和/或 `payload`；省略 `payload` 时返回 `{}`）。
+`{ traceId, maxChars, event }`。`maxChars` 为实际使用的长度上限。事件结构：`id`、`seq`、`ts`、`kind`、`lane`、`parentId?`、`requestId?`、`shadowedBy?`（将其移出模型上下文的上下文压缩）、`source`（`{ file, line }`）、`payload`、`original?`（解析后的日志记录，仅当 `original: true`）、`originalUnavailable?`（仅当 `original: true`：无法读回原记录的原因）、`truncated?`、`omitted?`（为满足大小上限而省略的 `original` 和/或 `payload`；省略 `payload` 时返回 `{}`）。
 
 ### `estela_reconstruct`
 

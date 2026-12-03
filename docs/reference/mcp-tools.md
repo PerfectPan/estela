@@ -76,7 +76,7 @@ A session item: `traceId`, `agent`, `title?`, `project?`, `cwd?`, `startedAt?`, 
 
 ### `estela_get_event`
 
-`{ traceId, maxChars, event }`. `maxChars` is the cap actually used. The event: `id`, `seq`, `ts`, `kind`, `lane`, `parentId?`, `requestId?`, `shadowedBy?` (the compaction that removed it from the model's context), `source` (`{ file, line }`), `payload`, `original?` (the parsed log record, with `original: true`), `originalUnavailable?` (why the record could not be read back), `truncated?`, `omitted?` (`original` and/or `payload`, left out to fit the bound; an omitted `payload` is returned as `{}`).
+`{ traceId, maxChars, event }`. `maxChars` is the cap actually used. The event: `id`, `seq`, `ts`, `kind`, `lane`, `parentId?`, `requestId?`, `shadowedBy?` (the compaction that removed it from the model's context), `source` (`{ file, line }`), `payload`, `original?` (the parsed log record, with `original: true`), `originalUnavailable?` (with `original: true`, why the record could not be read back), `truncated?`, `omitted?` (`original` and/or `payload`, left out to fit the bound; an omitted `payload` is returned as `{}`).
 
 ### `estela_reconstruct`
 

@@ -14,6 +14,7 @@ import {
   shown,
   SUMMARY_LANES,
   TITLE_CHARS,
+  type CutPath,
   type Redaction,
 } from './bounds.ts'
 
@@ -64,7 +65,7 @@ export interface SessionSummaryResult {
   lanes: LaneItem[]
   /** Lanes in the session; `lanes` holds at most 50. */
   laneCount: number
-  truncated?: (string | number)[][]
+  truncated?: CutPath[]
 }
 
 /**
@@ -90,7 +91,7 @@ export function sessionSummary(
   }
   const lanes = projectLanes(trace)
   const build = (keep: number): SessionSummaryResult => {
-    const truncated: (string | number)[][] = []
+    const truncated: CutPath[] = []
     const result: SessionSummaryResult = {
       traceId,
       agent: trace.agent,
@@ -186,7 +187,7 @@ export interface TurnItem {
   failedToolEventIds: string[]
   /** The compactions in the turn, at most 20. */
   compactionEventIds: string[]
-  truncated?: string[][]
+  truncated?: CutPath[]
 }
 
 function promptText(event: TraceEvent | undefined): string | undefined {
@@ -208,7 +209,7 @@ function turnItem(
     events.filter(event => event.kind === 'compaction').map(event => event.id),
     ids,
   )
-  const truncated: string[][] = []
+  const truncated: CutPath[] = []
   const item: TurnItem = {
     index: turn.index,
     start: iso(turn.startTs),
@@ -289,11 +290,11 @@ export interface RequestItem {
   durationMs?: number
   finishReason?: string
   /** What the usage covers when it is not one request: `turn` or `session`. */
-  granularity?: string
+  granularity?: 'turn' | 'session'
   /** Events this request produced (its replies and tool calls), at most 20. */
   eventIds: string[]
   eventCount: number
-  truncated?: string[][]
+  truncated?: CutPath[]
 }
 
 /** Model requests in order, filtered by lane and turn, one page. */

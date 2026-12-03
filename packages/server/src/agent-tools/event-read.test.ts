@@ -1,7 +1,7 @@
 import type { ReconstructResult, Trace, TraceEvent } from '@rivus/estela-schema'
-import { describe, expect, it } from 'vite-plus/test'
-import { jsonChars, RESULT_CHARS } from './bounds.ts'
-import { eventResult, surfaceResult } from './event-read.ts'
+import { describe, expect, expectTypeOf, it } from 'vite-plus/test'
+import { type CutPath, jsonChars, RESULT_CHARS } from './bounds.ts'
+import { eventResult, type EventResult, surfaceResult, type SurfaceResult } from './event-read.ts'
 import type { EventDetail } from '@rivus/estela-rpc'
 import { TraceIds } from '@rivus/estela-rpc'
 
@@ -129,5 +129,23 @@ describe('surfaceResult', () => {
     expect(result.visibleCount).toBe(150)
     expect(result.slots[0]).toMatchObject({ eventCount: 150 })
     expect(result.truncated).toEqual([['slots', 0, 'eventIds'], ['visibleIds']])
+  })
+
+  it('throws for a surface `reconstruct` could not build, rather than show it as a result', () => {
+    const trace = traceOf([userEvent('e0', '')])
+    // What `reconstruct` returns for an event the trace does not hold; the tool resolves the event before that.
+    const surface: ReconstructResult = {
+      eventId: 'gone',
+      visibleIds: [],
+      unavailable: ['event'],
+      completeness: 'unavailable',
+    }
+    expect(() => surfaceResult('t', surface, new TraceIds(trace, () => true), plain)).toThrow('no event gone in t')
+  })
+
+  it('types `completeness` and every `truncated` list as the tools return them', () => {
+    expectTypeOf<SurfaceResult['completeness']>().toEqualTypeOf<'full' | 'partial'>()
+    expectTypeOf<SurfaceResult['truncated']>().toEqualTypeOf<CutPath[] | undefined>()
+    expectTypeOf<EventResult['event']['truncated']>().toEqualTypeOf<CutPath[] | undefined>()
   })
 })

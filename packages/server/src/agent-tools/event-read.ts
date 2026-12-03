@@ -1,5 +1,5 @@
 import type { EventDetail, TraceIds } from '@rivus/estela-rpc'
-import type { ContextTokens, ReconstructResult, TruncatedPath } from '@rivus/estela-schema'
+import type { ContextTokens, ReconstructResult } from '@rivus/estela-schema'
 import { capStrings } from '@rivus/estela-kernel'
 import {
   FIELD_CHARS,
@@ -11,6 +11,7 @@ import {
   RESULT_CHARS,
   shown,
   SURFACE_IDS,
+  type CutPath,
   type Redaction,
 } from './bounds.ts'
 
@@ -37,7 +38,7 @@ interface ShownEvent {
   /** Why the record could not be read back, with `original: true`. */
   originalUnavailable?: string
   /** Strings and keys cut to `maxChars`, as paths from this object. */
-  truncated?: TruncatedPath[]
+  truncated?: CutPath[]
   /** Parts left out because even at 256 characters per string they would take the result past its size bound. */
   omitted?: ('original' | 'payload')[]
 }
@@ -76,7 +77,7 @@ export function eventResult(
   const parts = redaction.value({ fields, payload, original: options.original ? detail.original : undefined })
 
   const build = (max: number, omitted: ('original' | 'payload')[]): EventResult => {
-    const truncated: TruncatedPath[] = []
+    const truncated: CutPath[] = []
     const capped = (part: 'payload' | 'original', value: unknown): unknown => {
       const out = capStrings(value, max)
       truncated.push(...out.truncated.map(path => [part, ...path]))
@@ -149,7 +150,8 @@ interface SurfaceSlot {
 export interface SurfaceResult {
   traceId: string
   eventId: string
-  completeness: ReconstructResult['completeness']
+  /** `full`, or `partial` when a slot is unavailable. */
+  completeness: 'full' | 'partial'
   unavailable: string[]
   slots: SurfaceSlot[]
   tokens: ContextTokens[]
@@ -160,12 +162,13 @@ export interface SurfaceResult {
   removedIds: string[]
   removedCount: number
   /** Id lists cut to their last entries, as paths. */
-  truncated?: (string | number)[][]
+  truncated?: CutPath[]
 }
 
 /**
  * A reconstruction with every id shown as the tools show it and each id list cut to its last entries (100, halved
- * until the result fits its size bound). The counts say how many there are in all.
+ * until the result fits its size bound). The counts say how many there are in all. Throws for a surface
+ * `reconstruct` could not build (`completeness: 'unavailable'`).
  */
 export function surfaceResult(
   traceId: string,
@@ -173,9 +176,15 @@ export function surfaceResult(
   ids: TraceIds,
   redaction: Redaction,
 ): SurfaceResult {
+  // Known-union narrowing: `reconstruct` says `unavailable` only for an event the trace does not hold, and the caller
+  // resolves the event before it reconstructs (`eventOf` in register.ts), so that result never reaches a tool's reply.
+  if (surface.completeness === 'unavailable') {
+    throw new TypeError(`no event ${surface.eventId} in ${traceId}`)
+  }
+  const { completeness } = surface
   const build = (keep: number): SurfaceResult => {
-    const truncated: (string | number)[][] = []
-    const last = (list: readonly string[], path: (string | number)[]): string[] => {
+    const truncated: CutPath[] = []
+    const last = (list: readonly string[], path: CutPath): string[] => {
       if (list.length > keep) {
         truncated.push(path)
       }
@@ -185,7 +194,7 @@ export function surfaceResult(
     const out: SurfaceResult = {
       traceId,
       eventId: ids.event(surface.eventId),
-      completeness: surface.completeness,
+      completeness,
       unavailable: surface.unavailable,
       slots: (surface.slots ?? []).map((slot, index) => {
         const item: SurfaceSlot = {
