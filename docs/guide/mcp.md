@@ -44,19 +44,19 @@ With `estela` installed globally, use `estela mcp` in place of `npx -y @rivus/es
 
 [`skills/estela/SKILL.md`](../../skills/estela/SKILL.md) tells an agent how to go from a session list to a failing request with these tools. The `@rivus/estela` npm package ships it at `skills/estela/SKILL.md`.
 
-With pnpm 12.11 or later, installing `@rivus/estela` discovers the skill automatically; approve it so pnpm links it to your agents:
+With pnpm, installing `@rivus/estela` discovers the skill automatically (12.11+ in a project; 12.24+ globally); approve it so pnpm links it into your agent skill directories:
 
 ```sh
-# In a project
+# In a project (pnpm 12.11+)
 pnpm add -D @rivus/estela
 pnpm approve
 
-# Globally
+# Globally (pnpm 12.24+)
 pnpm add -g @rivus/estela
 pnpm approve -g
 ```
 
-Without pnpm, copy the `skills/estela` folder from the installed `@rivus/estela` package or from the repository:
+Without pnpm, or on an older pnpm version, copy the `skills/estela` folder from the installed `@rivus/estela` package or from the repository:
 
 - Claude Code: to `~/.claude/skills/estela/` (every project) or `.claude/skills/estela/` (one project).
 - Codex: to `~/.codex/skills/estela/`; on a version without skills, paste the body of `SKILL.md` into `AGENTS.md`.

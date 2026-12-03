@@ -145,8 +145,8 @@ describe('mcp without a path: the session catalog', () => {
       input: true,
     })
     const withoutIndex = mcpClient(bare)
-    await withoutIndex.initialize()
     try {
+      await withoutIndex.initialize()
       const listed = await withoutIndex.call('estela_list_sessions', { agent: 'claude-code', hasFailedTools: true })
       expect(listed.isError, listed.text).toBe(false)
       expect(z.parse(sessions, JSON.parse(listed.text)).sessions.map(row => row.title)).toContain('Run the tests')
@@ -160,6 +160,7 @@ describe('mcp without a path: the session catalog', () => {
     } finally {
       await bare.stop()
     }
+    expect(readdirSync(cache)).toEqual([])
   })
 })
 

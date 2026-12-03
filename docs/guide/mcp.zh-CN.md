@@ -1,6 +1,6 @@
 > 中文阅读版。以英文原文 docs/guide/mcp.md 为准。
 
-<!-- source-blob: a98e762ed551929a81c4e17142b9bbd956d5a26c -->
+<!-- source-blob: 47902283aee972e5496160b6b7d6d5325120dc05 -->
 
 # MCP 工具
 
@@ -48,19 +48,19 @@ Gemini CLI 从 `~/.gemini/settings.json`（或项目内的 `.gemini/settings.jso
 
 [`skills/estela/SKILL.md`](../../skills/estela/SKILL.md) 说明了代理如何使用这些工具从会话列表定位到失败请求。`@rivus/estela` npm 包已在 `skills/estela/SKILL.md` 附带该技能。
 
-使用 pnpm 12.11 或更高版本时，安装 `@rivus/estela` 会自动发现该技能；授权后 pnpm 会将其链接到你的代理：
+使用 pnpm 安装 `@rivus/estela` 会自动发现该技能（项目内需 pnpm 12.11+，全局安装需 pnpm 12.24+）；授权后 pnpm 会将其链接到你的代理技能目录：
 
 ```sh
-# In a project
+# In a project (pnpm 12.11+)
 pnpm add -D @rivus/estela
 pnpm approve
 
-# Globally
+# Globally (pnpm 12.24+)
 pnpm add -g @rivus/estela
 pnpm approve -g
 ```
 
-若不使用 pnpm，请从已安装的 `@rivus/estela` 包中或从仓库复制 `skills/estela` 目录：
+若不使用 pnpm 或 pnpm 版本较低，请从已安装的 `@rivus/estela` 包中或从仓库复制 `skills/estela` 目录：
 
 - Claude Code：复制到 `~/.claude/skills/estela/`（全部项目）或 `.claude/skills/estela/`（单个项目）。
 - Codex：复制到 `~/.codex/skills/estela/`；在不支持技能的版本中，将 `SKILL.md` 正文粘贴到 `AGENTS.md`。

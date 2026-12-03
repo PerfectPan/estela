@@ -21,7 +21,7 @@
   },
   "files": [
     "dist",
-    "skills",
+    "skills/estela/SKILL.md",
     "README.md",
     "LICENSE",
     "CHANGELOG.md"
