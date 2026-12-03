@@ -1,12 +1,20 @@
-import type { Trace, TraceEvent } from '@rivus/estela-schema'
+import type { EventOf, Trace } from '@rivus/estela-schema'
 import { redact, redactText } from '@rivus/agent-kit/redact'
-import { describe, expect, it } from 'vite-plus/test'
+import { describe, expect, expectTypeOf, it } from 'vite-plus/test'
 import { TraceIds } from '@rivus/estela-rpc'
-import { listRequests, listTurns, sessionSummary } from './trace-reads.ts'
+import { type CutPath } from './bounds.ts'
+import {
+  listRequests,
+  listTurns,
+  type RequestItem,
+  sessionSummary,
+  type SessionSummaryResult,
+  type TurnItem,
+} from './trace-reads.ts'
 
 const source = (line: number) => ({ file: 'f', offset: 0, length: 1, line })
 
-function request(id: string, seq: number, agentId?: string): TraceEvent {
+function request(id: string, seq: number, agentId?: string): EventOf<'request'> {
   return {
     id,
     seq,
@@ -118,6 +126,27 @@ describe('trace reads', () => {
     const second = listRequests(trace, 't1', ids, { turn: 1 }, plain)
     expect(second.requests.map(item => [item.id, item.turn, item.inputTokens])).toEqual([['r3', 1, 50]])
     expect(() => listRequests(trace, 't1', ids, { lane: 'nope' }, plain)).toThrow('no lane nope in t1')
+  })
+
+  it('reports a usage granularity of `turn` or `session`, and leaves `request` out as the default', () => {
+    const granular: Trace = {
+      ...trace,
+      events: (['turn', 'request', 'session'] as const).map((granularity, index) => ({
+        ...request(`r${index + 1}`, index),
+        payload: { model: 'm', usage: { inputTokens: 10 }, granularity },
+      })),
+    }
+    const items = listRequests(granular, 't1', new TraceIds(granular, () => true), {}, plain).requests
+    expect(items.map(item => item.granularity)).toEqual(['turn', undefined, 'session'])
+    // `request` is what a request's own usage covers by default: not said, so the key is absent.
+    expect(items[1]).not.toHaveProperty('granularity')
+  })
+
+  it('types `granularity` and every `truncated` list as the tools return them', () => {
+    expectTypeOf<RequestItem['granularity']>().toEqualTypeOf<'turn' | 'session' | undefined>()
+    expectTypeOf<RequestItem['truncated']>().toEqualTypeOf<CutPath[] | undefined>()
+    expectTypeOf<TurnItem['truncated']>().toEqualTypeOf<CutPath[] | undefined>()
+    expectTypeOf<SessionSummaryResult['truncated']>().toEqualTypeOf<CutPath[] | undefined>()
   })
 
   it('redacts a string before cutting it, so a cut inside the home path leaves none of it', () => {

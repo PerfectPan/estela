@@ -20,6 +20,9 @@ export const SURFACE_IDS = 100
 /** Lanes in a session summary. */
 export const SUMMARY_LANES = 50
 
+/** A `truncated` entry: the path of a cut value from the object that carries `truncated`, object keys as strings and array indexes as numbers. */
+export type CutPath = (string | number)[]
+
 /** How a tool redacts: a whole value (deep) or one string. */
 export interface Redaction {
   value: <T>(value: T) => T

@@ -11,6 +11,7 @@ import {
   put,
   shown,
   TITLE_CHARS,
+  type CutPath,
   type Redaction,
 } from './bounds.ts'
 
@@ -62,7 +63,7 @@ interface SessionItem {
   unpricedRequests?: number
   error?: { reason: string; file?: string; line?: number }
   /** Fields cut to their bound, as paths. */
-  truncated?: string[][]
+  truncated?: CutPath[]
 }
 
 export interface SessionPage {
@@ -137,7 +138,7 @@ function verdict(row: SessionListRow, filters: SessionFilters): Verdict {
 }
 
 function itemOf(row: SessionListRow, redaction: Redaction): SessionItem {
-  const truncated: string[][] = []
+  const truncated: CutPath[] = []
   const text = (field: 'title' | 'project' | 'cwd' | 'firstPrompt', value: string | undefined, max: number) => {
     if (value === undefined) {
       return undefined
