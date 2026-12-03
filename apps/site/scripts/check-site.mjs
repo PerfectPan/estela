@@ -24,6 +24,48 @@ function normalizeBase(value) {
 const base = normalizeBase(process.env.ESTELA_SITE_BASE ?? '/estela/')
 const canonicalRoot = `https://perfectpan.github.io${base}`
 
+async function waitForHydratedDocs(cdp, expectedPath, headingId, label) {
+  await waitFor(
+    () =>
+      evaluate(
+        cdp,
+        `(() => {
+          if (document.readyState !== 'complete' || location.pathname !== ${JSON.stringify(expectedPath)}) return false;
+          const el = document.getElementById(${JSON.stringify(headingId)});
+          if (!el) return false;
+          const rootKey = Object.keys(document).find(k => k.startsWith('__reactContainer$'));
+          const rootCommitted = Boolean(rootKey && document[rootKey]?.stateNode?.current?.child);
+          const hasReactProps = Object.keys(el).some(k => k.startsWith('__reactProps$'));
+          return rootCommitted && hasReactProps;
+        })()`,
+      ),
+    label,
+  )
+}
+
+async function scrollAway(cdp, maxY, label) {
+  let targetY = 0
+  // Retry inside waitFor and accept only when scrollY holds on a subsequent poll, so a late
+  // anchor scroll (such as useHashScroll after hydration) or smooth-scroll animation cannot win the race.
+  await waitFor(
+    () =>
+      evaluate(
+        cdp,
+        `(() => {
+          const y = Math.min(${maxY}, document.documentElement.scrollHeight - window.innerHeight);
+          if (Math.abs(window.scrollY - y) < 20) return { settled: true, y };
+          window.scrollTo({ left: 0, top: y, behavior: 'instant' });
+          return { settled: false, y };
+        })()`,
+      ).then(result => {
+        targetY = result.y
+        return result.settled
+      }),
+    label,
+  )
+  return targetY
+}
+
 async function assertHeadingInViewport(cdp, id, label) {
   await waitFor(
     () =>
@@ -203,12 +245,14 @@ async function main() {
 
     // With a hash in the URL, scrolling away and switching languages (en -> zh-CN -> en) preserves scrollY.
     await cdp.send('Page.navigate', { url: `${origin}${base}docs/guide/privacy/#the-session-index` })
-    await assertHeadingInViewport(cdp, 'the-session-index', 'direct English')
-    const privacyScrollY = await evaluate(
+    await waitForHydratedDocs(
       cdp,
-      `(() => { const y = Math.min(2300, document.documentElement.scrollHeight - window.innerHeight); window.scrollTo(0, y); return y; })()`,
+      `${base}docs/guide/privacy/`,
+      'the-session-index',
+      'direct English privacy hydration',
     )
-    await waitFor(() => evaluate(cdp, `Math.abs(window.scrollY - ${privacyScrollY}) < 20`), 'scroll away on privacy')
+    await assertHeadingInViewport(cdp, 'the-session-index', 'direct English')
+    const privacyScrollY = await scrollAway(cdp, 2300, 'scroll away on privacy')
     await click(cdp, 'button[lang="zh-CN"]')
     await waitFor(
       () => evaluate(cdp, `document.querySelector('[data-docs] h1')?.textContent?.trim() === '隐私与脱敏'`),
@@ -252,15 +296,14 @@ async function main() {
 
     // A shared-id hash page (export-formats/#atif) keeps scrollY across a language switch.
     await cdp.send('Page.navigate', { url: `${origin}${base}docs/reference/export-formats/#atif` })
-    await assertHeadingInViewport(cdp, 'atif', 'direct English #atif')
-    const atifScrollY = await evaluate(
+    await waitForHydratedDocs(
       cdp,
-      `(() => { const y = Math.min(2300, document.documentElement.scrollHeight - window.innerHeight); window.scrollTo(0, y); return y; })()`,
+      `${base}docs/reference/export-formats/`,
+      'atif',
+      'direct English export-formats hydration',
     )
-    await waitFor(
-      () => evaluate(cdp, `Math.abs(window.scrollY - ${atifScrollY}) < 20`),
-      'scroll away on export-formats',
-    )
+    await assertHeadingInViewport(cdp, 'atif', 'direct English #atif')
+    const atifScrollY = await scrollAway(cdp, 2300, 'scroll away on export-formats')
     await click(cdp, 'button[lang="zh-CN"]')
     await waitFor(
       () => evaluate(cdp, `document.querySelector('[data-docs] h1')?.textContent?.trim() === '导出格式'`),
@@ -289,8 +332,7 @@ async function main() {
       () => evaluate(cdp, `location.hash === '#what-a-report-still-contains' && window.scrollY > 300`),
       'TOC scroll',
     )
-    await evaluate(cdp, `window.scrollTo(0, 300)`)
-    await waitFor(() => evaluate(cdp, `Math.abs(window.scrollY - 300) < 20`), 'scroll to 300 after TOC')
+    await scrollAway(cdp, 300, 'scroll to 300 after TOC')
     await click(cdp, 'button[lang="zh-CN"]')
     await waitFor(
       () => evaluate(cdp, `document.querySelector('[data-docs] h1')?.textContent?.trim() === '隐私与脱敏'`),
