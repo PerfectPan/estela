@@ -325,13 +325,16 @@ export async function evaluate(cdp, expression) {
   return res.result.value
 }
 
-// Page-side source that `click` and `waitForHydratedDocs` share, with `el` in scope: React attaches
-// `__reactContainer$` (committed once current.child !== null) on document and `__reactProps$` on hydrated nodes.
-// Both are private to React DOM 19.3. A React that changes them fails the check by timeout, never by a false pass.
-export const HYDRATED_MARKS = `(() => {
+// Page-side source that `click` and `waitForHydratedDocs` share, with `el` in scope. It is `true` once React has
+// attached `__reactContainer$` to the document with a committed child and `__reactProps$` to the element, and
+// otherwise names the missing mark. Both are private to React DOM 19.3: a React that changes them fails the check
+// by timeout, never by a false pass.
+const HYDRATION_MARKS = `(() => {
   const rootKey = Object.keys(document).find(k => k.startsWith('__reactContainer$'));
-  const rootCommitted = Boolean(rootKey && document[rootKey]?.stateNode?.current?.child);
-  return rootCommitted && Object.keys(el).some(k => k.startsWith('__reactProps$'));
+  if (!rootKey) return 'no React root on the document';
+  if (!document[rootKey]?.stateNode?.current?.child) return 'React root not committed';
+  if (!Object.keys(el).some(k => k.startsWith('__reactProps$'))) return 'element without React props';
+  return true;
 })()`
 
 /** Clicks the first visible matching element, waiting for React hydration on non-link controls. */
@@ -346,7 +349,7 @@ export async function click(cdp, selector) {
           );
           if (!el) return false;
           // Wait for the hydration marks on buttons so pre-hydration clicks are not dropped, while leaving <a href> links unblocked.
-          if (!(el.tagName === 'A' && el.hasAttribute('href')) && !${HYDRATED_MARKS}) return false;
+          if (!(el.tagName === 'A' && el.hasAttribute('href')) && ${HYDRATION_MARKS} !== true) return false;
           el.click();
           return true;
         })()`,
@@ -356,22 +359,51 @@ export async function click(cdp, selector) {
 }
 
 /**
- * Waits for the docs page at `expectedPath` whose heading `headingId` has hydrated (`HYDRATED_MARKS`), the commit
- * after which `useHashScroll` scrolls to the hash once for this history entry.
+ * Waits for the docs page at `expectedPath` whose heading `headingId` has hydrated, the commit after which
+ * `useHashScroll` scrolls to the hash once for this history entry. A timeout names the state last seen.
  */
 export async function waitForHydratedDocs(cdp, expectedPath, headingId, label, timeoutMs = 15_000) {
+  let lastState = 'not read'
+  try {
+    await waitFor(
+      () =>
+        evaluate(
+          cdp,
+          `(() => {
+            if (document.readyState !== 'complete') return 'document still loading';
+            if (location.pathname !== ${JSON.stringify(expectedPath)}) return 'another path: ' + location.pathname;
+            const el = document.getElementById(${JSON.stringify(headingId)});
+            if (!el) return 'no heading';
+            return ${HYDRATION_MARKS};
+          })()`,
+        ).then(result => {
+          if (result !== true) {
+            lastState = String(result)
+          }
+          return result === true
+        }),
+      label,
+      timeoutMs,
+    )
+  } catch (error) {
+    throw new Error(`${error.message} (last state: ${lastState})`, { cause: error })
+  }
+}
+
+/** Waits until the heading `id` is inside the viewport on a page that has scrolled to it. */
+export async function assertHeadingInViewport(cdp, id, label, timeoutMs = 5_000) {
   await waitFor(
     () =>
       evaluate(
         cdp,
         `(() => {
-          if (document.readyState !== 'complete' || location.pathname !== ${JSON.stringify(expectedPath)}) return false;
-          const el = document.getElementById(${JSON.stringify(headingId)});
+          const el = document.getElementById(${JSON.stringify(id)});
           if (!el) return false;
-          return ${HYDRATED_MARKS};
+          const top = el.getBoundingClientRect().top;
+          return window.scrollY > 0 && top >= 0 && top < window.innerHeight;
         })()`,
       ),
-    label,
+    `${label} heading #${id} inside viewport`,
     timeoutMs,
   )
 }

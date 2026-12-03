@@ -4,6 +4,7 @@ import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import {
   assert,
+  assertHeadingInViewport,
   click,
   createCdp,
   evaluate,
@@ -16,6 +17,7 @@ import {
 import {
   checkColdDocsLoads,
   checkIndexHtmlNormalization,
+  checkScrollAwayWithDelayedJs,
   checkZhAnchorThrottled,
   checkZhDelayedJsNeverBlank,
   checkZhReloadReducedMotion,
@@ -33,23 +35,6 @@ function normalizeBase(value) {
 
 const base = normalizeBase(process.env.ESTELA_SITE_BASE ?? '/estela/')
 const canonicalRoot = `https://perfectpan.github.io${base}`
-
-async function assertHeadingInViewport(cdp, id, label) {
-  await waitFor(
-    () =>
-      evaluate(
-        cdp,
-        `(() => {
-          const el = document.getElementById(${JSON.stringify(id)});
-          if (!el) return false;
-          const top = el.getBoundingClientRect().top;
-          return window.scrollY > 0 && top >= 0 && top < window.innerHeight;
-        })()`,
-      ),
-    `${label} heading #${id} inside viewport`,
-    5_000,
-  )
-}
 
 function listPrerenderedDocsUrls() {
   const docsHtml = globSync('docs/**/index.html', { cwd: distDir })
@@ -411,6 +396,9 @@ async function main() {
     await checkZhDelayedJsNeverBlank({ chrome, origin, base, errors, badResponses, setJsDelayMs })
     await checkZhSwitchAndBack({ chrome, origin, base, errors, badResponses })
     await checkIndexHtmlNormalization({ chrome, origin, base, errors, badResponses })
+
+    // The scroll-away steps hold when every script arrives late, so the hash scroll can land around them.
+    await checkScrollAwayWithDelayedJs({ chrome, origin, base, errors, badResponses, setJsDelayMs })
 
     // Repeated isolated cold loads on docs never get stranded on the English prerender when zh-CN is active.
     await checkColdDocsLoads({ chrome, origin, base, errors, badResponses, setJsDelayMs })

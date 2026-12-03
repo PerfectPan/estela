@@ -11,7 +11,7 @@ export interface CheckSiteCdp {
 /** Clicks the first visible matching element, waiting for React hydration on non-link controls. */
 export function click(cdp: CheckSiteCdp, selector: string): Promise<void>
 
-/** Waits for the docs page at `expectedPath` whose heading `headingId` has hydrated. */
+/** Waits for the docs page at `expectedPath` whose heading `headingId` has hydrated; a timeout names the state last seen. */
 export function waitForHydratedDocs(
   cdp: CheckSiteCdp,
   expectedPath: string,
@@ -20,5 +20,8 @@ export function waitForHydratedDocs(
   timeoutMs?: number,
 ): Promise<void>
 
-/** Scrolls instantly to `min(maxY, max scroll)` and resolves with it once `scrollY` has held there for three polls. */
+/** Waits until the heading `id` is inside the viewport on a page that has scrolled to it. */
+export function assertHeadingInViewport(cdp: CheckSiteCdp, id: string, label: string, timeoutMs?: number): Promise<void>
+
+/** Scrolls instantly to `min(maxY, max scroll)` and resolves with it once `scrollY` has stayed within 2 px of it for three polls. */
 export function scrollAway(cdp: CheckSiteCdp, maxY: number, label: string, timeoutMs?: number): Promise<number>
