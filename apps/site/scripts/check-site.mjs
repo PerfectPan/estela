@@ -2,7 +2,17 @@ import { existsSync, globSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
-import { assert, click, createCdp, evaluate, launchChrome, startStaticServer, waitFor } from './check-site-cdp.mjs'
+import {
+  assert,
+  click,
+  createCdp,
+  evaluate,
+  launchChrome,
+  scrollAway,
+  startStaticServer,
+  waitFor,
+  waitForHydratedDocs,
+} from './check-site-cdp.mjs'
 import {
   checkColdDocsLoads,
   checkIndexHtmlNormalization,
@@ -23,51 +33,6 @@ function normalizeBase(value) {
 
 const base = normalizeBase(process.env.ESTELA_SITE_BASE ?? '/estela/')
 const canonicalRoot = `https://perfectpan.github.io${base}`
-
-async function waitForHydratedDocs(cdp, expectedPath, headingId, label) {
-  await waitFor(
-    () =>
-      evaluate(
-        cdp,
-        `(() => {
-          if (document.readyState !== 'complete' || location.pathname !== ${JSON.stringify(expectedPath)}) return false;
-          const el = document.getElementById(${JSON.stringify(headingId)});
-          if (!el) return false;
-          const rootKey = Object.keys(document).find(k => k.startsWith('__reactContainer$'));
-          const rootCommitted = Boolean(rootKey && document[rootKey]?.stateNode?.current?.child);
-          const hasReactProps = Object.keys(el).some(k => k.startsWith('__reactProps$'));
-          return rootCommitted && hasReactProps;
-        })()`,
-      ),
-    label,
-  )
-}
-
-async function scrollAway(cdp, maxY, label) {
-  let targetY = 0
-  let stablePolls = 0
-  // Retry inside waitFor and accept only after scrollY holds within 2 px across three consecutive
-  // polls, so a late anchor scroll (such as useHashScroll after hydration) or an in-flight smooth
-  // scroll that has only moved a few pixels on the first poll cannot win the race.
-  await waitFor(
-    () =>
-      evaluate(
-        cdp,
-        `(() => {
-          const y = Math.min(${maxY}, document.documentElement.scrollHeight - window.innerHeight);
-          if (Math.abs(window.scrollY - y) <= 2) return { atTarget: true, y };
-          window.scrollTo({ left: 0, top: y, behavior: 'instant' });
-          return { atTarget: false, y };
-        })()`,
-      ).then(result => {
-        targetY = result.y
-        stablePolls = result.atTarget ? stablePolls + 1 : 0
-        return stablePolls >= 3
-      }),
-    label,
-  )
-  return targetY
-}
 
 async function assertHeadingInViewport(cdp, id, label) {
   await waitFor(
@@ -338,7 +303,7 @@ async function main() {
       'TOC scroll',
     )
     await assertHeadingInViewport(cdp, 'what-a-report-still-contains', 'TOC scroll')
-    await scrollAway(cdp, 300, 'scroll to 300 after TOC')
+    const tocScrollY = await scrollAway(cdp, 300, 'scroll to 300 after TOC')
     await click(cdp, 'button[lang="zh-CN"]')
     await waitFor(
       () => evaluate(cdp, `document.querySelector('[data-docs] h1')?.textContent?.trim() === '隐私与脱敏'`),
@@ -351,7 +316,10 @@ async function main() {
     )
     await new Promise(resolve => setTimeout(resolve, 100))
     const afterTocSwitchY = await evaluate(cdp, `window.scrollY`)
-    assert(Math.abs(afterTocSwitchY - 300) < 40, `TOC language switch jumped scroll from 300 to ${afterTocSwitchY}`)
+    assert(
+      Math.abs(afterTocSwitchY - tocScrollY) < 40,
+      `TOC language switch jumped scroll from ${tocScrollY} to ${afterTocSwitchY}`,
+    )
 
     // Translated page opened directly with estela-lang=zh-CN shows Chinese H1 and scrolls to Chinese or shared hashes.
     await evaluate(cdp, `localStorage.setItem('estela-lang', 'zh-CN')`)

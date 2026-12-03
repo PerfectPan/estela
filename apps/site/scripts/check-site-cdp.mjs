@@ -325,6 +325,15 @@ export async function evaluate(cdp, expression) {
   return res.result.value
 }
 
+// Page-side source that `click` and `waitForHydratedDocs` share, with `el` in scope: React attaches
+// `__reactContainer$` (committed once current.child !== null) on document and `__reactProps$` on hydrated nodes.
+// Both are private to React DOM 19.3. A React that changes them fails the check by timeout, never by a false pass.
+export const HYDRATED_MARKS = `(() => {
+  const rootKey = Object.keys(document).find(k => k.startsWith('__reactContainer$'));
+  const rootCommitted = Boolean(rootKey && document[rootKey]?.stateNode?.current?.child);
+  return rootCommitted && Object.keys(el).some(k => k.startsWith('__reactProps$'));
+})()`
+
 /** Clicks the first visible matching element, waiting for React hydration on non-link controls. */
 export async function click(cdp, selector) {
   await waitFor(
@@ -336,19 +345,75 @@ export async function click(cdp, selector) {
             n => n.offsetParent !== null && getComputedStyle(n).visibility !== 'hidden' && !n.closest('[aria-hidden="true"]'),
           );
           if (!el) return false;
-          // React attaches __reactContainer$ (committed once current.child !== null) on document and __reactProps$ on hydrated nodes;
-          // wait for both on buttons so pre-hydration clicks are not dropped, while leaving <a href> links unblocked.
-          const isNativeLink = el.tagName === 'A' && el.hasAttribute('href');
-          if (!isNativeLink) {
-            const rootKey = Object.keys(document).find(k => k.startsWith('__reactContainer$'));
-            const rootCommitted = Boolean(rootKey && document[rootKey]?.stateNode?.current?.child);
-            const hasReactProps = Object.keys(el).some(k => k.startsWith('__reactProps$'));
-            if (!rootCommitted || !hasReactProps) return false;
-          }
+          // Wait for the hydration marks on buttons so pre-hydration clicks are not dropped, while leaving <a href> links unblocked.
+          if (!(el.tagName === 'A' && el.hasAttribute('href')) && !${HYDRATED_MARKS}) return false;
           el.click();
           return true;
         })()`,
       ),
     `visible ${selector}`,
   )
+}
+
+/**
+ * Waits for the docs page at `expectedPath` whose heading `headingId` has hydrated (`HYDRATED_MARKS`), the commit
+ * after which `useHashScroll` scrolls to the hash once for this history entry.
+ */
+export async function waitForHydratedDocs(cdp, expectedPath, headingId, label, timeoutMs = 15_000) {
+  await waitFor(
+    () =>
+      evaluate(
+        cdp,
+        `(() => {
+          if (document.readyState !== 'complete' || location.pathname !== ${JSON.stringify(expectedPath)}) return false;
+          const el = document.getElementById(${JSON.stringify(headingId)});
+          if (!el) return false;
+          return ${HYDRATED_MARKS};
+        })()`,
+      ),
+    label,
+    timeoutMs,
+  )
+}
+
+/**
+ * Scrolls instantly to `min(maxY, max scroll)` and resolves with that position once `scrollY` has stayed within
+ * 2 px of it for three consecutive polls. The target is read once, so the test is of one fixed position. The first
+ * instant scroll always runs, which cancels a smooth scroll still in flight; a page that moves again (a late anchor
+ * scroll) is scrolled back the same way before the count restarts. A timeout reports the last position next to the
+ * target, which tells a target the document cannot reach from a competing scroll.
+ */
+export async function scrollAway(cdp, maxY, label, timeoutMs = 15_000) {
+  const read = () =>
+    evaluate(cdp, `({ y: window.scrollY, max: document.documentElement.scrollHeight - window.innerHeight })`)
+  const first = await read()
+  const targetY = Math.min(maxY, first.max)
+  let instantScrolls = 0
+  let stablePolls = 0
+  let last = first
+  const scrollInstantly = async () => {
+    await evaluate(cdp, `window.scrollTo({ left: 0, top: ${targetY}, behavior: 'instant' })`)
+    instantScrolls += 1
+  }
+  await scrollInstantly()
+  try {
+    await waitFor(
+      async () => {
+        last = await read()
+        stablePolls = Math.abs(last.y - targetY) <= 2 ? stablePolls + 1 : 0
+        if (stablePolls === 0) {
+          await scrollInstantly()
+        }
+        return stablePolls >= 3
+      },
+      label,
+      timeoutMs,
+    )
+  } catch (error) {
+    throw new Error(
+      `${error.message} (last scrollY ${Math.round(last.y)} of max ${last.max}, target ${targetY}, ${instantScrolls} instant scroll(s))`,
+      { cause: error },
+    )
+  }
+  return targetY
 }
