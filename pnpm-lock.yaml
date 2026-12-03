@@ -291,6 +291,9 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 24.19.2
+      es-toolkit:
+        specifier: 'catalog:'
+        version: 1.53.2
       typescript:
         specifier: 'catalog:'
         version: 7.0.2

@@ -1,6 +1,6 @@
 > 中文阅读版。以英文原文 docs/guide/exports.md 为准。
 
-<!-- source-blob: 84ca03d2193a7819cf986b5b19d3e0a4543930a3 -->
+<!-- source-blob: 7a971edda03e7670f1bb2d9ac19aeaa9ea1da031 -->
 
 # 报告与导出
 
@@ -39,7 +39,7 @@ estela build <session> --out-dir report
 estela export-atif <session> --out trajectory.json
 ```
 
-写出一份 [ATIF v1.8](https://github.com/harbor-framework/harbor/blob/main/rfcs/0001-trajectory-format.md) 轨迹并打印 `Wrote <path>`。未指定 `--out` 时，默认在工作目录下写出 `estela-<id>.atif.json`，其中 `<id>` 是会话 id 去掉 ASCII 字母、数字、`_` 和 `-` 以外的字符后的前 8 个字符（去掉后为空时为 `session`）；若该文件或符号链接已存在，则依次追加 `-2`、`-3` 等后缀。指定 `--out` 时，Estela 会创建缺失的父目录，覆盖已存在的常规文件，并拒绝通过符号链接写入（`export-otlp` 适用相同规则）。
+写出一份 [ATIF v1.8](https://github.com/harbor-framework/harbor/blob/main/rfcs/0001-trajectory-format.md) 轨迹并打印 `Wrote <path>`。未指定 `--out` 时，默认在工作目录下写出 `estela-<id>.atif.json`，其中 `<id>` 是会话 id 去掉 ASCII 字母、数字、`_` 和 `-` 以外的字符后的前 8 个字符（去掉后为空时为 `session`）；若该文件或符号链接已存在，则依次追加 `-2`、`-3` 等后缀。指定 `--out` 时，Estela 会创建缺失的父目录，覆盖已存在的常规文件，并拒绝通过符号链接写入（`export-otlp` 适用相同规则）。写到一半失败时，两种格式都不会留下文件：Estela 会关闭并删除正在写入的文件，因此默认文件名可再次使用，`--out` 处也不会留下被截断的导出文件。
 
 - 每条提示词、每次模型请求（及其回复和工具调用）以及每次上下文压缩分别对应一个步骤。每个步骤都在 `extra.estela.eventIds` 中列出其来源的 Estela 事件 id。
 - 被上下文压缩移除的事件不生成步骤；从压缩前保留下来的步骤带有 `is_copied_context: true`，上下文压缩本身成为一个 system 步骤，并在记录了触发原因或 Token 数时附带 `extra.context_management`。

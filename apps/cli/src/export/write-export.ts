@@ -1,13 +1,15 @@
 import type { Trace } from '@rivus/estela-schema'
+import type { FileHandle } from 'node:fs/promises'
 import { constants } from 'node:fs'
-import { lstat, mkdir, open } from 'node:fs/promises'
+import { lstat, mkdir, open, rm } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import process from 'node:process'
 import * as z from 'zod/mini'
 import { snapshotPricing, toAtif, toOtlp } from '@rivus/estela-kernel'
 import { redactText } from '@rivus/agent-kit/redact'
 import { homeDir } from '@rivus/estela-runtime-node'
-import { homeRedaction } from '@rivus/estela-server'
+import { homeRedaction, type HomeRedaction } from '@rivus/estela-server'
+import { writeJson } from './write-json.ts'
 
 export type ExportFormat = 'atif' | 'otlp'
 
@@ -65,11 +67,41 @@ async function entryExists(path: string): Promise<boolean> {
   }
 }
 
-async function writeDefaultUnique(
+/** Writes one export to the handle it is given. */
+type ExportWriter = (handle: FileHandle) => Promise<void>
+
+/** `step` awaited, a failure of it left unreported: the cleanup after a failed write must not hide the write's error. */
+async function quietly(step: Promise<unknown>): Promise<void> {
+  await step.catch(() => undefined)
+}
+
+/**
+ * `write` on `handle`, then the handle closed. A failed write closes the handle and removes the file at `path`
+ * first, so a failed export leaves no truncated file behind: the default path's `wx` open created the file, and an
+ * explicit target's open already truncated what was there. The removal runs whatever came of the close, and a
+ * cleanup that fails is not reported over the write's error.
+ */
+async function writeAndClose(handle: FileHandle, path: string, write: ExportWriter): Promise<void> {
+  try {
+    await write(handle)
+  } catch (error) {
+    await quietly(handle.close())
+    await quietly(rm(path, { force: true }))
+    throw error
+  }
+  await handle.close()
+}
+
+/**
+ * Writes to the default export name, or the first `-2`, `-3`, … candidate that no entry holds; `write` fills the
+ * new file.
+ * @internal
+ */
+export async function writeDefaultUnique(
   sessionId: string,
   format: ExportFormat,
-  payload: string,
   home: string,
+  write: ExportWriter,
 ): Promise<string> {
   const firstPath = defaultExportPath(sessionId, format)
   await mkdir(dirname(firstPath), { recursive: true })
@@ -82,25 +114,26 @@ async function writeDefaultUnique(
     if (await entryExists(candidate)) {
       continue
     }
+    let handle: FileHandle
     try {
-      const handle = await open(candidate, 'wx')
-      try {
-        await handle.writeFile(payload, 'utf8')
-      } finally {
-        await handle.close()
-      }
-      return candidate
+      handle = await open(candidate, 'wx')
     } catch (error) {
       if (errorCode(error) === 'EEXIST') {
         continue
       }
       throw error
     }
+    await writeAndClose(handle, candidate, write)
+    return candidate
   }
   throw new ExportPathError(firstPath, `No unused export filename available near ${redactText(firstPath, { home })}`)
 }
 
-async function writeExplicitTarget(path: string, payload: string, home: string): Promise<void> {
+/**
+ * Writes to the path `--out` named, refusing a symbolic link or a directory.
+ * @internal
+ */
+export async function writeExplicitTarget(path: string, home: string, write: ExportWriter): Promise<void> {
   await mkdir(dirname(path), { recursive: true })
   try {
     const stats = await lstat(path)
@@ -134,11 +167,23 @@ async function writeExplicitTarget(path: string, payload: string, home: string):
     }
     throw error
   }
-  try {
-    await handle.writeFile(payload, 'utf8')
-  } finally {
-    await handle.close()
+  await writeAndClose(handle, path, write)
+}
+
+/**
+ * How one projection reaches its file. OTLP is redacted and serialized as it is written, piece by piece: its
+ * document grows to several times the session, past what one string can hold. ATIF is one string, made before the
+ * file is opened.
+ */
+function writerOf(value: unknown, format: ExportFormat, redaction: HomeRedaction | undefined): ExportWriter {
+  if (format === 'otlp') {
+    return async handle => {
+      await writeJson(handle, value, { redaction })
+      await handle.writeFile('\n', 'utf8')
+    }
   }
+  const payload = `${JSON.stringify(redaction === undefined ? value : redaction.value(value), null, 2)}\n`
+  return handle => handle.writeFile(payload, 'utf8')
 }
 
 /**
@@ -155,12 +200,13 @@ export async function writeExport(
   const home = homeDir()
   const value = exportOf(trace, format)
   // The server's redaction: it keeps every value of object keys that redact to the same text, as in a tool call's arguments.
-  const payload = `${JSON.stringify(redacts ? homeRedaction(home).value(value) : value, null, 2)}\n`
+  const redaction = redacts ? homeRedaction(home) : undefined
+  const write = writerOf(value, format, redaction)
   if (outFile === undefined) {
-    const written = await writeDefaultUnique(trace.session.id, format, payload, home)
+    const written = await writeDefaultUnique(trace.session.id, format, home, write)
     return redactText(written, { home })
   }
   const path = resolve(outFile)
-  await writeExplicitTarget(path, payload, home)
+  await writeExplicitTarget(path, home, write)
   return redactText(path, { home })
 }

@@ -1,6 +1,6 @@
 > 中文阅读版。以英文原文 docs/architecture/overview.md 为准。
 
-<!-- source-blob: ae5b626958c5469a39efbb82e829d40d2b66ccd7 -->
+<!-- source-blob: 7bc673a5ffbcfe4c2fd46d948505e6b1797a66d8 -->
 
 # 架构
 
@@ -150,7 +150,7 @@ SPA 在检测到该元素时即以报告模式启动（`apps/web/src/shell/repor
 
 ## 导出
 
-`export-atif <path> [--out <file>]` 和 `export-otlp <path> [--out <file>]`（`apps/cli/src/export/write-export.ts`）加载会话一次并写出一个文件：ATIF v1.8 轨迹（`toAtif`，`packages/kernel/src/export-atif.ts`）或 OTLP/JSON `ExportTraceServiceRequest`（`toOtlp`，`packages/kernel/src/export-otlp.ts`）。两个投影均为基于已校验 `Trace` 的纯函数，不导入任何 `node:*` 模块；CLI 负责脱敏和写出文件。两种映射均在[导出格式](../reference/export-formats.zh-CN.md)中逐字段列出。ATIF：每个 user 事件、每个 `requestId` 分组和每次上下文压缩对应一个步骤（上下文压缩为带有 `extra.context_management` 的 system 步骤），子代理泳道作为内嵌 `subagent_trajectories` 由启动步骤引用，ATIF 未定义的字段连同规范事件 id 放在 `extra.estela` 下。OTLP 固定为 `OTLP_SEMCONV_VERSION` 指定的语义约定版本（`gen-ai-dev/1.42.0-dev`；GenAI 语义约定尚未发布正式版，因此更新版本号属于有意变更）：每条泳道一个 `invoke_agent` span、每次请求一个 `chat` span（含 `gen_ai.usage.*` 计数，以及来自 `reconstruct` 的模型可见表面作为 `gen_ai.input.messages` / `gen_ai.output.messages` / `gen_ai.system_instructions` / `gen_ai.tool.definitions`）、每次工具调用一个 `execute_tool` span。对于没有任何内容可构成步骤的 trace（没有用户、代理或系统提示词内容），ATIF 导出会以该原因失败；ATIF 导出还会省略没有任何可导出事件的子代理泳道，其启动引用也一并省略。除非设置 `ESTELA_REDACT=0`，导出文件会像服务器一样脱敏：数据集或追踪后端可能需要未脱敏的原始字节，因此与报告不同，导出允许选择关闭脱敏。`node scripts/validate-exports.mjs` 会导出所有代理的夹具并运行 Harbor 的校验器（`uv run --python 3.12 --with harbor`）；它依赖 uv 且需要联网，因此 CI 仅运行 `apps/cli/src/export/write-export.test.ts` 中的结构化 ATIF 检查。
+`export-atif <path> [--out <file>]` 和 `export-otlp <path> [--out <file>]`（`apps/cli/src/export/write-export.ts`）加载会话一次并写出一个文件：ATIF v1.8 轨迹（`toAtif`，`packages/kernel/src/export-atif.ts`）或 OTLP/JSON `ExportTraceServiceRequest`（`toOtlp`，`packages/kernel/src/export-otlp.ts`）。两个投影均为基于已校验 `Trace` 的纯函数，不导入任何 `node:*` 模块；CLI 负责脱敏和写出文件。OTLP 文件按片段逐个写出，每个对象在写出时就地脱敏并序列化（`apps/cli/src/export/write-json.ts`），因为该文档会膨胀到会话大小的数倍，超出单个字符串所能容纳的长度；其字节与对整棵脱敏后文档做一次 `JSON.stringify` 的结果完全一致。写出失败时会关闭文件并将其删除，不会留下被截断的导出文件。两种映射均在[导出格式](../reference/export-formats.zh-CN.md)中逐字段列出。ATIF：每个 user 事件、每个 `requestId` 分组和每次上下文压缩对应一个步骤（上下文压缩为带有 `extra.context_management` 的 system 步骤），子代理泳道作为内嵌 `subagent_trajectories` 由启动步骤引用，ATIF 未定义的字段连同规范事件 id 放在 `extra.estela` 下。OTLP 固定为 `OTLP_SEMCONV_VERSION` 指定的语义约定版本（`gen-ai-dev/1.42.0-dev`；GenAI 语义约定尚未发布正式版，因此更新版本号属于有意变更）：每条泳道一个 `invoke_agent` span、每次请求一个 `chat` span（含 `gen_ai.usage.*` 计数，以及来自 `reconstruct` 的模型可见表面作为 `gen_ai.input.messages` / `gen_ai.output.messages` / `gen_ai.system_instructions` / `gen_ai.tool.definitions`）、每次工具调用一个 `execute_tool` span。对于没有任何内容可构成步骤的 trace（没有用户、代理或系统提示词内容），ATIF 导出会以该原因失败；ATIF 导出还会省略没有任何可导出事件的子代理泳道，其启动引用也一并省略。除非设置 `ESTELA_REDACT=0`，导出文件会像服务器一样脱敏：数据集或追踪后端可能需要未脱敏的原始字节，因此与报告不同，导出允许选择关闭脱敏。`node scripts/validate-exports.mjs` 会导出所有代理的夹具并运行 Harbor 的校验器（`uv run --python 3.12 --with harbor`）；它依赖 uv 且需要联网，因此 CI 仅运行 `apps/cli/src/export/write-export.test.ts` 中的结构化 ATIF 检查。
 
 ## dsh 插件
 
