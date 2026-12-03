@@ -1,6 +1,6 @@
 > 中文阅读版。以英文原文 docs/guide/mcp.md 为准。
 
-<!-- source-blob: a1af56c74da6d35c5ec6403c9d269971bbf0522d -->
+<!-- source-blob: 47902283aee972e5496160b6b7d6d5325120dc05 -->
 
 # MCP 工具
 
@@ -9,12 +9,13 @@
 ## 启动方式
 
 ```sh
-estela mcp            # every session on this machine
-estela mcp <session>  # one session
+estela mcp             # every session on this machine
+estela mcp --no-index  # every session, without reading or writing the session index
+estela mcp <session>   # one session
 ```
 
-- 不带会话参数（且未设置 `ESTELA_PATH`）时，服务器通过相同的[会话索引](privacy.zh-CN.md#会话索引)读取会话浏览器会列出的全部会话，并提供全部七个工具。
-- 传入会话参数（或设置了 `ESTELA_PATH`）时，服务器仅将该会话作为 `current` 提供服务，并只提供五个会话内工具；列表和搜索工具不会出现。
+- 不带会话参数（且未设置 `ESTELA_PATH`）时，服务器通过相同的[会话索引](privacy.zh-CN.md#会话索引)读取会话浏览器会列出的全部会话，并提供全部七个工具。`--no-index` 在不读写索引的情况下运行会话目录（启动时重新计算摘要，且 `estela_search_sessions` 仅搜索标题和首条提示词）。
+- 传入会话参数（或设置了 `ESTELA_PATH`）时，服务器仅将该会话作为 `current` 提供服务，并只提供五个会话内工具；列表和搜索工具不会出现。在此模式下 `--index` / `--no-index` 无效。
 - stdout 仅传输 MCP 协议消息；就绪行、警告和错误输出到 stderr。无法加载会话或索引启动失败时，服务会在提供服务前以状态码 1 退出。
 
 ## 接入代理
@@ -45,7 +46,21 @@ Gemini CLI 从 `~/.gemini/settings.json`（或项目内的 `.gemini/settings.jso
 
 ## 代理技能
 
-[`skills/estela/SKILL.md`](../../skills/estela/SKILL.md) 说明了代理如何使用这些工具从会话列表定位到失败请求。它不包含在 npm 包内，请从仓库复制 `skills/estela` 目录：
+[`skills/estela/SKILL.md`](../../skills/estela/SKILL.md) 说明了代理如何使用这些工具从会话列表定位到失败请求。`@rivus/estela` npm 包已在 `skills/estela/SKILL.md` 附带该技能。
+
+使用 pnpm 安装 `@rivus/estela` 会自动发现该技能（项目内需 pnpm 12.11+，全局安装需 pnpm 12.24+）；授权后 pnpm 会将其链接到你的代理技能目录：
+
+```sh
+# In a project (pnpm 12.11+)
+pnpm add -D @rivus/estela
+pnpm approve
+
+# Globally (pnpm 12.24+)
+pnpm add -g @rivus/estela
+pnpm approve -g
+```
+
+若不使用 pnpm 或 pnpm 版本较低，请从已安装的 `@rivus/estela` 包中或从仓库复制 `skills/estela` 目录：
 
 - Claude Code：复制到 `~/.claude/skills/estela/`（全部项目）或 `.claude/skills/estela/`（单个项目）。
 - Codex：复制到 `~/.codex/skills/estela/`；在不支持技能的版本中，将 `SKILL.md` 正文粘贴到 `AGENTS.md`。

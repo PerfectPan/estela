@@ -9,16 +9,18 @@ import { sayUnreadableRoots, unreadableRootLine } from '../ui/unreadable-roots.t
 export interface McpInput {
   /** The session given on the command line or in ESTELA_PATH; `undefined` serves every discovered session. */
   target: SessionTarget | undefined
+  /** `false` with `--no-index`: the catalog runs without the session index. With a session there is no catalog, so nothing to switch. */
+  index: boolean
 }
 
 /**
- * MCP tools on stdio: over the session catalog (every discovered session, through the session index), or over the
- * one session given, which is `current`. stdout carries the protocol only; everything else goes to stderr. Tool
- * results are always redacted.
+ * MCP tools on stdio: over the session catalog (every discovered session, through the session index unless
+ * `--no-index`), or over the one session given, which is `current`. stdout carries the protocol only; everything
+ * else goes to stderr. Tool results are always redacted.
  */
 export async function runMcp(input: McpInput): Promise<void> {
   const server = createEstelaServer({
-    catalog: input.target ? undefined : { index: true },
+    catalog: input.target ? undefined : { index: input.index },
     launch: input.target,
     redacts: true,
     log: sayStoreWarning,

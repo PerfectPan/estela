@@ -17,6 +17,8 @@ export default defineConfig({
       copy: [
         { from: '../web/dist', to: 'dist', rename: 'web' },
         { from: '../../fixtures/demo.trace.json', to: 'dist/fixtures' },
+        // The agent skill, at the package root where pnpm 12.11+ looks for `skills/<name>/SKILL.md`.
+        { from: '../../skills/estela/SKILL.md', to: 'skills/estela' },
       ],
       plugins: [
         thirdPartyNotices({

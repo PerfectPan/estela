@@ -1,6 +1,6 @@
 > 中文阅读版。以英文原文 docs/architecture/overview.md 为准。
 
-<!-- source-blob: 7436063f47d11a578a18fb83936996e05d746e21 -->
+<!-- source-blob: ae5b626958c5469a39efbb82e829d40d2b66ccd7 -->
 
 # 架构
 
@@ -114,7 +114,7 @@ dsh plugin (@rivus/dsh-estela inside dsh web)
 
 这些工具读取浏览器所读取的同一套数据：会话目录行（使用始终脱敏规则调用 `listSessions`，并传入 `first` 以便摘要标记过滤尚不能检查的行，最多等待 5 秒），以及 TraceStore 中已加载的 trace（通过 `TraceStore.withTrace` 获取自身持有引用），再经过内核投影、`get-event` 和 `reconstruct` 处理。它们不做任何估算。在工具边界、底层服务之后，无论 `ESTELA_REDACT` 的取值如何，每条结果和错误消息都会使用 kit 的 `redact` 和平台主目录进行脱敏，并序列化为紧凑 JSON 文本返回（DevFrame 若收到对象会进行格式化缩进）。每次结果最多 40,000 个字符：列表通过 `offset` / `limit` 分页，并在超限前通过 `nextOffset` 提前结束；已记录的字符串先脱敏再截断（若先截断可能将主目录开头留在文本中），目录也在截短提示词前先脱敏；kit 自身会在任何脱敏前先截断标题和首条提示词，其 `redactText` 会把这种截断在末尾留下的残缺主目录路径替换为 `~`；被截断的列表字符串会记在 `truncated` 中；`estela_get_event` 在脱敏后用内核的 `capStrings` 截断字符串，并按 0.75 步长下调上限至 256，之后依次省略 `original` 和 `payload`；`estela_reconstruct` 对每个列表保留最后 100 个 id 并附带总数。
 
-事件和泳道 id 由写入日志的一方生成，并会作为工具输入传回。`estela_get_event` 把 id 交给 store，由 store 解析一次并用工具的脱敏规则显示事件的 id，因此本身形似别名的记录 id 仍指向它自己的事件。`TraceIds`（`packages/rpc/src/trace-ids.ts`）是上文 trace RPC 和其他工具共用的规则：仅当 id 为 1–128 个 `[A-Za-z0-9_.:-]` 字符且脱敏后保持不变时才按原样返回；其他任何 id 都返回为 `@e<seq>`（事件索引）或 `@l<n>`（泳道位置），工具同时接受这两种形式。重复 id 指向其中的最后一个事件，与 TraceStore 的查找行为一致。工具描述中写明返回结果是已记录的会话内容，应视为数据而非指令。代理技能位于 `skills/estela/SKILL.md`，保留在仓库中且不打入 tarball。
+事件和泳道 id 由写入日志的一方生成，并会作为工具输入传回。`estela_get_event` 把 id 交给 store，由 store 解析一次并用工具的脱敏规则显示事件的 id，因此本身形似别名的记录 id 仍指向它自己的事件。`TraceIds`（`packages/rpc/src/trace-ids.ts`）是上文 trace RPC 和其他工具共用的规则：仅当 id 为 1–128 个 `[A-Za-z0-9_.:-]` 字符且脱敏后保持不变时才按原样返回；其他任何 id 都返回为 `@e<seq>`（事件索引）或 `@l<n>`（泳道位置），工具同时接受这两种形式。重复 id 指向其中的最后一个事件，与 TraceStore 的查找行为一致。工具描述中写明返回结果是已记录的会话内容，应视为数据而非指令。代理技能位于 `skills/estela/SKILL.md`；仓库中的文件是单一权威源，`apps/cli` 会在发布 tarball 时将其复制到包根目录的 `skills/estela/SKILL.md`（符合 pnpm 12.11+ Agent Skills 布局）。
 
 ## 工作区
 
@@ -162,7 +162,7 @@ SPA 在检测到该元素时即以报告模式启动（`apps/web/src/shell/repor
 
 ## 打包产物
 
-`apps/cli` 通过 `vp pack` 构建为 `dist/bin.mjs`（检查 Node 版本后动态导入）和 `dist/cli.mjs`（打包所有 `@rivus/*` 包；`devframe` 和 `@devframes/agentic` 保留为运行时依赖）。网页构建产物复制到 `dist/web/`，`src/paths.ts` 通过构建时常量 `ESTELA_BUNDLE` 定位它。网页打包产物包含用于报告校验的 `zod/mini` 和 trace schema（gzip 后约 8 KB），以及 kit 的计价函数和 LiteLLM 价格快照（gzip 后约 8 KB）。`node scripts/check-budgets.mjs` 按 `scripts/budgets/budgets.mjs` 中的预算检查体积。上次设定预算时，网页 JS 和 CSS 原始体积为 426.1 kB、gzip 后为 124.2 kB，`dist/cli.mjs` 为 1,023.6 kB，打包后的 tarball 为 654.7 kB；同一检查打开一个 100 MB 的 Codex 会话直至返回 `get-trace-view` 用时 0.5 到 0.9 秒，峰值 RSS 为 400 到 500 MB。`apps/e2e` 从外部测试打包后的 tarball：`test:smoke`（CLI、S2、S10、S13、S15、S16 以及 MCP 工具的 S17 和 S18）和 `test:e2e`（Playwright 浏览器场景）。
+`apps/cli` 通过 `vp pack` 构建为 `dist/bin.mjs`（检查 Node 版本后动态导入）和 `dist/cli.mjs`（打包所有 `@rivus/*` 包；`devframe` 和 `@devframes/agentic` 保留为运行时依赖）。网页构建产物复制到 `dist/web/`，`src/paths.ts` 通过构建时常量 `ESTELA_BUNDLE` 定位它；`vp pack` 还会将仓库根目录的 `skills/estela/SKILL.md` 复制到包根目录（`apps/cli/skills/estela/SKILL.md`，已加入 gitignore 并通过 `files` 发布），供 pnpm 12.11+ 的 Agent Skills 自动发现。网页打包产物包含用于报告校验的 `zod/mini` 和 trace schema（gzip 后约 8 KB），以及 kit 的计价函数和 LiteLLM 价格快照（gzip 后约 8 KB）。`node scripts/check-budgets.mjs` 按 `scripts/budgets/budgets.mjs` 中的预算检查体积。上次设定预算时，网页 JS 和 CSS 原始体积为 426.1 kB、gzip 后为 124.2 kB，`dist/cli.mjs` 为 1,023.6 kB，打包后的 tarball 为 654.7 kB；同一检查打开一个 100 MB 的 Codex 会话直至返回 `get-trace-view` 用时 0.5 到 0.9 秒，峰值 RSS 为 400 到 500 MB。`apps/e2e` 从外部测试打包后的 tarball：`test:smoke`（CLI、S2、S10、S13、S15、S16 以及 MCP 工具的 S17、S18 和 S19）和 `test:e2e`（Playwright 浏览器场景）。
 
 `apps/dsh-plugin` 构建两份产物且不声明任何运行时 `dependencies` 或 `peerDependencies`（避免在 dsh 提升安装的 profile 中产生依赖冲突）：`dist/host.mjs`（由 `vp pack` 构建，打包 `@rivus/estela-server/core`、`@rivus/agent-kit`、`zod` 和 `es-toolkit`；`apps/dsh-plugin/test/package-artifacts.test.ts` 检查其模块导入与再导出说明符既不含 `devframe` 也不含 `node:sqlite`，从而隔离 DevFrame 和会话索引，同时 kit 内部保留的按需调用 `process.getBuiltinModule("node:sqlite")` 不会用于 dsh 日志）和 `dist/client.js`（由 `scripts/build-client.mjs` 构建为单个经典脚本，包装在 `window.__ModuleLoader__.load({ id: '@rivus/dsh-estela', factory(require) { ... } })` 中，仅保留 `react` 为外部依赖，内联不含字体的 `@rivus/estela-web/embed`，不做代码拆分）。包内同时发布 `cordis.patch.yml`（dsh 激活插件所必需）、`assets/icon.png` 和 `dist/THIRD-PARTY-NOTICES.txt`，不在宿主页面定义任何插件全局变量（仅保留浏览器的自定义元素注册）。`node scripts/check-budgets.mjs` 同样对 `dist/client.js`（原始体积与 gzip 体积）、`dist/host.mjs` 和插件 tarball 强制执行体积预算；即使用户从未打开 Estela 标签页，dsh 每次加载页面仍会下载所有已安装插件的客户端脚本，因此守住 `dist/client.js` 的 gzip 预算关乎每次 `dsh web` 页面加载。
 

@@ -26,6 +26,11 @@ function session(fallback: string) {
 
 const ONE_SESSION = 'ESTELA_PATH, else the bundled demo trace'
 
+/** `--index` / `--no-index` of the dev server and of `mcp`: both run the session catalog; `false` runs it without the index. */
+function indexToggle() {
+  return toggle(name('index'), description('Read and write the session index (default: on)'), schema(tristate))
+}
+
 /**
  * Every way into the CLI. `@bomb.sh/router` rejects any token a route does not take, so an unknown
  * option fails before a session is read. Each route carries the version so `--version` works after
@@ -63,7 +68,7 @@ export function cliRoutes(packageVersion: string) {
       schema(tristate),
     ),
     toggle(name('pick'), description('Pick a session in the terminal'), schema(tristate)),
-    toggle(name('index'), description('Read and write the session index (default: on)'), schema(tristate)),
+    indexToggle(),
     command(
       name('build'),
       description('Write a redacted report of one session as a single index.html'),
@@ -76,6 +81,7 @@ export function cliRoutes(packageVersion: string) {
       description('Serve MCP tools over stdio: every discovered session, or the one session given'),
       version(packageVersion),
       session('ESTELA_PATH, else every discovered session'),
+      indexToggle(),
     ),
     command(
       name('export-atif'),

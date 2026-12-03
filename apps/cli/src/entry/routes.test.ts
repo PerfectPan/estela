@@ -65,6 +65,19 @@ describe('cli routes', () => {
     })
   })
 
+  it("takes --index and --no-index on mcp with the dev server's rules, and nothing else", () => {
+    expect(execute('mcp').model).toMatchObject({ index: undefined })
+    expect(execute('mcp', '--no-index').model).toMatchObject({ index: false })
+    expect(execute('mcp', '--no-index', '/tmp/session.json').model).toMatchObject({
+      session: '/tmp/session.json',
+      index: false,
+    })
+    expect(execute('mcp', '--index').model).toMatchObject({ index: true })
+    // Written with `=` or given twice: refused as on the dev server.
+    expect(rejection('mcp', '--index=false')).toBe('unexpected: `--index=false`')
+    expect(rejection('mcp', '--index', '--no-index')).toBe('unexpected: `--no-index`')
+  })
+
   it('keeps a session path that looks like a number as text', () => {
     expect(execute('export-atif', '2026-11-10-session.jsonl').model.session).toBe('2026-11-10-session.jsonl')
     expect(execute('123').model.session).toBe('123')
@@ -169,6 +182,13 @@ describe('helpText', () => {
     expect(text).toContain('Usage:\n  estela build [OPTIONS] [SESSION]\n')
     expect(text).toContain('[SESSION]  A session file, path#sessionId, or canonical Estela JSON')
     expect(text).toContain('--out-dir <VALUE>')
+    expect(text).not.toContain('--pick')
+  })
+
+  it("lists --no-index on mcp, with the dev server's other options left out", () => {
+    const text = help('mcp')
+    expect(text.split('\n')[0]).toBe('estela mcp 1.2.3')
+    expect(text).toContain('--no-index')
     expect(text).not.toContain('--pick')
   })
 })

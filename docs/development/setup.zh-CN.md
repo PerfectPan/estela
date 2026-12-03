@@ -1,6 +1,6 @@
 > 中文阅读版。以英文原文 docs/development/setup.md 为准。
 
-<!-- source-blob: 70d353ccb5a3989f294fb72b61fdc8076761cae9 -->
+<!-- source-blob: 078a6246031c8c5c388fe1871369c5a92c463a3f -->
 
 # 开发
 
@@ -82,12 +82,13 @@ HOME=/tmp/estela-home node apps/cli/bin.mjs --no-auth --no-open
 - `dist/cli.mjs` 打包了壳层、所有 `@rivus/*` workspace 包、`@clack/prompts` 和 `@bomb.sh/router`。`devframe` 和 `@devframes/agentic` 保留为外部依赖，作为该包仅有的两个运行时依赖。`@devframes/agentic` 声明了精确的 `devframe` peer dependency，因此两者保持相同版本。
 - `dist/web/` 是 `apps/web/dist` 的副本，`dist/fixtures/demo.trace.json` 是 `build` 与各导出命令的默认会话。当 pack 配置定义了 `ESTELA_BUNDLE` 时，`src/paths.ts` 使用这些路径；从源码（`node bin.mjs`）运行时，则使用 workspace 中的 `apps/web/dist` 和 `fixtures/`。
 - `dist/THIRD-PARTY-NOTICES.txt` 保存了打包进 `cli.mjs` 以及用于构建网页产物的 npm 包的许可证文本，其中包括经由 vite-plus-core 引入的 Vite 和 Rolldown；CLI 部分同样列出了 Rolldown，因为它提供了 `cli.mjs` 和 `bin.mjs` 中的运行时辅助代码（`scripts/third-party-notices.mjs`，一个 Rolldown 插件）。
+- `skills/estela/SKILL.md` 由 `vp pack` 从仓库根目录（`../../skills/estela/SKILL.md`）复制到包根目录（`apps/cli/skills/`，已加入 gitignore），使 tarball 符合 pnpm 12.11+ 的 Agent Skills 布局。
 
 ```bash
 pnpm --filter '@rivus/estela...' run build
 cd apps/cli
 node dist/bin.mjs --help          # the bundle, from the workspace
-pnpm pack --pack-destination /tmp  # the tarball; `files` ships dist (with THIRD-PARTY-NOTICES.txt), README.md, LICENSE, CHANGELOG.md once versioned
+pnpm pack --pack-destination /tmp  # the tarball; `files` ships dist (with THIRD-PARTY-NOTICES.txt), skills, README.md, LICENSE, CHANGELOG.md once versioned
 ```
 
 `pnpm --filter '@rivus/dsh-estela...' run build` 将 DeepSeek Harness 插件构建为 `apps/dsh-plugin/dist/host.mjs`（`vp pack`）、`dist/client.js`（`apps/dsh-plugin/scripts/build-client.mjs`）和 `dist/THIRD-PARTY-NOTICES.txt`；`pnpm --filter @rivus/dsh-estela pack` 会将这些文件连同 `cordis.patch.yml`（dsh 激活插件所必需）和 `assets/icon.png` 一同打包。
@@ -120,6 +121,7 @@ pnpm pack --pack-destination /tmp  # the tarball; `files` ships dist (with THIRD
 | S16 | 在终端中运行 `--pick`：输入标题的一部分并按 Enter 打开该会话 | smoke |
 | S17 | 不带路径运行 `mcp` 会列出带有命名输入属性的七个工具，并能依次串联列表、摘要、轮次、请求、重建和获取事件直至找到失败的工具结果（见 [MCP 工具](../guide/mcp.zh-CN.md)） | smoke、`packages/server/test/agent-tools.test.ts` |
 | S18 | 在设置 `ESTELA_REDACT=0` 时，恶意会话上的 MCP 工具结果仍不包含主目录路径，也不按原样返回不安全 id（而是返回 `@e0`） | smoke、`packages/server/test/agent-tools.test.ts` |
+| S19 | `mcp --no-index` 提供会话目录（列表与搜索）而不创建、读取或写入会话索引 | smoke、`apps/cli/test/cli-smoke.test.ts` |
 
 上下文差异（「对比」标签页；见[工作区指南](../guide/workspace.zh-CN.md#对比)）：
 

@@ -16,7 +16,7 @@ A change is breaking when a script, MCP client, or tool that worked with the pre
 |---|---|---|
 | `estela` | `[session]` (default `ESTELA_PATH`) | `--port <n>` (0–65535; default 7392 or the next free port), `--host <host>` (default `localhost`), `--open` / `--no-open` (default on), `--auth` / `--no-auth` (default on), `--mcp` / `--no-mcp` (default off), `--pick` / `--no-pick`, `--index` / `--no-index` (default on) |
 | `estela build` | `[session]` (default `ESTELA_PATH`, else the bundled demo trace) | `--out-dir <dir>` (default `dist-static`) |
-| `estela mcp` | `[session]` (default `ESTELA_PATH`, else every discovered session) | none |
+| `estela mcp` | `[session]` (default `ESTELA_PATH`, else every discovered session) | `--index` / `--no-index` (default on; no effect with a session) |
 | `estela export-atif` | `[session]` (default `ESTELA_PATH`, else the bundled demo trace) | `--out <file>` (default `estela-<session>.atif.json`) |
 | `estela export-otlp` | `[session]` (default `ESTELA_PATH`, else the bundled demo trace) | `--out <file>` (default `estela-<session>.otlp.json`) |
 
@@ -30,7 +30,7 @@ Every command takes `-h` / `--help` and `-v` / `--version`. A session is a sessi
 - `build --out-dir` accepts only a new directory, an empty directory, or a directory whose sole entry is an earlier Estela `index.html` report, and refuses `/`, the working directory, the home directory, symbolic links, and non-directories.
 - `export-atif` and `export-otlp` append `-2`, `-3`, … when the default filename already exists (including symbolic links), and refuse to write through a symbolic link passed to `--out`.
 
-Tests that catch a change: `apps/cli/src/entry/routes.test.ts` (every route, option, default, and both help texts), `apps/cli/src/entry/app.test.ts` (usage failures, `--`, version line), and `apps/e2e/src/cli.smoke.ts` (`--help`, `--version`, an unknown flag on the installed tarball).
+Tests that catch a change: `apps/cli/src/entry/routes.test.ts` (every route, option, default, and both help texts), `apps/cli/src/entry/app.test.ts` (usage failures, `--`, version line), `apps/cli/src/entry/commands/mcp.test.ts` (`mcp --index` / `--no-index`), `apps/cli/test/cli-smoke.test.ts` (`mcp --no-index`), and `apps/e2e/src/cli.smoke.ts` (`--help`, `--version`, an unknown flag, and the bundled skill on the installed tarball).
 
 The wording and layout of `--help`, the progress lines, and error messages are for people and may change in any release.
 
@@ -60,7 +60,7 @@ The default locations and home overrides in [Supported agents](../guide/supporte
 
 ### MCP tools
 
-Covered: the seven tool names and their input schemas (property names, types, ranges, defaults, and that unknown properties are rejected), as listed in the [MCP tools reference](mcp-tools.md#inputs); the 40,000-character bound; the `@e<n>` / `@l<n>` id forms; and that results and errors are always redacted. Tests: `packages/server/src/agent-tools/inputs.test.ts` (schemas and error texts), `packages/server/test/agent-tools.test.ts` (tool list, schemas, walk, hostile session), `apps/e2e/src/mcp.smoke.ts` (S17, S18, and the `--mcp` HTTP route on the installed tarball), `apps/cli/test/cli-smoke.test.ts` (S10).
+Covered: the seven tool names and their input schemas (property names, types, ranges, defaults, and that unknown properties are rejected), as listed in the [MCP tools reference](mcp-tools.md#inputs); the 40,000-character bound; the `@e<n>` / `@l<n>` id forms; and that results and errors are always redacted. Tests: `packages/server/src/agent-tools/inputs.test.ts` (schemas and error texts), `packages/server/test/agent-tools.test.ts` (tool list, schemas, walk, hostile session), `apps/e2e/src/mcp.smoke.ts` (S17, S18, S19, and the `--mcp` HTTP route on the installed tarball), `apps/cli/test/cli-smoke.test.ts` (S10, `mcp --no-index`).
 
 Result fields are documented in the [reference](mcp-tools.md#results) and will be covered from 1.0, after a review of the shapes with agent users; until then they may change in a minor release. Error texts are for people: Estela's part starts with `estela_<tool>: <field>:` for an invalid input, and DevFrame adds its own prefix.
 

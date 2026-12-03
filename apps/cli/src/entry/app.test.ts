@@ -54,8 +54,10 @@ describe('runCli', () => {
     expect(await runCli(['/nonexistent/session.jsonl', 'export-atif'])).toBe(1)
     // `--no-pick` names the default, and is still a dev server option.
     expect(await runCli(['--no-pick', 'mcp', '/nonexistent/session.jsonl'])).toBe(1)
+    // `--no-index` is `mcp`'s own option too, but written before the command name it is the dev server's.
+    expect(await runCli(['--no-index', 'mcp'])).toBe(1)
     expect(io.stderr()).toBe(
-      ['build', 'mcp', 'export-atif', 'mcp']
+      ['build', 'mcp', 'export-atif', 'mcp', 'mcp']
         .map(command => `put the session and options after \`${command}\`\n${FIX}`)
         .join(''),
     )
