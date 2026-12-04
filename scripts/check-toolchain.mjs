@@ -8,7 +8,7 @@
 // `rolldown` devDependency is checked at build time by scripts/third-party-notices.mjs instead,
 // and no test file pins vitest (tests import from `vite-plus/test`).
 //
-// Usage: node scripts/check-toolchain.mjs
+// Usage: node scripts/check-toolchain.mjs [workspace-root]
 // The sibling check-toolchain.test.mjs runs this script as the real alignment assertion.
 import { execFileSync } from 'node:child_process'
 import { readFileSync, realpathSync } from 'node:fs'
@@ -20,37 +20,57 @@ import { fileURLToPath } from 'node:url'
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)))
 
 /**
- * Returns one message per pnpm-workspace.yaml catalog entry that disagrees with the installed
- * vite-plus manifest (`vitePlus`), saying what the entry is, what the installed vite-plus needs,
- * and how to realign it. `catalog` is the workspace catalog as `pnpm config get catalog --json`
- * reports it.
+ * Returns one message per pnpm-workspace.yaml default-catalog entry that disagrees with the
+ * installed vite-plus manifest (`vitePlus`), saying what the entry is, what the installed
+ * vite-plus needs, and how to realign it. `catalog` is the default catalog from
+ * `pnpm config get catalogs --json` (covering both `catalog:` and `catalogs.default:`), or
+ * `null`/`undefined` when none is defined.
  */
 export function toolchainMismatches(catalog, vitePlus) {
+  if (!catalog) {
+    return [
+      'pnpm-workspace.yaml has no default catalog (neither catalog nor catalogs.default); define vite and vite-plus entries in the default catalog',
+    ]
+  }
   const mismatches = []
-  const required = vitePlus.dependencies?.vite ?? '(none)'
+  const required = vitePlus.dependencies?.vite
   const actual = catalog.vite ?? '(missing)'
-  if (actual !== required) {
+  if (!required) {
+    mismatches.push(
+      `installed vite-plus ${vitePlus.version} declares no vite dependency; upstream toolchain layout may have changed, so review the pnpm-workspace.yaml vite catalog entry and override`,
+    )
+  } else if (actual !== required) {
     mismatches.push(
       `pnpm-workspace.yaml catalog entry vite is "${actual}", but the installed vite-plus ${vitePlus.version} depends on "${required}"; set the catalog entry to "${required}" and run pnpm install`,
     )
   }
-  const declared = catalog['vite-plus'] ?? '(missing)'
-  if (declared !== vitePlus.version) {
+  const declared = catalog['vite-plus']
+  if (declared === undefined) {
     mismatches.push(
-      `pnpm-workspace.yaml catalog entry vite-plus is "${declared}", but the installed vite-plus is ${vitePlus.version}; set the catalog entry to "${vitePlus.version}" and run pnpm install`,
+      `pnpm-workspace.yaml catalog entry vite-plus is "(missing)", while the installed vite-plus is ${vitePlus.version}; set the catalog entry to "${vitePlus.version}" and run pnpm install`,
+    )
+  } else if (declared !== vitePlus.version) {
+    mismatches.push(
+      `pnpm-workspace.yaml catalog entry vite-plus is "${declared}", while the installed vite-plus is ${vitePlus.version}; run pnpm install if upgrading, or align the catalog entry and lockfile`,
     )
   }
   return mismatches
 }
 
-function main() {
-  const catalog = JSON.parse(
-    execFileSync('pnpm', ['config', 'get', 'catalog', '--json'], { cwd: ROOT, encoding: 'utf8' }),
+function main(root = ROOT) {
+  const catalogs = JSON.parse(
+    execFileSync('pnpm', ['config', 'get', 'catalogs', '--json'], { cwd: root, encoding: 'utf8' }),
   )
+  const catalog = catalogs?.default ?? null
   // Root `scripts/` has no node_modules of its own; resolve `vite-plus` through `apps/cli` like the other root scripts.
-  const vitePlus = JSON.parse(
-    readFileSync(createRequire(join(ROOT, 'apps/cli/package.json')).resolve('vite-plus/package.json'), 'utf8'),
-  )
+  let vitePlus
+  try {
+    const manifestPath = createRequire(join(root, 'apps/cli/package.json')).resolve('vite-plus/package.json')
+    vitePlus = JSON.parse(readFileSync(manifestPath, 'utf8'))
+  } catch {
+    console.error('toolchain: vite-plus is not installed; run pnpm install from the workspace root first')
+    return 1
+  }
   const mismatches = toolchainMismatches(catalog, vitePlus)
 
   if (mismatches.length > 0) {
@@ -73,5 +93,6 @@ function canonicalPath(path) {
 }
 
 if (process.argv[1] && canonicalPath(process.argv[1]) === canonicalPath(fileURLToPath(import.meta.url))) {
-  process.exit(main())
+  const targetRoot = process.argv[2] ? resolve(process.argv[2]) : ROOT
+  process.exit(main(targetRoot))
 }
