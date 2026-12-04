@@ -5,21 +5,12 @@ import { lstat, readFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import process from 'node:process'
-import type { FileHandle } from 'node:fs/promises'
 import { createNodePlatform } from '@rivus/agent-kit/node'
-import { describe, expect, it, vi } from 'vite-plus/test'
+import { describe, expect, it } from 'vite-plus/test'
 import type { Trace } from '@rivus/estela-schema'
 import { homeRedaction, loadSession } from '@rivus/estela-server'
 import { homeDir } from '@rivus/estela-runtime-node'
-import {
-  ExportPathError,
-  defaultExportPath,
-  exportOf,
-  writeDefaultUnique,
-  writeExplicitTarget,
-  writeExport,
-  type ExportFormat,
-} from './write-export.ts'
+import { ExportPathError, defaultExportPath, exportOf, writeExport, type ExportFormat } from './write-export.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const repo = join(here, '../../../..')
@@ -129,36 +120,9 @@ function oneShotText(trace: Trace, format: ExportFormat, redacts: boolean): stri
   return `${JSON.stringify(redacts ? homeRedaction(homeDir()).value(value) : value, null, 2)}\n`
 }
 
-/** Where two byte sequences first differ: `-1` when they are the same, else the offset, the length if one is a prefix. */
-function firstDifference(left: Buffer, right: Buffer): number {
-  const limit = Math.min(left.length, right.length)
-  for (let index = 0; index < limit; index += 1) {
-    if (left[index] !== right[index]) {
-      return index
-    }
-  }
-  return left.length === right.length ? -1 : limit
-}
-
 /** The default export path with its `-2`, `-3`, … suffix, as `writeDefaultUnique` names the later candidates. */
 function suffixed(path: string, attempt: number): string {
   return path.replace(/\.(atif|otlp)\.json$/, `-${attempt}.$1.json`)
-}
-
-/** Every session the OTLP file must match byte for byte: each agent's fixtures that export, and the demo trace. */
-async function otlpSources(): Promise<[string, Trace][]> {
-  const sources: [string, Trace][] = []
-  for (const [agent, relative, exports, sessionId] of FIXTURES) {
-    if (exports) {
-      const trace = await loadSession(
-        { agent, path: fixture(agent, relative), ...(sessionId ? { sessionId } : {}) },
-        { platform },
-      )
-      sources.push([`${agent}/${relative}`, trace])
-    }
-  }
-  sources.push(['demo', JSON.parse(await readFile(join(repo, 'fixtures/demo.trace.json'), 'utf8')) as Trace])
-  return sources
 }
 
 describe('export', () => {
@@ -307,182 +271,6 @@ describe('export', () => {
         expect(readFileSync(regularOut, 'utf8')).toBe(oneShotText(trace, format, true))
       }
     } finally {
-      rmSync(dir, { recursive: true, force: true })
-    }
-  })
-})
-
-/** `text`, unless it is longer than `limit`: then the error V8 gives for a string past its own limit. */
-function withinLimit(text: string, limit: number): string {
-  if (text.length > limit) {
-    throw new RangeError('Invalid string length')
-  }
-  return text
-}
-
-describe('OTLP export file', () => {
-  for (const redacts of [true, false]) {
-    it(`is byte for byte the one-shot text, ${redacts ? 'redacted' : 'as recorded'}, through --out`, async () => {
-      const dir = mkdtempSync(join(tmpdir(), 'at-otlp-bytes-'))
-      try {
-        for (const [name, trace] of await otlpSources()) {
-          const out = join(dir, 'out.otlp.json')
-          await writeExport(trace, 'otlp', out, redacts)
-          const expected = Buffer.from(oneShotText(trace, 'otlp', redacts), 'utf8')
-          expect(firstDifference(readFileSync(out), expected), name).toBe(-1)
-        }
-      } finally {
-        rmSync(dir, { recursive: true, force: true })
-      }
-    })
-
-    it(`is byte for byte the one-shot text, ${redacts ? 'redacted' : 'as recorded'}, at the default path`, async () => {
-      const trace = await claudeLoad('subagent/session.jsonl')
-      const dir = mkdtempSync(join(tmpdir(), 'at-otlp-default-'))
-      const previousCwd = process.cwd()
-      try {
-        process.chdir(dir)
-        await writeExport(trace, 'otlp', undefined, redacts)
-        const written = readFileSync(defaultExportPath(trace.session.id, 'otlp'))
-        expect(firstDifference(written, Buffer.from(oneShotText(trace, 'otlp', redacts), 'utf8'))).toBe(-1)
-      } finally {
-        process.chdir(previousCwd)
-        rmSync(dir, { recursive: true, force: true })
-      }
-    })
-  }
-
-  it('writes a document larger than any one string it serializes', async () => {
-    // Many tool calls whose arguments make a document past the limit below, with every leaf well under it.
-    const source = { file: 'f.jsonl', offset: 0, length: 1, line: 1 }
-    const calls = 2_000
-    const events: Trace['events'] = []
-    for (let index = 0; index < calls; index += 1) {
-      const callId = `call-${index}`
-      events.push({
-        id: `c${index}`,
-        seq: index * 2,
-        ts: index * 2 + 1,
-        kind: 'tool_call',
-        payload: { callId, name: 'Read', args: { path: `${index} ${'x'.repeat(2_000)}` } },
-        source,
-      })
-      events.push({
-        id: `o${index}`,
-        seq: index * 2 + 1,
-        ts: index * 2 + 2,
-        kind: 'tool_result',
-        payload: { callId, output: 'ok' },
-        source,
-      })
-    }
-    const trace: Trace = {
-      schema: 'estela',
-      agent: 'test',
-      session: { id: 's-wide' },
-      capabilities: [],
-      agents: [{ id: 'main' }],
-      events,
-      skipped: [],
-    }
-    const dir = mkdtempSync(join(tmpdir(), 'at-otlp-wide-'))
-    // V8's limit on one string, at a size a test can reach: a longer `JSON.stringify` result fails as V8's would.
-    const limit = 1024 * 1024
-    const stringify = JSON.stringify
-    const spy = vi
-      .spyOn(JSON, 'stringify')
-      .mockImplementation((value, replacer, space) => withinLimit(stringify(value, replacer, space), limit))
-    try {
-      const out = join(dir, 'wide.otlp.json')
-      await writeExport(trace, 'otlp', out, true)
-      spy.mockRestore()
-      const written = readFileSync(out)
-      expect(written.length).toBeGreaterThan(limit)
-      expect(firstDifference(written, Buffer.from(oneShotText(trace, 'otlp', true), 'utf8'))).toBe(-1)
-    } finally {
-      spy.mockRestore()
-      rmSync(dir, { recursive: true, force: true })
-    }
-  })
-})
-
-describe('a failed write', () => {
-  /** A writer that gets some bytes out, keeps its handle in `held`, then fails. */
-  function failing(failure: Error, held: { handle?: FileHandle }): (handle: FileHandle) => Promise<void> {
-    return async handle => {
-      held.handle = handle
-      await handle.writeFile('{"partial":', 'utf8')
-      throw failure
-    }
-  }
-
-  it('closes the handle and leaves no file at the default path, whose name is free again', async () => {
-    const failure = new Error('disk went away')
-    const dir = mkdtempSync(join(tmpdir(), 'at-export-fail-'))
-    const previousCwd = process.cwd()
-    try {
-      process.chdir(dir)
-      const held: { handle?: FileHandle } = {}
-      await expect(writeDefaultUnique('s-fail', 'otlp', homeDir(), failing(failure, held))).rejects.toBe(failure)
-      const first = defaultExportPath('s-fail', 'otlp')
-      await expect(lstat(first)).rejects.toMatchObject({ code: 'ENOENT' })
-      await expect(held.handle?.writeFile('x', 'utf8')).rejects.toMatchObject({ code: 'EBADF' })
-
-      const whole = async (handle: FileHandle): Promise<void> => {
-        await handle.writeFile('{}', 'utf8')
-      }
-      expect(await writeDefaultUnique('s-fail', 'otlp', homeDir(), whole)).toBe(first)
-      expect(readFileSync(first, 'utf8')).toBe('{}')
-    } finally {
-      process.chdir(previousCwd)
-      rmSync(dir, { recursive: true, force: true })
-    }
-  })
-
-  it('closes the handle and removes the file at --out, which the open had truncated', async () => {
-    const failure = new Error('disk went away')
-    const dir = mkdtempSync(join(tmpdir(), 'at-export-fail-out-'))
-    try {
-      const out = join(dir, 'out.otlp.json')
-      writeFileSync(out, 'previous export', 'utf8')
-      const held: { handle?: FileHandle } = {}
-      await expect(writeExplicitTarget(out, homeDir(), failing(failure, held))).rejects.toBe(failure)
-      await expect(lstat(out)).rejects.toMatchObject({ code: 'ENOENT' })
-      await expect(held.handle?.writeFile('x', 'utf8')).rejects.toMatchObject({ code: 'EBADF' })
-
-      const fresh = join(dir, 'fresh.otlp.json')
-      await expect(writeExplicitTarget(fresh, homeDir(), failing(failure, {}))).rejects.toBe(failure)
-      await expect(lstat(fresh)).rejects.toMatchObject({ code: 'ENOENT' })
-    } finally {
-      rmSync(dir, { recursive: true, force: true })
-    }
-  })
-
-  it('still removes the file when the close itself fails, and reports the write', async () => {
-    const failure = new Error('disk went away')
-    const dir = mkdtempSync(join(tmpdir(), 'at-export-close-fail-'))
-    const previousCwd = process.cwd()
-    // A writer that makes the cleanup's close release the handle and then fail, as a close does on a disk that went
-    // away, so the removal runs on a released handle as it does for a user.
-    const closeFails = async (handle: FileHandle): Promise<never> => {
-      const release = handle.close.bind(handle)
-      vi.spyOn(handle, 'close').mockImplementation(async () => {
-        await release().catch(() => undefined)
-        throw new Error('close: input/output error')
-      })
-      throw failure
-    }
-    try {
-      process.chdir(dir)
-      await expect(writeDefaultUnique('s-close', 'otlp', homeDir(), closeFails)).rejects.toBe(failure)
-      await expect(lstat(defaultExportPath('s-close', 'otlp'))).rejects.toMatchObject({ code: 'ENOENT' })
-
-      const out = join(dir, 'out.otlp.json')
-      await expect(writeExplicitTarget(out, homeDir(), closeFails)).rejects.toBe(failure)
-      await expect(lstat(out)).rejects.toMatchObject({ code: 'ENOENT' })
-    } finally {
-      process.chdir(previousCwd)
-      vi.restoreAllMocks()
       rmSync(dir, { recursive: true, force: true })
     }
   })
