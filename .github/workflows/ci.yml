@@ -55,6 +55,8 @@ jobs:
       - name: Release intent of public interface changes
         if: github.event_name == 'pull_request'
         run: node scripts/check-release-intent.mjs HEAD^1
+      - name: Toolchain alignment check tests
+        run: node --test scripts/check-toolchain.test.mjs
       - name: Conventional PR title
         if: github.event_name == 'pull_request'
         uses: PerfectPan/gh-repo-checks@v1
