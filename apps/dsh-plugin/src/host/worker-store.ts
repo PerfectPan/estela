@@ -1,7 +1,7 @@
 import { Worker } from 'node:worker_threads'
-import type { EventDetail, LoadHandle, ResolvedSession } from '@rivus/estela-rpc/trace-store'
+import type { LoadHandle, ResolvedSession } from '@rivus/estela-rpc/trace-store'
 import * as z from 'zod/mini'
-import type { EncodedTraceView } from '../contract/view-codec.ts'
+import type { EventDetailPayload, TraceViewPayload } from '../contract/view-codec.ts'
 import {
   cloneResolvedSession,
   WORKER_MARKER,
@@ -35,10 +35,14 @@ type PendingCall =
     }
   | {
       readonly kind: 'view'
-      readonly resolve: (value: EncodedTraceView) => void
+      readonly resolve: (value: TraceViewPayload) => void
       readonly reject: (error: Error) => void
     }
-  | { readonly kind: 'event'; readonly resolve: (value: EventDetail) => void; readonly reject: (error: Error) => void }
+  | {
+      readonly kind: 'event'
+      readonly resolve: (value: EventDetailPayload) => void
+      readonly reject: (error: Error) => void
+    }
   | { readonly kind: 'has-cache'; readonly resolve: (value: boolean) => void; readonly reject: (error: Error) => void }
 
 function namedError(name: string, message: string): Error {
@@ -61,7 +65,7 @@ export function createWorkerTraceStore(options: WorkerTraceStoreOptions): Worker
   let cachedKeys: string[] = []
   const pending = new Map<number, PendingCall>()
   const openHolds = new Set<number>()
-  const prefetchedViews = new Map<number, { readonly traceId: string; readonly view: EncodedTraceView }>()
+  const prefetchedViews = new Map<number, { readonly traceId: string; readonly view: TraceViewPayload }>()
 
   function syncRef(): void {
     if (!worker) {
@@ -91,7 +95,7 @@ export function createWorkerTraceStore(options: WorkerTraceStoreOptions): Worker
     void created.terminate().catch(() => {})
   }
 
-  function consumePrefetchedView(traceId: string): EncodedTraceView | undefined {
+  function consumePrefetchedView(traceId: string): TraceViewPayload | undefined {
     for (const [reqId, entry] of prefetchedViews) {
       if (entry.traceId === traceId) {
         prefetchedViews.delete(reqId)
@@ -263,7 +267,7 @@ export function createWorkerTraceStore(options: WorkerTraceStoreOptions): Worker
       }
     },
 
-    async view(traceId: string): Promise<EncodedTraceView> {
+    async view(traceId: string): Promise<TraceViewPayload> {
       const prefetched = consumePrefetchedView(traceId)
       if (prefetched !== undefined) {
         return prefetched
@@ -271,17 +275,17 @@ export function createWorkerTraceStore(options: WorkerTraceStoreOptions): Worker
       const session = requireSession(traceId)
       const active = ensureWorker()
       const reqId = nextReqId++
-      return new Promise<EncodedTraceView>((resolve, reject) => {
+      return new Promise<TraceViewPayload>((resolve, reject) => {
         pending.set(reqId, { kind: 'view', resolve, reject })
         post(active, { type: 'view', reqId, traceId, session })
       })
     },
 
-    async event(traceId: string, id: string): Promise<EventDetail> {
+    async event(traceId: string, id: string): Promise<EventDetailPayload> {
       const session = requireSession(traceId)
       const active = ensureWorker()
       const reqId = nextReqId++
-      return new Promise<EventDetail>((resolve, reject) => {
+      return new Promise<EventDetailPayload>((resolve, reject) => {
         pending.set(reqId, { kind: 'event', resolve, reject })
         post(active, { type: 'event', reqId, traceId, id, session })
       })

@@ -6,7 +6,7 @@ import process from 'node:process'
 import { expect } from 'vite-plus/test'
 import * as z from 'zod/mini'
 import { CHANNEL } from '../src/contract/channel.ts'
-import { decodeTraceView } from '../src/contract/view-codec.ts'
+import { decodeEventDetail, decodeTraceView } from '../src/contract/view-codec.ts'
 import { rpcPost, type HttpResponse } from './dsh-harness.ts'
 import type { SeededLargeSession } from './seed-large-session.mjs'
 
@@ -56,7 +56,7 @@ const profilePkgSchema = z.object({
   }),
 })
 
-export function parseRpcOk(res: HttpResponse): unknown {
+function parseRpcOk(res: HttpResponse): unknown {
   expect(res.status).toBe(200)
   const envelope = z.parse(rpcEnvelopeSchema, JSON.parse(res.text))
   expect(envelope.result.ok).toBe(true)
@@ -67,13 +67,12 @@ export function parseOpenTraceId(res: HttpResponse): string {
   return z.parse(openValueSchema, parseRpcOk(res)).traceId
 }
 
-async function parseTraceView(res: HttpResponse) {
-  const decoded = await decodeTraceView(parseRpcOk(res))
-  return z.parse(traceViewValueSchema, decoded)
+export async function parseTraceView(res: HttpResponse) {
+  return await decodeTraceView(parseRpcOk(res))
 }
 
-export async function parseTraceViewEvents(res: HttpResponse) {
-  return (await parseTraceView(res)).trace.events
+export async function parseTraceEvent(res: HttpResponse) {
+  return await decodeEventDetail(parseRpcOk(res))
 }
 
 export async function assertProfileHasNoPlugin(dshHome: string): Promise<void> {
@@ -408,7 +407,7 @@ export async function verifyDsh8LargeBudget(
     { traceId: measured.traceId, id: longestInView!.id },
     { cookie },
   )
-  const full = z.parse(traceEventValueSchema, parseRpcOk(fullRes))
+  const full = z.parse(traceEventValueSchema, await parseTraceEvent(fullRes))
   expect(full.payload.output?.length).toBe(seeded.longest.length)
   expect(full.payload.output).toContain(seeded.longest.tailMarker)
   const rawOriginal = z.parse(rawToolResultOriginalSchema, full.original)

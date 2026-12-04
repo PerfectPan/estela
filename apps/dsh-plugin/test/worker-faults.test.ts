@@ -2,22 +2,23 @@ import { appendFile, writeFile } from 'node:fs/promises'
 import { createServer, type Socket } from 'node:net'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { createEstelaCore } from '@rivus/estela-server/core'
 import { afterEach, describe, expect, it } from 'vite-plus/test'
 import * as z from 'zod/mini'
-import { createChannelHost } from '../src/host/channel.ts'
 import { mountHost } from '../src/host/mount.ts'
-import { createSessionRegistry, FIXED_FAILURE_MESSAGE } from '../src/host/sessions.ts'
-import { createWorkerTraceStore, type WorkerTraceStore } from '../src/host/worker-store.ts'
+import { FIXED_FAILURE_MESSAGE } from '../src/host/sessions.ts'
+import type { WorkerTraceStore } from '../src/host/worker-store.ts'
 import {
   bumpMtime,
   createFakeHostContext,
   createTempDirs,
+  decodeWorkerEvent,
   decodeWorkerView,
   dshSession,
-  eventSchema,
+  firstUserText,
+  hostEntryUrl,
   openSchema,
   ownerPeer,
+  setupWorkerChannel,
 } from './worker-harness.ts'
 
 const temps = createTempDirs()
@@ -211,36 +212,13 @@ async function createGatedWorker(dir: string) {
   }
 }
 
-async function setupWorkerChannel(entryUrl: URL, file: string, root: string) {
-  const core = createEstelaCore({ redacts: true })
-  let registry!: ReturnType<typeof createSessionRegistry>
-  const workerStore = createWorkerTraceStore({
-    entryUrl,
-    redacts: true,
-    home: root,
-    resolve: id => registry.resolve(id),
-  })
-  stores.push(workerStore)
-  registry = createSessionRegistry({
-    persistence: { stat: async () => ({ location: { kind: 'jsonl', path: file } }) },
-    fs: core.platform.fs,
-    store: workerStore,
-    redact: core.redact,
-  })
-  const channel = createChannelHost({ core: { store: workerStore, redact: core.redact }, sessions: registry })
-  const opened = await channel.handler('session/open', { sessionId: 's' }, new AbortController().signal, ownerPeer)
-  expect(opened.ok).toBe(true)
-  const { traceId } = z.parse(openSchema, opened.ok ? opened.value : {})
-  return { workerStore, channel, traceId }
-}
-
 describe('dsh plugin worker faults, cancellation, and disposal (#187)', () => {
   it('keeps the host event loop servicing timers and other RPCs while a worker load is pending', async () => {
     const root = await temps.make('dsh-worker-progress-')
     const file = join(root, 'session.v4.jsonl')
     await writeFile(file, dshSession('progress', ['hello'], root))
     const gated = await createGatedWorker(root)
-    const { workerStore, channel, traceId } = await setupWorkerChannel(gated.entryUrl, file, root)
+    const { workerStore, channel, traceId } = await setupWorkerChannel(gated.entryUrl, file, root, stores)
 
     const pendingView = channel.handler('trace/view', { traceId }, new AbortController().signal, ownerPeer)
     const openEv = await gated.waitForEvent(ev => ev.event === 'open')
@@ -269,7 +247,7 @@ describe('dsh plugin worker faults, cancellation, and disposal (#187)', () => {
     const file = join(root, 'session.v4.jsonl')
     await writeFile(file, dshSession('race', ['initial'], root))
     const gated = await createGatedWorker(root)
-    const { workerStore, channel, traceId } = await setupWorkerChannel(gated.entryUrl, file, root)
+    const { workerStore, channel, traceId } = await setupWorkerChannel(gated.entryUrl, file, root, stores)
 
     // Request 1 enters the worker; before open-done returns, the log file grows and Request 2 arrives.
     const req1 = channel.handler('trace/view', { traceId }, new AbortController().signal, ownerPeer)
@@ -296,7 +274,7 @@ describe('dsh plugin worker faults, cancellation, and disposal (#187)', () => {
     )
     expect(evRes.ok).toBe(true)
     if (evRes.ok) {
-      expect(z.parse(eventSchema, evRes.value).original).toBeDefined()
+      expect((await decodeWorkerEvent(evRes.value)).original).toBeDefined()
     }
 
     // Conversely, if an in-flight cold load fails stale, has-cache confirms a miss and invalidates the id.
@@ -328,7 +306,7 @@ describe('dsh plugin worker faults, cancellation, and disposal (#187)', () => {
     const file = join(root, 'session.v4.jsonl')
     await writeFile(file, dshSession('abort', ['hello'], root))
     const gated = await createGatedWorker(root)
-    const { workerStore, channel, traceId } = await setupWorkerChannel(gated.entryUrl, file, root)
+    const { workerStore, channel, traceId } = await setupWorkerChannel(gated.entryUrl, file, root, stores)
 
     const ac1 = new AbortController()
     const ac2 = new AbortController()
@@ -409,16 +387,60 @@ describe('dsh plugin worker faults, cancellation, and disposal (#187)', () => {
     })
   })
 
-  it('recovers cleanly on unexpected worker exit and rejects malformed replies at the boundary', async () => {
+  it('recovers on the same mounted store after a worker crash and rejects malformed replies at the boundary', async () => {
     const root = await temps.make('dsh-worker-crash-')
     const file = join(root, 'session.v4.jsonl')
-    await writeFile(file, dshSession('crash', ['hello'], root))
+    await writeFile(file, dshSession('crash', ['recovered after crash'], root))
+
+    const flagFile = join(root, 'crashed-once.flag')
+    const crashOnceWorker = join(root, 'crash-once-worker.mjs')
+    await writeFile(
+      crashOnceWorker,
+      [
+        "import { existsSync, writeFileSync } from 'node:fs'",
+        "import { parentPort } from 'node:worker_threads'",
+        `const flag = ${JSON.stringify(flagFile)}`,
+        'if (!existsSync(flag)) {',
+        '  writeFileSync(flag, "1")',
+        '  parentPort?.once("message", () => process.exit(42))',
+        '} else {',
+        `  await import(${JSON.stringify(hostEntryUrl.href)})`,
+        '}',
+        '',
+      ].join('\n'),
+    )
+    const recovered = await setupWorkerChannel(pathToFileURL(crashOnceWorker), file, root, stores)
+    const crashed = await recovered.channel.handler(
+      'trace/view',
+      { traceId: recovered.traceId },
+      new AbortController().signal,
+      ownerPeer,
+    )
+    expect(crashed).toEqual({
+      ok: false,
+      error: { code: 'estela/failed', message: FIXED_FAILURE_MESSAGE, details: {} },
+    })
+    expect(recovered.workerStore.isRunning()).toBe(false)
+    expect(recovered.workerStore.cachedKeys()).toEqual([])
+    expect(recovered.channel.activeHoldCount()).toBe(0)
+
+    // Next request on the exact same channel and store respawns the worker and succeeds.
+    const retried = await recovered.channel.handler(
+      'trace/view',
+      { traceId: recovered.traceId },
+      new AbortController().signal,
+      ownerPeer,
+    )
+    expect(retried.ok).toBe(true)
+    if (retried.ok) {
+      expect(await firstUserText(retried.value)).toBe('recovered after crash')
+    }
+    expect(recovered.workerStore.isRunning()).toBe(true)
+    expect(recovered.workerStore.cachedKeys()).toEqual([recovered.traceId])
+    recovered.channel.dispose()
+    await recovered.workerStore.dispose()
 
     const cases = [
-      [
-        'exit',
-        "import { parentPort } from 'node:worker_threads'; parentPort?.once('message', () => process.exit(42));\n",
-      ],
       [
         'null',
         "import { parentPort } from 'node:worker_threads'; parentPort?.once('message', () => { parentPort?.postMessage(null); });\n",
@@ -433,14 +455,14 @@ describe('dsh plugin worker faults, cancellation, and disposal (#187)', () => {
       ],
       [
         'incomplete-event',
-        'import { parentPort } from "node:worker_threads"; parentPort?.on("message", msg => { if (msg.type === "event") { parentPort?.postMessage({ type: "event-ok", reqId: msg.reqId, cachedKeys: [], value: { id: msg.id, kind: "user", seq: 1 } }); } });\n',
+        'import { parentPort } from "node:worker_threads"; parentPort?.on("message", msg => { if (msg.type === "event") { parentPort?.postMessage({ type: "event-ok", reqId: msg.reqId, cachedKeys: [], value: { id: msg.id, kind: "tool_call", seq: 1, ts: 1, payload: {}, source: { file: "0", offset: 0, length: 1, line: 1 } } }); } });\n',
       ],
     ] as const
 
     for (const [label, script] of cases) {
       const badWorker = join(root, `bad-worker-${label}.mjs`)
       await writeFile(badWorker, script)
-      const { workerStore, channel, traceId } = await setupWorkerChannel(pathToFileURL(badWorker), file, root)
+      const { workerStore, channel, traceId } = await setupWorkerChannel(pathToFileURL(badWorker), file, root, stores)
       const endpoint = label === 'incomplete-event' ? 'trace/event' : 'trace/view'
       const payload = label === 'incomplete-event' ? { traceId, id: 'ev-1' } : { traceId }
       const failed = await channel.handler(endpoint, payload, new AbortController().signal, ownerPeer)

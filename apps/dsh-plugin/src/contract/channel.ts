@@ -1,6 +1,5 @@
-import type { EventDetail } from '@rivus/estela-rpc/trace-store'
 import * as z from 'zod/mini'
-import type { TraceViewPayload } from './view-codec.ts'
+import type { EventDetailPayload, TraceViewPayload } from './view-codec.ts'
 
 export const DSH_VERSION = '0.2.2-rc.5'
 export const CHANNEL = '/estela'
@@ -36,7 +35,7 @@ export type ChannelEndpoint = keyof ChannelInputs
 export interface ChannelResults {
   'session/open': { traceId: string }
   'trace/view': TraceViewPayload
-  'trace/event': EventDetail
+  'trace/event': EventDetailPayload
 }
 
 export type ChannelInput<E extends ChannelEndpoint> = z.output<ChannelInputs[E]>

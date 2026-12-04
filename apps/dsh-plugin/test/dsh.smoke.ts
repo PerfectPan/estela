@@ -27,8 +27,8 @@ import {
   dismissNotices,
   openSidebarSession,
   parseOpenTraceId,
-  parseRpcOk,
-  parseTraceViewEvents,
+  parseTraceEvent,
+  parseTraceView,
   readHtmlAttrs,
   readWorkspaceGeometry,
   verifyDsh7LargeStall,
@@ -222,12 +222,11 @@ describe('@rivus/dsh-estela smoke on dsh web', () => {
       )
       const traceId = parseOpenTraceId(ownerCall)
 
-      // DSH-10 (RPC trace/event): fetch the exact event containing the fake HOME path and verify redaction.
+      // DSH-10 (RPC trace/view & trace/event): verify redaction across the entire decoded view and event.
       const viewRes = await rpcPost(activeDsh!.port, CHANNEL, 'trace/view', { traceId }, { cookie: cookieHeader })
-      expect(viewRes.text).not.toContain(mainFakeHome)
-      const secretEvent = (await parseTraceViewEvents(viewRes)).find(event =>
-        JSON.stringify(event).includes('~/projects/app'),
-      )
+      const decodedView = await parseTraceView(viewRes)
+      expect(JSON.stringify(decodedView)).not.toContain(mainFakeHome)
+      const secretEvent = decodedView.trace.events.find(event => JSON.stringify(event).includes('~/projects/app'))
       expect(secretEvent).toBeDefined()
       const eventRes = await rpcPost(
         activeDsh!.port,
@@ -236,9 +235,9 @@ describe('@rivus/dsh-estela smoke on dsh web', () => {
         { traceId, id: secretEvent!.id },
         { cookie: cookieHeader },
       )
-      parseRpcOk(eventRes)
-      expect(eventRes.text).toContain('~/projects/app')
-      expect(eventRes.text).not.toContain(mainFakeHome)
+      const decodedEventText = JSON.stringify(await parseTraceEvent(eventRes))
+      expect(decodedEventText).toContain('~/projects/app')
+      expect(decodedEventText).not.toContain(mainFakeHome)
     })
   })
 

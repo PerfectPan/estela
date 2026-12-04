@@ -321,6 +321,9 @@ importers:
       '@rivus/estela-rpc':
         specifier: workspace:*
         version: link:../../packages/rpc
+      '@rivus/estela-schema':
+        specifier: workspace:*
+        version: link:../../packages/schema
       '@rivus/estela-server':
         specifier: workspace:*
         version: link:../../packages/server

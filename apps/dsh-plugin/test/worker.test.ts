@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto'
 import { appendFile, cp, mkdir, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { zstdCompressSync } from 'node:zlib'
@@ -5,6 +6,7 @@ import { createEstelaCore } from '@rivus/estela-server/core'
 import { afterEach, describe, expect, it } from 'vite-plus/test'
 import * as z from 'zod/mini'
 import { createChannelHost } from '../src/host/channel.ts'
+import { encodedEventDetailSchema, encodedTraceViewSchema } from '../src/contract/view-codec.ts'
 import { mountHost } from '../src/host/mount.ts'
 import { createSessionRegistry } from '../src/host/sessions.ts'
 import { createWorkerTraceStore, type WorkerTraceStore } from '../src/host/worker-store.ts'
@@ -14,9 +16,9 @@ import {
   bumpMtime,
   createFakeHostContext,
   createTempDirs,
+  decodeWorkerEvent,
   decodeWorkerView,
   dshSession,
-  eventSchema,
   firstUserText,
   hostEntryUrl,
   openSchema,
@@ -90,13 +92,14 @@ describe('dsh plugin worker TraceStore (#187)', () => {
     expect(workerStore.cachedKeys()).toEqual([traceId])
 
     if (viewRes.ok) {
+      expect(z.safeParse(encodedTraceViewSchema, viewRes.value).success).toBe(true)
       const view = await decodeWorkerView(viewRes.value)
       expect(view.trace.events.length).toBeGreaterThanOrEqual(5_000)
       const firstId = view.trace.events[0]!.id
       const ev = await channel.handler('trace/event', { traceId, id: firstId }, new AbortController().signal, ownerPeer)
       expect(ev.ok).toBe(true)
       if (ev.ok) {
-        expect(z.parse(eventSchema, ev.value).original).toBeDefined()
+        expect((await decodeWorkerEvent(ev.value)).original).toBeDefined()
       }
     }
 
@@ -206,7 +209,7 @@ describe('dsh plugin worker TraceStore (#187)', () => {
         const eventAfterAppend = await harness.call('trace/event', { traceId: zTraceId, id: helloEvent!.id })
         expect(eventAfterAppend.ok).toBe(true)
         if (eventAfterAppend.ok) {
-          expect(z.parse(eventSchema, eventAfterAppend.value).original).toBeDefined()
+          expect((await decodeWorkerEvent(eventAfterAppend.value)).original).toBeDefined()
         }
       } finally {
         await harness.dispose()
@@ -398,5 +401,99 @@ describe('dsh plugin worker TraceStore (#187)', () => {
     await expect(reopen.done).rejects.toMatchObject({ name: 'SnapshotChangedError' })
     reopen.release()
     await workerStore.dispose()
+  })
+
+  it('keeps incompressible high-entropy views within 12 MB and gzip-encodes large event originals off-thread', async () => {
+    const root = await temps.make('dsh-worker-entropy-')
+    const entropyFile = join(root, 'entropy', 'session.v4.jsonl')
+    await mkdir(dirname(entropyFile), { recursive: true })
+    // 2,750 x 4,096-byte high-entropy printable strings (~11.7 MB JSON) would exceed 12 MB if gzip+base64 encoded.
+    const entropyLines = [
+      JSON.stringify({ type: 'session', version: 4, id: 'ent', createdAt: 1767225600000, cwd: root }),
+    ]
+    for (let index = 0; index < 2_750; index += 1) {
+      const text = randomBytes(3_072).toString('base64')
+      entropyLines.push(
+        JSON.stringify({
+          type: 'user/message',
+          seq: index + 1,
+          time: 1767225601000 + index,
+          data: { role: 'user', content: [{ type: 'text', text }], source: { kind: 'user' }, id: `u-ent-${index}` },
+        }),
+      )
+    }
+    await writeFile(entropyFile, `${entropyLines.join('\n')}\n`)
+
+    const bigEventFile = join(root, 'big-event', 'session.v4.jsonl')
+    await mkdir(dirname(bigEventFile), { recursive: true })
+    const hugeStream = Array.from({ length: 1_200 }, (_, i) => ({
+      type: 'text-delta',
+      time: 1767225601000 + i,
+      text: `chunk-${i} repeated streaming token payload `,
+    }))
+    await writeFile(
+      bigEventFile,
+      [
+        JSON.stringify({ type: 'session', version: 4, id: 'big-ev', createdAt: 1767225600000, cwd: root }),
+        JSON.stringify({
+          type: 'assistant/message',
+          seq: 1,
+          time: 1767225601000,
+          data: {
+            turn: 1,
+            step: 1,
+            stream: hugeStream,
+            message: {
+              id: 'm-big',
+              role: 'assistant',
+              content: [{ type: 'text', text: 'streamed reply' }],
+              source: { kind: 'model', provider: 'test', model: 'test-model' },
+            },
+          },
+        }),
+      ].join('\n') + '\n',
+    )
+
+    const harness = createFakeHostContext({
+      stat: async id =>
+        id === 'ent'
+          ? { location: { kind: 'jsonl', path: entropyFile } }
+          : { location: { kind: 'jsonl', path: bigEventFile } },
+    })
+    mountHost(harness.ctx, { workerEntry: hostEntryUrl, workerHome: root })
+    try {
+      const openEnt = await harness.call('session/open', { sessionId: 'ent' })
+      expect(openEnt.ok).toBe(true)
+      if (openEnt.ok) {
+        const viewEnt = await harness.call('trace/view', openEnt.value)
+        expect(viewEnt.ok).toBe(true)
+        if (viewEnt.ok) {
+          // Envelope must stay <= 12 MB even when gzip+base64 would have inflated high-entropy strings.
+          expect(Buffer.byteLength(JSON.stringify(viewEnt), 'utf8')).toBeLessThanOrEqual(12 * 1000 * 1000)
+          const decoded = await decodeWorkerView(viewEnt.value)
+          expect(decoded.trace.events.length).toBe(2_750)
+        }
+      }
+
+      const openBig = await harness.call('session/open', { sessionId: 'big' })
+      expect(openBig.ok).toBe(true)
+      if (openBig.ok) {
+        const { traceId } = z.parse(openSchema, openBig.value)
+        const viewBig = await harness.call('trace/view', { traceId })
+        expect(viewBig.ok).toBe(true)
+        if (viewBig.ok) {
+          const evId = (await decodeWorkerView(viewBig.value)).trace.events[0]!.id
+          const evRes = await harness.call('trace/event', { traceId, id: evId })
+          expect(evRes.ok).toBe(true)
+          if (evRes.ok) {
+            expect(z.safeParse(encodedEventDetailSchema, evRes.value).success).toBe(true)
+            const decodedEv = await decodeWorkerEvent(evRes.value)
+            expect(JSON.stringify(decodedEv.original)).toContain('chunk-1199')
+          }
+        }
+      }
+    } finally {
+      await harness.dispose()
+    }
   })
 })

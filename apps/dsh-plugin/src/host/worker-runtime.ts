@@ -1,10 +1,15 @@
 import { Buffer } from 'node:buffer'
 import { isMainThread, parentPort, workerData } from 'node:worker_threads'
 import { gzipSync } from 'node:zlib'
-import type { LoadHandle, ResolvedSession, TraceViewResult } from '@rivus/estela-rpc/trace-store'
+import type { EventDetail, LoadHandle, ResolvedSession, TraceViewResult } from '@rivus/estela-rpc/trace-store'
 import { createEstelaCore } from '@rivus/estela-server/core'
 import * as z from 'zod/mini'
-import { traceViewBoundarySchema, type EncodedTraceView } from '../contract/view-codec.ts'
+import {
+  isEventDetail,
+  isTraceViewResult,
+  type EventDetailPayload,
+  type TraceViewPayload,
+} from '../contract/view-codec.ts'
 import {
   workerBootstrapSchema,
   workerRequestSchema,
@@ -50,22 +55,42 @@ function runWorker(bootstrap: WorkerBootstrap): void {
   const holds = new Map<number, TrackedHold>()
   const inFlightOpens = new Map<string, Set<Promise<void>>>()
   const activeStoreOpens = new Map<string, number>()
-  const encodedViews = new WeakMap<object, { readonly traceId: string; readonly encoded: EncodedTraceView }>()
+  const encodedViews = new WeakMap<object, { readonly traceId: string; readonly encoded: TraceViewPayload }>()
   const core = createCoreForWorker(bootstrap, traceId => sessions.get(traceId))
 
-  function encodeView(view: TraceViewResult): EncodedTraceView {
-    const parsed = z.safeParse(traceViewBoundarySchema, view)
-    if (!parsed.success) {
+  function encodeView(view: TraceViewResult): TraceViewPayload {
+    if (!isTraceViewResult(view)) {
       throw new Error('incomplete trace view from store')
     }
     const cached = encodedViews.get(view.trace)
     if (cached?.traceId === view.traceId) {
       return cached.encoded
     }
-    const data = gzipSync(Buffer.from(JSON.stringify(view), 'utf8'), { level: 1 }).toString('base64')
-    const encoded: EncodedTraceView = { encoding: 'gzip-base64', data }
+    const raw = Buffer.from(JSON.stringify(view), 'utf8')
+    const data = gzipSync(raw, { level: 1 }).toString('base64')
+    // Keep transport encoding strictly within the raw JSON byte budget: incompressible high-entropy
+    // strings can grow under gzip+base64, in which case returning the raw view preserves the 12 MB cap.
+    const encoded: TraceViewPayload = data.length + 48 <= raw.byteLength ? { encoding: 'gzip-base64', data } : view
     encodedViews.set(view.trace, { traceId: view.traceId, encoded })
     return encoded
+  }
+
+  function encodeEvent(event: EventDetail): EventDetailPayload {
+    if (!isEventDetail(event)) {
+      throw new Error('incomplete event detail from store')
+    }
+    const raw = Buffer.from(JSON.stringify(event), 'utf8')
+    const data = gzipSync(raw, { level: 1 }).toString('base64')
+    const unavailableExtra =
+      event.originalUnavailable === undefined ? 0 : Buffer.byteLength(event.originalUnavailable, 'utf8') + 24
+    if (data.length + 48 + unavailableExtra <= raw.byteLength) {
+      return {
+        encoding: 'gzip-base64',
+        data,
+        ...(event.originalUnavailable === undefined ? {} : { originalUnavailable: event.originalUnavailable }),
+      }
+    }
+    return event
   }
 
   function hasActiveStoreOpen(key: string): boolean {
@@ -228,7 +253,7 @@ function runWorker(bootstrap: WorkerBootstrap): void {
   function handleEvent(req: Extract<WorkerRequest, { type: 'event' }>): Promise<void> {
     return runPinned(req.reqId, req.traceId, req.session, async () => {
       await assertExpectedStampIfCold(req.traceId, req.session)
-      const value = await core.store.event(req.traceId, req.id)
+      const value = encodeEvent(await core.store.event(req.traceId, req.id))
       return { type: 'event-ok', reqId: req.reqId, value, cachedKeys: core.store.cachedKeys() }
     })
   }

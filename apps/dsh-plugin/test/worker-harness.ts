@@ -3,9 +3,14 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { createEstelaCore } from '@rivus/estela-server/core'
+import { expect } from 'vite-plus/test'
 import * as z from 'zod/mini'
-import { decodeTraceView, encodedTraceViewSchema } from '../src/contract/view-codec.ts'
+import { decodeEventDetail, decodeTraceView } from '../src/contract/view-codec.ts'
+import { createChannelHost } from '../src/host/channel.ts'
 import type { EffectDisposer, HostContext, HostPeer, HostSessionPersistence, RpcHandler } from '../src/host/rpc.ts'
+import { createSessionRegistry } from '../src/host/sessions.ts'
+import { createWorkerTraceStore, type WorkerTraceStore } from '../src/host/worker-store.ts'
 
 const pluginDir = dirname(dirname(fileURLToPath(import.meta.url)))
 export const hostEntryUrl = new URL('../src/host/index.ts', import.meta.url)
@@ -22,7 +27,7 @@ const viewSchema = z.object({
   }),
   bytes: z.number(),
 })
-export const eventSchema = z.object({
+const eventSchema = z.object({
   id: z.string(),
   original: z.optional(z.unknown()),
   originalUnavailable: z.optional(z.string()),
@@ -30,17 +35,14 @@ export const eventSchema = z.object({
 
 const userPayloadSchema = z.looseObject({ text: z.string() })
 
-function expectEncoded(viewValue: unknown): void {
-  const parsed = z.safeParse(encodedTraceViewSchema, viewValue)
-  if (!parsed.success) {
-    throw new Error('expected worker trace/view payload to be gzip-base64 encoded')
-  }
+/** Decodes a worker `trace/view` payload (gzip-base64 or raw) through the client codec. */
+export async function decodeWorkerView(viewValue: unknown) {
+  return z.parse(viewSchema, await decodeTraceView(viewValue))
 }
 
-/** Asserts the worker returned a gzip-encoded view payload and decodes it via the client codec. */
-export async function decodeWorkerView(viewValue: unknown) {
-  expectEncoded(viewValue)
-  return z.parse(viewSchema, await decodeTraceView(viewValue))
+/** Decodes a worker `trace/event` payload (gzip-base64 or raw) through the client codec. */
+export async function decodeWorkerEvent(eventValue: unknown) {
+  return z.parse(eventSchema, await decodeEventDetail(eventValue))
 }
 
 /** Extracts the decoded text of the first `user` event from a `trace/view` response value. */
@@ -155,4 +157,27 @@ export function createFakeHostContext(persistence: HostSessionPersistence, optio
       }
     },
   }
+}
+
+export async function setupWorkerChannel(entryUrl: URL, file: string, root: string, stores: WorkerTraceStore[]) {
+  const core = createEstelaCore({ redacts: true })
+  let registry!: ReturnType<typeof createSessionRegistry>
+  const workerStore = createWorkerTraceStore({
+    entryUrl,
+    redacts: true,
+    home: root,
+    resolve: id => registry.resolve(id),
+  })
+  stores.push(workerStore)
+  registry = createSessionRegistry({
+    persistence: { stat: async () => ({ location: { kind: 'jsonl', path: file } }) },
+    fs: core.platform.fs,
+    store: workerStore,
+    redact: core.redact,
+  })
+  const channel = createChannelHost({ core: { store: workerStore, redact: core.redact }, sessions: registry })
+  const opened = await channel.handler('session/open', { sessionId: 's' }, new AbortController().signal, ownerPeer)
+  expect(opened.ok).toBe(true)
+  const { traceId } = z.parse(openSchema, opened.ok ? opened.value : {})
+  return { workerStore, channel, traceId }
 }
