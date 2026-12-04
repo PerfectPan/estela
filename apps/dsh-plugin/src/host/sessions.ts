@@ -37,7 +37,7 @@ type StatOutcome =
 interface SessionRegistryDeps {
   readonly persistence: HostSessionPersistence
   readonly fs: EstelaCore['platform']['fs']
-  readonly store: Pick<HostTraceStore, 'cachedKeys'>
+  readonly store: Pick<HostTraceStore, 'cachedKeys' | 'isCached'>
   readonly redact: EstelaCore['redact']
 }
 
@@ -184,6 +184,15 @@ export function createSessionRegistry(deps: SessionRegistryDeps): SessionRegistr
         return { ok: false, result: refusal('estela/failed', FIXED_FAILURE_MESSAGE) }
       }
       if (isStaleStat(current, entry.expect)) {
+        if (deps.store.isCached && (await deps.store.isCached(entry.key))) {
+          if (isClosed()) {
+            return { ok: false, result: refusal('estela/closed', 'the plugin is closed') }
+          }
+          return { ok: true, session: entry }
+        }
+        if (isClosed()) {
+          return { ok: false, result: refusal('estela/closed', 'the plugin is closed') }
+        }
         issued.delete(traceId)
         return { ok: false, result: refusal('estela/stale', STALE_MESSAGE) }
       }

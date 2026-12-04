@@ -35,7 +35,7 @@ export function mountHost(ctx: HostContext, options: MountHostOptions = {}): voi
       ? createWorkerTraceStore({
           entryUrl: options.workerEntry,
           redacts,
-          ...(options.workerHome === undefined ? {} : { home: options.workerHome }),
+          home: options.workerHome ?? core.platform.home,
           resolve: traceId => resolveTrace?.(traceId),
         })
       : undefined

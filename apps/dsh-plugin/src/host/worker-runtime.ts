@@ -45,6 +45,7 @@ function runWorker(bootstrap: WorkerBootstrap): void {
   const sessions = new Map<string, ResolvedSession>()
   const pinCounts = new Map<string, number>()
   const holds = new Map<number, TrackedHold>()
+  const inFlightOpens = new Map<string, Set<Promise<void>>>()
   const core = createCoreForWorker(bootstrap, traceId => sessions.get(traceId))
 
   function pruneSessions(): void {
@@ -170,6 +171,24 @@ function runWorker(bootstrap: WorkerBootstrap): void {
     })
   }
 
+  async function handleHasCache(req: Extract<WorkerRequest, { type: 'has-cache' }>): Promise<void> {
+    try {
+      const current = core.store.cachedKeys()
+      if (current.includes(req.key)) {
+        reply({ type: 'has-cache-ok', reqId: req.reqId, cached: true, cachedKeys: current })
+        return
+      }
+      const active = inFlightOpens.get(req.key)
+      if (active && active.size > 0) {
+        await Promise.allSettled(active)
+      }
+      const keys = core.store.cachedKeys()
+      reply({ type: 'has-cache-ok', reqId: req.reqId, cached: keys.includes(req.key), cachedKeys: keys })
+    } catch (error) {
+      replyError(req.reqId, error)
+    }
+  }
+
   port.on('message', (raw: unknown) => {
     const parsed = z.safeParse(workerRequestSchema, raw)
     if (!parsed.success) {
@@ -178,7 +197,20 @@ function runWorker(bootstrap: WorkerBootstrap): void {
     const req = parsed.data
     switch (req.type) {
       case 'open': {
-        void handleOpen(req)
+        const key = req.session.key
+        let active = inFlightOpens.get(key)
+        if (!active) {
+          active = new Set()
+          inFlightOpens.set(key, active)
+        }
+        const task = handleOpen(req)
+        active.add(task)
+        void task.finally(() => {
+          active.delete(task)
+          if (active.size === 0) {
+            inFlightOpens.delete(key)
+          }
+        })
         break
       }
       case 'release': {
@@ -191,6 +223,10 @@ function runWorker(bootstrap: WorkerBootstrap): void {
       }
       case 'event': {
         void handleEvent(req)
+        break
+      }
+      case 'has-cache': {
+        void handleHasCache(req)
         break
       }
     }

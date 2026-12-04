@@ -16,7 +16,9 @@ export const ownerPeer: HostPeer = { principal: { kind: 'owner' } }
 export const openSchema = z.object({ traceId: z.string() })
 export const viewSchema = z.object({
   traceId: z.string(),
-  trace: z.object({ events: z.array(z.object({ id: z.string(), payload: z.unknown() })) }),
+  trace: z.object({
+    events: z.array(z.object({ id: z.string(), kind: z.string(), payload: z.unknown() })),
+  }),
   bytes: z.number(),
 })
 export const eventSchema = z.object({
@@ -24,6 +26,18 @@ export const eventSchema = z.object({
   original: z.optional(z.unknown()),
   originalUnavailable: z.optional(z.string()),
 })
+
+const userPayloadSchema = z.looseObject({ text: z.string() })
+
+/** Extracts the decoded text of the first `user` event from a `trace/view` response value. */
+export function firstUserText(viewValue: unknown): string {
+  const view = z.parse(viewSchema, viewValue)
+  const userEvent = view.trace.events.find(ev => ev.kind === 'user')
+  if (!userEvent) {
+    throw new Error('expected at least one user event in trace view')
+  }
+  return z.parse(userPayloadSchema, userEvent.payload).text
+}
 
 export function createTempDirs() {
   const dirs: string[] = []
@@ -60,21 +74,25 @@ export async function bumpMtime(file: string, stepMs = 5000): Promise<void> {
   await utimes(file, next, next)
 }
 
-export async function withEstelaRedact<T>(value: string | undefined, run: () => Promise<T>): Promise<T> {
-  const had = Object.prototype.hasOwnProperty.call(process.env, 'ESTELA_REDACT')
-  const previous = process.env.ESTELA_REDACT
-  if (value === undefined) {
-    delete process.env.ESTELA_REDACT
-  } else {
-    process.env.ESTELA_REDACT = value
+export async function withEnv<T>(overrides: Record<string, string | undefined>, run: () => Promise<T>): Promise<T> {
+  const saved = new Map<string, { had: boolean; value: string | undefined }>()
+  for (const [key, value] of Object.entries(overrides)) {
+    saved.set(key, { had: Object.prototype.hasOwnProperty.call(process.env, key), value: process.env[key] })
+    if (value === undefined) {
+      delete process.env[key]
+    } else {
+      process.env[key] = value
+    }
   }
   try {
     return await run()
   } finally {
-    if (had) {
-      process.env.ESTELA_REDACT = previous
-    } else {
-      delete process.env.ESTELA_REDACT
+    for (const [key, entry] of saved) {
+      if (entry.had) {
+        process.env[key] = entry.value
+      } else {
+        delete process.env[key]
+      }
     }
   }
 }

@@ -18,9 +18,31 @@ function compressFrame(lines) {
   return zstdCompressSync(Buffer.from(`${lines.map(entry => JSON.stringify(entry)).join('\n')}\n`))
 }
 
+/** Matches pinned `@deepseek-ai/dsh-session-persistence-jsonl`'s `projectKey(cwd)` encoding. */
 export function encodeWorkspaceDir(cwd) {
-  const normalized = cwd.replaceAll('\\', '/').replace(/^\/+/, '').replaceAll(':', '')
-  return `--${normalized.replaceAll('/', '-')}--`
+  if (cwd.length === 0) {
+    throw new Error('cannot encode an empty project path')
+  }
+  let readable = ''
+  let separatorRun = false
+  for (let index = 0; index < cwd.length; index += 1) {
+    const code = cwd.charCodeAt(index)
+    const ch = String.fromCharCode(code)
+    if (ch === '/' || ch === '\\' || ch === ':') {
+      if (!separatorRun) {
+        readable += '-'
+      }
+      separatorRun = true
+    } else if (ch !== '~' && /^[A-Za-z0-9._-]$/.test(ch)) {
+      readable += ch
+      separatorRun = false
+    } else {
+      readable += `~${code.toString(16).toUpperCase().padStart(4, '0')}`
+      separatorRun = false
+    }
+  }
+  const slug = readable.replace(/^-+/, '') || 'root'
+  return `--${slug.slice(0, 251)}--`
 }
 
 function loadPlainFixtureEvents() {

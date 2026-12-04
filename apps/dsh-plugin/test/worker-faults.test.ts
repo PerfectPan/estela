@@ -1,4 +1,4 @@
-import { writeFile } from 'node:fs/promises'
+import { appendFile, writeFile } from 'node:fs/promises'
 import { createServer, type Socket } from 'node:net'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -10,9 +10,11 @@ import { mountHost } from '../src/host/mount.ts'
 import { createSessionRegistry, FIXED_FAILURE_MESSAGE } from '../src/host/sessions.ts'
 import { createWorkerTraceStore, type WorkerTraceStore } from '../src/host/worker-store.ts'
 import {
+  bumpMtime,
   createFakeHostContext,
   createTempDirs,
   dshSession,
+  eventSchema,
   openSchema,
   ownerPeer,
   viewSchema,
@@ -29,21 +31,23 @@ afterEach(async () => {
 })
 
 interface ControlEvent {
-  readonly event: 'open' | 'release'
+  readonly event: 'open' | 'release' | 'has-cache'
   readonly reqId: number
   readonly traceId?: string
+  readonly key?: string
 }
 
 const controlEventSchema = z.object({
-  event: z.union([z.literal('open'), z.literal('release')]),
+  event: z.union([z.literal('open'), z.literal('release'), z.literal('has-cache')]),
   reqId: z.int(),
   traceId: z.optional(z.string()),
+  key: z.optional(z.string()),
 })
 
 /**
- * Starts a loopback control channel paired with a generated worker script that notifies the test
- * whenever `open` or `release` reaches the worker and waits for explicit test commands before
- * replying. Closing the worker thread automatically closes its TCP socket.
+ * Loopback control channel paired with a generated worker script that reports `open`, `release`,
+ * and `has-cache` arrivals to the test and waits for explicit commands before replying.
+ * Terminating the worker closes its TCP socket automatically.
  */
 async function createGatedWorker(dir: string) {
   const events: ControlEvent[] = []
@@ -95,7 +99,23 @@ async function createGatedWorker(dir: string) {
       "import { parentPort } from 'node:worker_threads'",
       `const socket = connect(${port}, '127.0.0.1')`,
       'const pendingOpens = new Map()',
+      'const pendingCacheChecks = []',
+      'const cached = new Set()',
       'const sendControl = msg => { socket.write(`${JSON.stringify(msg)}\\n`) }',
+      'const makeView = traceId => ({',
+      '  traceId, bytes: 42,',
+      '  trace: { events: [{ id: "ev-gated", kind: "user", payload: { text: "gated ok" } }] },',
+      '  summary: {},',
+      '})',
+      'const flushCacheChecks = key => {',
+      '  for (let i = pendingCacheChecks.length - 1; i >= 0; i -= 1) {',
+      '    const item = pendingCacheChecks[i]',
+      '    if (item.key === key) {',
+      '      pendingCacheChecks.splice(i, 1)',
+      '      parentPort?.postMessage({ type: "has-cache-ok", reqId: item.reqId, cached: cached.has(key), cachedKeys: [...cached] })',
+      '    }',
+      '  }',
+      '}',
       'let buf = ""',
       'socket.on("data", chunk => {',
       '  buf += chunk.toString("utf8")',
@@ -108,17 +128,13 @@ async function createGatedWorker(dir: string) {
       '      const open = pendingOpens.get(cmd.reqId)',
       '      if (open && cmd.action === "complete") {',
       '        pendingOpens.delete(cmd.reqId)',
-      '        parentPort?.postMessage({',
-      '          type: "open-done",',
-      '          reqId: cmd.reqId,',
-      '          cachedKeys: [open.traceId],',
-      '          view: {',
-      '            traceId: open.traceId,',
-      '            bytes: 42,',
-      '            trace: { events: [{ id: "ev-gated", payload: { text: "gated ok" } }] },',
-      '            summary: {},',
-      '          },',
-      '        })',
+      '        cached.add(open.key)',
+      '        parentPort?.postMessage({ type: "open-done", reqId: cmd.reqId, cachedKeys: [...cached], view: makeView(open.traceId) })',
+      '        flushCacheChecks(open.key)',
+      '      } else if (open && cmd.action === "fail-stale") {',
+      '        pendingOpens.delete(cmd.reqId)',
+      '        parentPort?.postMessage({ type: "error", reqId: cmd.reqId, name: "SnapshotChangedError", message: "stale", cachedKeys: [...cached] })',
+      '        flushCacheChecks(open.key)',
       '      }',
       '    }',
       '    nl = buf.indexOf("\\n")',
@@ -127,19 +143,31 @@ async function createGatedWorker(dir: string) {
       'parentPort?.on("message", msg => {',
       '  if (!msg || typeof msg !== "object") { return }',
       '  if (msg.type === "open") {',
-      '    pendingOpens.set(msg.reqId, { traceId: msg.traceId })',
+      '    if (cached.has(msg.session.key)) {',
+      '      parentPort?.postMessage({ type: "open-done", reqId: msg.reqId, cachedKeys: [...cached], view: makeView(msg.traceId) })',
+      '      return',
+      '    }',
+      '    pendingOpens.set(msg.reqId, { traceId: msg.traceId, key: msg.session.key })',
       '    sendControl({ event: "open", reqId: msg.reqId, traceId: msg.traceId })',
       '  } else if (msg.type === "release") {',
       '    sendControl({ event: "release", reqId: msg.reqId })',
-      '    if (pendingOpens.delete(msg.reqId)) {',
-      '      parentPort?.postMessage({',
-      '        type: "error",',
-      '        reqId: msg.reqId,',
-      '        name: "LoadCancelledError",',
-      '        message: "load cancelled",',
-      '        cachedKeys: [],',
-      '      })',
+      '    const removed = pendingOpens.get(msg.reqId)',
+      '    if (removed) {',
+      '      pendingOpens.delete(msg.reqId)',
+      '      parentPort?.postMessage({ type: "error", reqId: msg.reqId, name: "LoadCancelledError", message: "load cancelled", cachedKeys: [...cached] })',
+      '      flushCacheChecks(removed.key)',
       '    }',
+      '  } else if (msg.type === "has-cache") {',
+      '    sendControl({ event: "has-cache", reqId: msg.reqId, key: msg.key })',
+      '    if (cached.has(msg.key)) {',
+      '      parentPort?.postMessage({ type: "has-cache-ok", reqId: msg.reqId, cached: true, cachedKeys: [...cached] })',
+      '    } else if ([...pendingOpens.values()].some(entry => entry.key === msg.key)) {',
+      '      pendingCacheChecks.push({ reqId: msg.reqId, key: msg.key })',
+      '    } else {',
+      '      parentPort?.postMessage({ type: "has-cache-ok", reqId: msg.reqId, cached: false, cachedKeys: [...cached] })',
+      '    }',
+      '  } else if (msg.type === "event") {',
+      '    parentPort?.postMessage({ type: "event-ok", reqId: msg.reqId, cachedKeys: [...cached], value: { id: msg.id, kind: "user", seq: 1, original: { ok: true } } })',
       '  }',
       '})',
       '',
@@ -157,11 +185,11 @@ async function createGatedWorker(dir: string) {
         await new Promise<void>(resolve => waiters.push(resolve))
       }
     },
-    completeOpen(reqId: number): void {
+    send(cmd: { action: 'complete' | 'fail-stale'; reqId: number }): void {
       if (!activeSocket) {
         throw new Error('gated worker socket not connected')
       }
-      activeSocket.write(`${JSON.stringify({ action: 'complete', reqId })}\n`)
+      activeSocket.write(`${JSON.stringify(cmd)}\n`)
     },
     socketClosed,
   }
@@ -191,6 +219,94 @@ async function setupWorkerChannel(entryUrl: URL, file: string, root: string) {
 }
 
 describe('dsh plugin worker faults, cancellation, and disposal (#187)', () => {
+  it('keeps the host event loop servicing timers and other RPCs while a worker load is pending', async () => {
+    const root = await temps.make('dsh-worker-progress-')
+    const file = join(root, 'session.v4.jsonl')
+    await writeFile(file, dshSession('progress', ['hello'], root))
+    const gated = await createGatedWorker(root)
+    const { workerStore, channel, traceId } = await setupWorkerChannel(gated.entryUrl, file, root)
+
+    const pendingView = channel.handler('trace/view', { traceId }, new AbortController().signal, ownerPeer)
+    const openEv = await gated.waitForEvent(ev => ev.event === 'open')
+
+    // Host timer and another RPC both complete while the worker open is still blocked.
+    const timerFired = await new Promise<boolean>(resolve => setTimeout(() => resolve(true), 0))
+    const secondOpen = await channel.handler(
+      'session/open',
+      { sessionId: 's' },
+      new AbortController().signal,
+      ownerPeer,
+    )
+    expect(timerFired).toBe(true)
+    expect(secondOpen.ok).toBe(true)
+
+    gated.send({ action: 'complete', reqId: openEv.reqId })
+    const view = await pendingView
+    expect(view.ok).toBe(true)
+
+    channel.dispose()
+    await workerStore.dispose()
+  })
+
+  it('confirms cache status with the worker before invalidating a snapshot on concurrent file append', async () => {
+    const root = await temps.make('dsh-worker-cache-race-')
+    const file = join(root, 'session.v4.jsonl')
+    await writeFile(file, dshSession('race', ['initial'], root))
+    const gated = await createGatedWorker(root)
+    const { workerStore, channel, traceId } = await setupWorkerChannel(gated.entryUrl, file, root)
+
+    // Request 1 enters the worker; before open-done returns, the log file grows and Request 2 arrives.
+    const req1 = channel.handler('trace/view', { traceId }, new AbortController().signal, ownerPeer)
+    const open1 = await gated.waitForEvent(ev => ev.event === 'open')
+
+    await appendFile(file, '{"type":"turn/end","seq":2,"time":1767225602000,"data":{"turn":1}}\n')
+    await bumpMtime(file, 5000)
+
+    const req2 = channel.handler('trace/view', { traceId }, new AbortController().signal, ownerPeer)
+    await gated.waitForEvent(ev => ev.event === 'has-cache' && ev.key === traceId)
+
+    // Request 1 finishes and populates the worker cache -> has-cache confirms cached=true, keeping traceId valid.
+    gated.send({ action: 'complete', reqId: open1.reqId })
+    const [res1, res2] = await Promise.all([req1, req2])
+    expect(res1.ok).toBe(true)
+    expect(res2.ok).toBe(true)
+
+    // Selecting an event on the returned view must still resolve and read back cleanly.
+    const evRes = await channel.handler(
+      'trace/event',
+      { traceId, id: 'ev-gated' },
+      new AbortController().signal,
+      ownerPeer,
+    )
+    expect(evRes.ok).toBe(true)
+    if (evRes.ok) {
+      expect(z.parse(eventSchema, evRes.value).original).toBeDefined()
+    }
+
+    // Conversely, if an in-flight cold load fails stale, has-cache confirms a miss and invalidates the id.
+    const reopened = await channel.handler('session/open', { sessionId: 's' }, new AbortController().signal, ownerPeer)
+    expect(reopened.ok).toBe(true)
+    if (reopened.ok) {
+      const id2 = z.parse(openSchema, reopened.value).traceId
+      const staleReq1 = channel.handler('trace/view', { traceId: id2 }, new AbortController().signal, ownerPeer)
+      const staleOpen = await gated.waitForEvent(ev => ev.event === 'open' && ev.traceId === id2)
+      await appendFile(file, '{"type":"turn/end","seq":3,"time":1767225603000,"data":{"turn":2}}\n')
+      await bumpMtime(file, 5000)
+      const staleReq2 = channel.handler('trace/view', { traceId: id2 }, new AbortController().signal, ownerPeer)
+      await gated.waitForEvent(ev => ev.event === 'has-cache' && ev.key === id2)
+      gated.send({ action: 'fail-stale', reqId: staleOpen.reqId })
+      const [sr1, sr2] = await Promise.all([staleReq1, staleReq2])
+      expect(sr1.ok).toBe(false)
+      expect(sr2.ok).toBe(false)
+      if (!sr2.ok) {
+        expect(sr2.error.code).toBe('estela/stale')
+      }
+    }
+
+    channel.dispose()
+    await workerStore.dispose()
+  })
+
   it('sends release for active holds on 1-of-2 and sole-caller abort without dropping surviving holders', async () => {
     const root = await temps.make('dsh-worker-abort-')
     const file = join(root, 'session.v4.jsonl')
@@ -198,7 +314,6 @@ describe('dsh plugin worker faults, cancellation, and disposal (#187)', () => {
     const gated = await createGatedWorker(root)
     const { workerStore, channel, traceId } = await setupWorkerChannel(gated.entryUrl, file, root)
 
-    // Two active callers reach the worker: aborting caller 1 sends release only for caller 1 while caller 2 completes.
     const ac1 = new AbortController()
     const ac2 = new AbortController()
     const p1 = channel.handler('trace/view', { traceId }, ac1.signal, ownerPeer)
@@ -209,36 +324,37 @@ describe('dsh plugin worker faults, cancellation, and disposal (#187)', () => {
 
     ac1.abort()
     await gated.waitForEvent(ev => ev.event === 'release' && ev.reqId === open1.reqId)
-    gated.completeOpen(open2.reqId)
+    gated.send({ action: 'complete', reqId: open2.reqId })
 
     const [r1, r2] = await Promise.all([p1, p2])
-    expect(r1).toEqual({
-      ok: false,
-      error: { code: 'estela/failed', message: FIXED_FAILURE_MESSAGE, details: {} },
-    })
+    expect(r1).toEqual({ ok: false, error: { code: 'estela/failed', message: FIXED_FAILURE_MESSAGE, details: {} } })
     expect(r2.ok).toBe(true)
     if (r2.ok) {
       expect(z.parse(viewSchema, r2.value).traceId).toBe(traceId)
     }
     expect(channel.activeHoldCount()).toBe(0)
 
-    // Sole active caller aborts after open reaches the worker: release cancels it and cachedKeys stays empty.
-    const ac3 = new AbortController()
-    const p3 = channel.handler('trace/view', { traceId }, ac3.signal, ownerPeer)
-    const open3 = await gated.waitForEvent(
-      ev => ev.event === 'open' && ev.reqId !== open1.reqId && ev.reqId !== open2.reqId,
-    )
-    expect(channel.activeHoldCount()).toBe(1)
-
-    ac3.abort()
-    await gated.waitForEvent(ev => ev.event === 'release' && ev.reqId === open3.reqId)
-    const r3 = await p3
-    expect(r3).toEqual({
-      ok: false,
-      error: { code: 'estela/failed', message: FIXED_FAILURE_MESSAGE, details: {} },
-    })
-    expect(workerStore.cachedKeys()).toEqual([])
-    expect(channel.activeHoldCount()).toBe(0)
+    // Open a fresh uncached trace id for the sole-caller cancel check.
+    await appendFile(file, '{"type":"turn/end","seq":2,"time":1767225602000,"data":{"turn":1}}\n')
+    await bumpMtime(file, 5000)
+    const opened2 = await channel.handler('session/open', { sessionId: 's' }, new AbortController().signal, ownerPeer)
+    expect(opened2.ok).toBe(true)
+    if (opened2.ok) {
+      const traceId2 = z.parse(openSchema, opened2.value).traceId
+      const acSole = new AbortController()
+      const pSole = channel.handler('trace/view', { traceId: traceId2 }, acSole.signal, ownerPeer)
+      const openSole = await gated.waitForEvent(ev => ev.event === 'open' && ev.traceId === traceId2)
+      expect(channel.activeHoldCount()).toBe(1)
+      acSole.abort()
+      await gated.waitForEvent(ev => ev.event === 'release' && ev.reqId === openSole.reqId)
+      const rSole = await pSole
+      expect(rSole).toEqual({
+        ok: false,
+        error: { code: 'estela/failed', message: FIXED_FAILURE_MESSAGE, details: {} },
+      })
+      expect(workerStore.cachedKeys()).not.toContain(traceId2)
+      expect(channel.activeHoldCount()).toBe(0)
+    }
 
     channel.dispose()
     await workerStore.dispose()
@@ -269,7 +385,6 @@ describe('dsh plugin worker faults, cancellation, and disposal (#187)', () => {
     const inFlight = harness.call('trace/view', opened.value)
     await gated.waitForEvent(ev => ev.event === 'open')
 
-    // Dispose must not throw even though unregister() throws, and must still terminate the worker thread.
     await expect(harness.dispose()).resolves.toBeUndefined()
     await gated.socketClosed
     await expect(inFlight).resolves.toEqual({
@@ -278,44 +393,29 @@ describe('dsh plugin worker faults, cancellation, and disposal (#187)', () => {
     })
   })
 
-  it('recovers cleanly if the worker exits unexpectedly mid-request without throwing into dsh', async () => {
+  it('recovers cleanly on unexpected worker exit and rejects malformed replies at the boundary', async () => {
     const root = await temps.make('dsh-worker-crash-')
     const file = join(root, 'session.v4.jsonl')
     await writeFile(file, dshSession('crash', ['hello'], root))
-    const crashingWorker = join(root, 'crashing-worker.mjs')
-    await writeFile(
-      crashingWorker,
-      "import { parentPort } from 'node:worker_threads'; parentPort?.once('message', () => process.exit(42));\n",
-    )
 
-    const { workerStore, channel, traceId } = await setupWorkerChannel(pathToFileURL(crashingWorker), file, root)
-    const failed = await channel.handler('trace/view', { traceId }, new AbortController().signal, ownerPeer)
-    expect(failed).toEqual({
-      ok: false,
-      error: { code: 'estela/failed', message: FIXED_FAILURE_MESSAGE, details: {} },
-    })
-    expect(workerStore.isRunning()).toBe(false)
-    expect(workerStore.cachedKeys()).toEqual([])
-    expect(channel.activeHoldCount()).toBe(0)
+    const cases = [
+      [
+        'exit',
+        "import { parentPort } from 'node:worker_threads'; parentPort?.once('message', () => process.exit(42));\n",
+      ],
+      [
+        'null',
+        "import { parentPort } from 'node:worker_threads'; parentPort?.once('message', () => { parentPort?.postMessage(null); });\n",
+      ],
+      [
+        'missing-keys',
+        'import { parentPort } from "node:worker_threads"; parentPort?.once("message", msg => { parentPort?.postMessage({ type: "open-done", reqId: msg.reqId }); });\n',
+      ],
+    ] as const
 
-    channel.dispose()
-    await workerStore.dispose()
-  })
-
-  it('rejects malformed worker replies at the boundary, terminates the worker, and clears cachedKeys', async () => {
-    const root = await temps.make('dsh-worker-malformed-')
-    const file = join(root, 'session.v4.jsonl')
-    await writeFile(file, dshSession('malformed', ['hello'], root))
-
-    for (const [label, payloadLiteral] of [
-      ['null', 'null'],
-      ['missing-cached-keys', '{ type: "open-done", reqId: msg.reqId }'],
-    ] as const) {
+    for (const [label, script] of cases) {
       const badWorker = join(root, `bad-worker-${label}.mjs`)
-      await writeFile(
-        badWorker,
-        `import { parentPort } from 'node:worker_threads'; parentPort?.once('message', msg => { parentPort?.postMessage(${payloadLiteral}); });\n`,
-      )
+      await writeFile(badWorker, script)
       const { workerStore, channel, traceId } = await setupWorkerChannel(pathToFileURL(badWorker), file, root)
       const failed = await channel.handler('trace/view', { traceId }, new AbortController().signal, ownerPeer)
       expect(failed).toEqual({

@@ -101,11 +101,25 @@ describe('seedLargeSession (#198 DSH-8 generator)', () => {
     expect(fullOutput).toContain(seeded.longest.tailMarker)
   })
 
-  it('encodes POSIX and Windows workspace paths without path separators or drive colons', () => {
+  it('encodes workspace paths using dsh projectKey escaping and length rules', () => {
     expect(encodeWorkspaceDir('/tmp/work')).toBe('--tmp-work--')
+    expect(encodeWorkspaceDir('/tmp/My Project')).toBe('--tmp-My~0020Project--')
+    expect(encodeWorkspaceDir('/tmp/~user/dir')).toBe('--tmp-~007Euser-dir--')
     expect(encodeWorkspaceDir('D:\\temp\\work')).toBe('--D-temp-work--')
-    expect(encodeWorkspaceDir('C:\\Users\\runner\\AppData\\Local\\Temp\\work')).toBe(
-      '--C-Users-runner-AppData-Local-Temp-work--',
-    )
+    expect(encodeWorkspaceDir('D:\\temp\\My Project')).toBe('--D-temp-My~0020Project--')
+    expect(encodeWorkspaceDir('/')).toBe('--root--')
+    const longEncoded = encodeWorkspaceDir(`/${'a'.repeat(300)}`)
+    expect(longEncoded.length).toBe(255)
+    expect(longEncoded.startsWith('--')).toBe(true)
+    expect(longEncoded.endsWith('--')).toBe(true)
+
+    const root = mkdtempSync(join(tmpdir(), 'dsh-large-space-'))
+    dirs.push(root)
+    const seeded = seedLargeSession({
+      home: join(root, 'dsh'),
+      cwd: join(root, 'My Project'),
+      targetBytes: 100,
+    })
+    expect(seeded.sessionDir).toContain('My~0020Project--')
   })
 })

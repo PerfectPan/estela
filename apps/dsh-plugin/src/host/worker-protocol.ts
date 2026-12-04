@@ -4,6 +4,8 @@ import * as z from 'zod/mini'
 /** Minimal `TraceStore` surface used by the dsh plugin host (`sessions.ts` and `channel.ts`). */
 export interface HostTraceStore {
   cachedKeys(): string[]
+  /** Authoritative cache check when the store runs in a worker whose `cachedKeys()` lags replies. */
+  isCached?(key: string): Promise<boolean>
   open(traceId: string, owner?: object): Promise<LoadHandle>
   view(traceId: string, owner?: object): Promise<TraceViewResult>
   event(traceId: string, id: string): Promise<EventDetail>
@@ -57,6 +59,11 @@ export const workerRequestSchema = z.discriminatedUnion('type', [
     id: z.string(),
     session: resolvedSessionSchema,
   }),
+  z.object({
+    type: z.literal('has-cache'),
+    reqId: z.int(),
+    key: z.string(),
+  }),
 ])
 
 export type WorkerRequest = z.output<typeof workerRequestSchema>
@@ -98,6 +105,12 @@ export const workerResponseSchema = z.discriminatedUnion('type', [
     type: z.literal('event-ok'),
     reqId: z.int(),
     value: eventDetailBoundarySchema,
+    cachedKeys: z.array(z.string()),
+  }),
+  z.object({
+    type: z.literal('has-cache-ok'),
+    reqId: z.int(),
+    cached: z.boolean(),
     cachedKeys: z.array(z.string()),
   }),
   z.object({

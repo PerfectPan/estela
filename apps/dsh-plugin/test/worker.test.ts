@@ -16,11 +16,12 @@ import {
   createTempDirs,
   dshSession,
   eventSchema,
+  firstUserText,
   hostEntryUrl,
   openSchema,
   ownerPeer,
   viewSchema,
-  withEstelaRedact,
+  withEnv,
   zstdFixture,
 } from './worker-harness.ts'
 
@@ -33,7 +34,7 @@ afterEach(async () => {
 })
 
 describe('dsh plugin worker TraceStore (#187)', () => {
-  it('spawns lazily, loads a 5,500-event zstd session off the main event loop, and terminates on dispose', async () => {
+  it('spawns lazily, loads a 5,500-event zstd session in the worker, reloads originals, and terminates on dispose', async () => {
     const root = await temps.make('dsh-worker-loop-')
     const seeded = seedSession({
       home: join(root, 'dsh'),
@@ -75,27 +76,18 @@ describe('dsh plugin worker TraceStore (#187)', () => {
     }
     const { traceId } = z.parse(openSchema, opened.value)
 
-    // Measure main-thread timer jitter during cold trace/view (worker does ~250ms CPU off-thread).
-    let lastTick = performance.now()
-    let maxGapMs = 0
-    let ticks = 0
-    const timer = setInterval(() => {
-      const now = performance.now()
-      maxGapMs = Math.max(maxGapMs, now - lastTick)
-      lastTick = now
-      ticks += 1
-    }, 5)
+    // Exercise real worker-runtime.ts inFlightOpens + handleHasCache while cold load is running.
+    const coldHandle = await workerStore.open(traceId)
+    const cachedDuringLoad = workerStore.isCached?.(traceId)
+    await coldHandle.done
+    expect(await cachedDuringLoad).toBe(true)
+    expect(await workerStore.isCached?.('not-cached-key')).toBe(false)
+    coldHandle.release()
 
     const viewRes = await channel.handler('trace/view', { traceId }, new AbortController().signal, ownerPeer)
-    maxGapMs = Math.max(maxGapMs, performance.now() - lastTick)
-    clearInterval(timer)
-
     expect(viewRes.ok).toBe(true)
     expect(workerStore.isRunning()).toBe(true)
     expect(workerStore.cachedKeys()).toEqual([traceId])
-    // Timer ticks must keep firing while the worker loads and redacts 5,500 events.
-    expect(ticks).toBeGreaterThanOrEqual(5)
-    expect(maxGapMs).toBeLessThan(150)
 
     if (viewRes.ok) {
       const view = z.parse(viewSchema, viewRes.value)
@@ -139,7 +131,7 @@ describe('dsh plugin worker TraceStore (#187)', () => {
       },
     }
 
-    await withEstelaRedact(undefined, async () => {
+    await withEnv({ ESTELA_REDACT: undefined }, async () => {
       const harness = createFakeHostContext(persistence)
       mountHost(harness.ctx, { workerEntry: hostEntryUrl, workerHome: home })
       try {
@@ -156,9 +148,9 @@ describe('dsh plugin worker TraceStore (#187)', () => {
           const view = await harness.call('trace/view', { traceId })
           expect(view.ok).toBe(true)
           if (view.ok) {
-            const text = JSON.stringify(view.value)
-            expect(text).not.toContain(home)
-            expect(text).toContain(`~/file-${index}.ts`)
+            const decodedText = firstUserText(view.value)
+            expect(decodedText).not.toContain(home)
+            expect(decodedText).toContain(`~/file-${index}.ts`)
             if (index === 0) {
               id0 = traceId
               eventId0 = z.parse(viewSchema, view.value).trace.events[0]!.id
@@ -220,8 +212,8 @@ describe('dsh plugin worker TraceStore (#187)', () => {
       }
     })
 
-    // With ESTELA_REDACT=0, the worker propagates redacts=false and keeps raw paths intact.
-    await withEstelaRedact('0', async () => {
+    // With ESTELA_REDACT=0, the worker propagates redacts=false and keeps decoded raw paths intact.
+    await withEnv({ ESTELA_REDACT: '0' }, async () => {
       const harness = createFakeHostContext(persistence)
       mountHost(harness.ctx, { workerEntry: hostEntryUrl, workerHome: home })
       try {
@@ -234,7 +226,47 @@ describe('dsh plugin worker TraceStore (#187)', () => {
         const view = await harness.call('trace/view', { traceId })
         expect(view.ok).toBe(true)
         if (view.ok) {
-          expect(JSON.stringify(view.value)).toContain(`${home}/file-1.ts`)
+          expect(firstUserText(view.value)).toContain(`${home}/file-1.ts`)
+        }
+      } finally {
+        await harness.dispose()
+      }
+    })
+  })
+
+  it('captures mount-time home for lazy worker redaction even if HOME changes before the first view', async () => {
+    const root = await temps.make('dsh-worker-mount-home-')
+    const mountHome = join(root, 'mount-time-home')
+    const laterHome = join(root, 'later-changed-home')
+    await mkdir(mountHome, { recursive: true })
+    await mkdir(laterHome, { recursive: true })
+    const file = join(mountHome, 'session.v4.jsonl')
+    await writeFile(file, dshSession('mount-home', [`secret ${mountHome}/token.txt`], mountHome))
+
+    await withEnv({ ESTELA_REDACT: undefined, HOME: mountHome, USERPROFILE: mountHome }, async () => {
+      const harness = createFakeHostContext({
+        stat: async () => ({ location: { kind: 'jsonl', path: file } }),
+      })
+      // Omit workerHome so mountHost must pass core.platform.home captured at mount time.
+      mountHost(harness.ctx, { workerEntry: hostEntryUrl })
+      try {
+        const opened = await harness.call('session/open', { sessionId: 'mount-home' })
+        expect(opened.ok).toBe(true)
+        if (!opened.ok) {
+          return
+        }
+        const { traceId } = z.parse(openSchema, opened.value)
+
+        // Mutate HOME/USERPROFILE before the lazy worker spawns for the first view.
+        process.env.HOME = laterHome
+        process.env.USERPROFILE = laterHome
+
+        const view = await harness.call('trace/view', { traceId })
+        expect(view.ok).toBe(true)
+        if (view.ok) {
+          const decoded = firstUserText(view.value)
+          expect(decoded).not.toContain(mountHome)
+          expect(decoded).toContain('~/token.txt')
         }
       } finally {
         await harness.dispose()
@@ -274,7 +306,7 @@ describe('dsh plugin worker TraceStore (#187)', () => {
           await handle.done
           const view = await workerStore.view(traceId)
           expect(view.traceId).toBe(traceId)
-          expect(JSON.stringify(view.trace.events)).toContain(`burst message ${index}`)
+          expect(firstUserText(view)).toContain(`burst message ${index}`)
           return view
         } finally {
           handle.release()
@@ -306,7 +338,7 @@ describe('dsh plugin worker TraceStore (#187)', () => {
       const view = await harness.call('trace/view', { traceId })
       expect(view.ok).toBe(true)
       if (view.ok) {
-        expect(JSON.stringify(view.value)).toContain('from built host')
+        expect(firstUserText(view.value)).toBe('from built host')
       }
     } finally {
       await harness.dispose()

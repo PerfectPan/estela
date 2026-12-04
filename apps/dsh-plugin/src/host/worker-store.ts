@@ -38,6 +38,7 @@ type PendingCall =
       readonly reject: (error: Error) => void
     }
   | { readonly kind: 'event'; readonly resolve: (value: EventDetail) => void; readonly reject: (error: Error) => void }
+  | { readonly kind: 'has-cache'; readonly resolve: (value: boolean) => void; readonly reject: (error: Error) => void }
 
 function namedError(name: string, message: string): Error {
   const error = new Error(message)
@@ -125,6 +126,10 @@ export function createWorkerTraceStore(options: WorkerTraceStoreOptions): Worker
       call.resolve(message.value)
       return
     }
+    if (message.type === 'has-cache-ok' && call.kind === 'has-cache') {
+      call.resolve(message.cached)
+      return
+    }
     call.reject(new Error('unexpected worker reply'))
   }
 
@@ -193,6 +198,25 @@ export function createWorkerTraceStore(options: WorkerTraceStoreOptions): Worker
   return {
     cachedKeys(): string[] {
       return [...cachedKeys]
+    },
+
+    async isCached(key: string): Promise<boolean> {
+      if (cachedKeys.includes(key)) {
+        return true
+      }
+      if (!worker || disposed) {
+        return false
+      }
+      const active = worker
+      const reqId = nextReqId++
+      try {
+        return await new Promise<boolean>((resolve, reject) => {
+          pending.set(reqId, { kind: 'has-cache', resolve, reject })
+          post(active, { type: 'has-cache', reqId, key })
+        })
+      } catch {
+        return false
+      }
     },
 
     async open(traceId: string): Promise<LoadHandle> {
