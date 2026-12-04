@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { getEventInput, inputJsonSchema, listSessionsInput, parseToolInput } from './inputs.ts'
+import {
+  diffContextInput,
+  getEventInput,
+  inputJsonSchema,
+  listEventsInput,
+  listSessionsInput,
+  parseToolInput,
+  sessionCostInput,
+} from './inputs.ts'
 
 describe('tool inputs', () => {
   it('advertises named properties with their bounds and no positional args', () => {
@@ -12,6 +20,46 @@ describe('tool inputs', () => {
     })
     expect(Object.keys(schema.properties as object)).toEqual(['traceId', 'eventId', 'maxChars', 'original'])
     expect(schema).not.toHaveProperty('$schema')
+
+    expect(inputJsonSchema(listEventsInput)).toMatchObject({
+      type: 'object',
+      additionalProperties: false,
+      properties: { limit: { type: 'integer', minimum: 1, maximum: 200 } },
+    })
+    expect(Object.keys(inputJsonSchema(listEventsInput).properties as object)).toEqual([
+      'traceId',
+      'turn',
+      'request',
+      'lane',
+      'kind',
+      'offset',
+      'limit',
+    ])
+
+    expect(inputJsonSchema(diffContextInput)).toMatchObject({
+      type: 'object',
+      additionalProperties: false,
+      required: ['beforeEventId', 'afterEventId'],
+    })
+    expect(Object.keys(inputJsonSchema(diffContextInput).properties as object)).toEqual([
+      'traceId',
+      'beforeEventId',
+      'afterEventId',
+    ])
+
+    expect(inputJsonSchema(sessionCostInput)).toMatchObject({
+      type: 'object',
+      additionalProperties: false,
+      properties: { groupBy: { enum: ['summary', 'turn', 'request'] } },
+    })
+    expect(Object.keys(inputJsonSchema(sessionCostInput).properties as object)).toEqual([
+      'traceId',
+      'groupBy',
+      'lane',
+      'turn',
+      'offset',
+      'limit',
+    ])
   })
 
   it('names the tool and the field in an error', () => {
@@ -23,5 +71,12 @@ describe('tool inputs', () => {
     })
     expect(() => parseToolInput('t', getEventInput, {})).toThrow('t: eventId: expected a non-empty event id string')
     expect(parseToolInput('t', listSessionsInput, undefined)).toEqual({})
+    expect(() => parseToolInput('t', listEventsInput, { kind: 'bogus' })).toThrow('t: kind: expected one of user')
+    expect(() => parseToolInput('t', diffContextInput, { beforeEventId: 'a' })).toThrow(
+      't: afterEventId: expected a non-empty event id string',
+    )
+    expect(() => parseToolInput('t', sessionCostInput, { groupBy: 'lane' })).toThrow(
+      't: groupBy: expected one of summary, turn, request',
+    )
   })
 })

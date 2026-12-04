@@ -10,6 +10,7 @@ import {
   put,
   RESULT_CHARS,
   shown,
+  shrinkToFit,
   SURFACE_IDS,
   type CutPath,
   type Redaction,
@@ -217,11 +218,5 @@ export function surfaceResult(
     }
     return redaction.value(out)
   }
-  let keep = SURFACE_IDS
-  let result = build(keep)
-  while (jsonChars(result) > RESULT_CHARS && keep > 1) {
-    keep = Math.floor(keep / 2)
-    result = build(keep)
-  }
-  return result
+  return shrinkToFit(SURFACE_IDS, 1, build)
 }

@@ -64,15 +64,18 @@ describe('mcp without a path: the session catalog', () => {
     await server.stop()
   })
 
-  it('S17: lists seven tools with named input properties and walks list, summary, requests, reconstruct', async () => {
+  it('S17: lists ten tools with named input properties and walks list, summary, requests, events, reconstruct, diff, cost', async () => {
     const tools = await client.tools()
     expect(tools.map(tool => tool.name).toSorted()).toEqual([
+      'estela_diff_context',
       'estela_get_event',
+      'estela_list_events',
       'estela_list_requests',
       'estela_list_sessions',
       'estela_list_turns',
       'estela_reconstruct',
       'estela_search_sessions',
+      'estela_session_cost',
       'estela_session_summary',
     ])
     for (const tool of tools) {
@@ -88,11 +91,26 @@ describe('mcp without a path: the session catalog', () => {
     expect(JSON.parse(summary.text)).toMatchObject({ agent: 'claude-code', numbers: { failedTools: 1 } })
     const failed = (await json(turns, 'estela_list_turns', { traceId })).turns.flatMap(turn => turn.failedToolEventIds)
     expect(failed).toHaveLength(1)
-    const last = (await json(requests, 'estela_list_requests', { traceId })).requests.at(-1)!
+    const listedRequests = (await json(requests, 'estela_list_requests', { traceId })).requests
+    const first = listedRequests[0]!
+    const last = listedRequests.at(-1)!
+    const turnEvents = await client.call('estela_list_events', { traceId, turn: 0 })
+    expect(turnEvents.isError, turnEvents.text).toBe(false)
+    expect(JSON.parse(turnEvents.text).events.map((item: { id: string }) => item.id)).toContain(failed[0])
     const surfaced = await json(surface, 'estela_reconstruct', { traceId, eventId: last.id })
     expect(surfaced.eventId).toBe(last.id)
     expect(surfaced.visibleIds).toContain(failed[0])
     expect(surfaced.completeness).toBe('partial')
+    const diffed = await client.call('estela_diff_context', {
+      traceId,
+      beforeEventId: first.id,
+      afterEventId: last.id,
+    })
+    expect(diffed.isError, diffed.text).toBe(false)
+    expect(JSON.parse(diffed.text)).toMatchObject({ beforeId: first.id, afterId: last.id })
+    const cost = await client.call('estela_session_cost', { traceId, groupBy: 'summary' })
+    expect(cost.isError, cost.text).toBe(false)
+    expect(JSON.parse(cost.text)).toMatchObject({ total: { requests: listedRequests.length } })
     const event = await client.call('estela_get_event', { traceId, eventId: failed[0] })
     expect(JSON.parse(event.text)).toMatchObject({ event: { kind: 'tool_result' } })
 
@@ -223,11 +241,11 @@ describe('mcp over HTTP from the dev server', () => {
     })
   }
 
-  /** `tools/list` with this token and no Origin, as a command-line MCP client sends it, lists the seven tools. */
-  async function expectSevenTools(port: number, token: string): Promise<void> {
+  /** `tools/list` with this token and no Origin, as a command-line MCP client sends it, lists the ten tools. */
+  async function expectTenTools(port: number, token: string): Promise<void> {
     const listed = await post(port, undefined, token, 'tools/list', {})
     expect(listed.status).toBe(200)
-    expect(z.parse(toolList, await resultOf(listed)).tools).toHaveLength(7)
+    expect(z.parse(toolList, await resultOf(listed)).tools).toHaveLength(10)
   }
 
   it('serves the tools at /__estela/__mcp with --mcp to a client with the token it printed', async () => {
@@ -239,7 +257,7 @@ describe('mcp over HTTP from the dev server', () => {
       // 32 random bytes in base64url.
       expect(token).toMatch(/^[\w-]{43}$/)
 
-      await expectSevenTools(port, token)
+      await expectTenTools(port, token)
       const called = await post(port, undefined, token, 'tools/call', {
         name: 'estela_list_sessions',
         arguments: { agent: 'claude-code' },
@@ -284,7 +302,7 @@ describe('mcp over HTTP from the dev server', () => {
       const stdout = server.output().stdout
       expect(stdout).toContain('MCP header: Authorization: Bearer $ESTELA_MCP_TOKEN')
       expect(stdout).not.toContain(token)
-      await expectSevenTools(port, token)
+      await expectTenTools(port, token)
       expect((await post(port, undefined, 'another-token', 'tools/list', {})).status).toBe(401)
     } finally {
       await server.stop()
@@ -296,7 +314,7 @@ describe('mcp over HTTP from the dev server', () => {
     try {
       const token = /MCP header: Authorization: Bearer (\S+)/.exec(server.output().stdout)![1]!
       expect(token).toMatch(/^[\w-]{43}$/)
-      await expectSevenTools(port, token)
+      await expectTenTools(port, token)
     } finally {
       await server.stop()
     }

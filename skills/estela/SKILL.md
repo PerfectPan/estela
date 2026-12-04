@@ -22,11 +22,14 @@ If the list tools are missing, the server serves one session: leave `traceId` ou
 1. `estela_session_summary`: counts, capabilities, and lanes (the main agent and each subagent). A count listed in `unavailable` is not recorded by that agent. Do not guess it.
 2. `estela_list_turns`: one entry per user prompt. Look for `failedTools > 0` and use `failedToolEventIds`.
 3. `estela_list_requests` with `turn` (and `lane` for a subagent): the model requests of that turn, with tokens and finish reasons.
-4. `estela_get_event` on an event id: the full payload. Strings longer than `maxChars` are cut and listed in `truncated`; ask again with a larger `maxChars` (at most 20000). `original: true` adds the log record.
+4. `estela_list_events` with `turn`, `request`, `lane`, or `kind`: compact summaries of the events in that slice (`user`, `assistant`, `tool_call`, `tool_result`, `compaction`, …), paginated without the 20-id cap.
+5. `estela_get_event` on an event id: the full payload. Strings longer than `maxChars` are cut and listed in `truncated`; ask again with a larger `maxChars` (at most 20000). `original: true` adds the log record.
 
-## See what the model saw
+## See what the model saw and what changed
 
-`estela_reconstruct` with `traceId`, and a request's `id` (or any event id) as `eventId`, returns the context slots (system prompt, tools, compaction summary, messages, current turn) as `present`, `empty`, or `unavailable`, the token counts the agent recorded, and the events a compaction removed. `unavailable` means the log does not record it, not that it was empty. Id lists keep the last 100 ids; `visibleCount` and `removedCount` give the totals.
+- `estela_reconstruct` with `traceId`, and a request's `id` (or any event id) as `eventId`, returns the context slots (system prompt, tools, compaction summary, messages, current turn) as `present`, `empty`, or `unavailable`, the token counts the agent recorded, and the events a compaction removed. `unavailable` means the log does not record it, not that it was empty. Id lists keep the last 100 ids; `visibleCount` and `removedCount` give the totals.
+- `estela_diff_context` with `traceId`, `beforeEventId`, and `afterEventId` (on the same lane, in either order) compares what the model saw at the two points: events that entered, left, or were compacted between them, per-slot changes, system prompt and tool list changes, and recorded input token delta.
+- `estela_session_cost` with `traceId` (and optional `groupBy: "summary" | "turn" | "request"`, `lane`, `turn`) returns list-price USD totals, cache hit rate, per-lane and optional per-turn/per-request breakdowns, and `pricesVersion`. Unpriced requests stay unpriced with their reason, never `$0`.
 
 ## Ids
 

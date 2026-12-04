@@ -65,6 +65,37 @@ export function put<T extends object, K extends keyof T>(target: T, key: K, valu
   }
 }
 
+/** Redacts and clips `value` to `max`, assigning `target[key]` and pushing `path` to `truncated` when cut. */
+export function putShown<K extends string>(
+  target: Partial<Record<K, string>>,
+  key: K,
+  value: string | undefined,
+  max: number,
+  path: CutPath,
+  truncated: CutPath[],
+  redaction: Redaction,
+): void {
+  if (value === undefined) {
+    return
+  }
+  const clipped = shown(value, max, redaction)
+  target[key] = clipped.text
+  if (clipped.cut) {
+    truncated.push(path)
+  }
+}
+
+/** Builds with `start` kept entries, halving down to `min` until the serialized JSON fits `budget`. */
+export function shrinkToFit<T>(start: number, min: number, build: (keep: number) => T, budget = RESULT_CHARS): T {
+  let keep = start
+  let result = build(keep)
+  while (jsonChars(result) > budget && keep > min) {
+    keep = Math.floor(keep / 2)
+    result = build(keep)
+  }
+  return result
+}
+
 export interface Page<T> {
   items: T[]
   /** Offset of the first item not returned; `undefined` when the page reached the end. */

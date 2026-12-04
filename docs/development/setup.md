@@ -115,7 +115,7 @@ Test titles and comments use these IDs, so a test name says which behavior it ch
 | S14 | A `zh-CN` browser gets Chinese labels and date formats with session content unchanged; a switch to English survives a reload | e2e |
 | S15 | `build` piped to a file writes plain lines with no escape sequences and no home path | smoke |
 | S16 | `--pick` in a terminal: typing part of a title and pressing Enter opens that session | smoke |
-| S17 | `mcp` without a path lists seven tools with named input properties and walks list, summary, turns, requests, reconstruct, and get-event to a failed tool result ([MCP tools](../guide/mcp.md)) | smoke, `packages/server/test/agent-tools.test.ts` |
+| S17 | `mcp` without a path lists ten tools with named input properties and walks list, summary, turns, requests, events, reconstruct, diff-context, cost, and get-event to a failed tool result ([MCP tools](../guide/mcp.md)) | smoke, `packages/server/test/agent-tools.test.ts` |
 | S18 | MCP tool results on a hostile session hold no home path and no unsafe id as written (`@e0` instead), with `ESTELA_REDACT=0` | smoke, `packages/server/test/agent-tools.test.ts` |
 | S19 | `mcp --no-index` serves the catalog (list and search) without creating, reading, or writing the session index | smoke, `apps/cli/test/cli-smoke.test.ts` |
 

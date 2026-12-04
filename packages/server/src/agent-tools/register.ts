@@ -3,21 +3,27 @@ import type { Trace } from '@rivus/estela-schema'
 import type { AgentToolInput, DevframeAgentHost } from 'devframe'
 import type * as z from 'zod/mini'
 import { CURRENT_TRACE_ID, TraceIds } from '@rivus/estela-rpc'
-import { mainAgentId, reconstruct } from '@rivus/estela-kernel'
+import { diffContext, mainAgentId, reconstruct } from '@rivus/estela-kernel'
 import type { HomeRedaction } from '../sessions/redaction.ts'
 import type { Redaction } from './bounds.ts'
+import { diffContextResult } from './context-diff.ts'
+import { listEvents } from './event-list.ts'
 import { DEFAULT_MAX_CHARS, eventResult, surfaceResult } from './event-read.ts'
 import {
+  diffContextInput,
   getEventInput,
   inputJsonSchema,
+  listEventsInput,
   listRequestsInput,
   listSessionsInput,
   listTurnsInput,
   parseToolInput,
   reconstructInput,
   searchSessionsInput,
+  sessionCostInput,
   sessionSummaryInput,
 } from './inputs.ts'
+import { sessionCost } from './session-cost.ts'
 import { listSessionPage, type SessionSource } from './session-list.ts'
 import { listRequests, listTurns, sessionSummary } from './trace-reads.ts'
 
@@ -153,6 +159,16 @@ export function registerAgentTools(host: AgentToolHost, deps: AgentToolDeps): st
     },
   })
   add({
+    name: 'list_events',
+    title: 'List events',
+    description: `The events of one session in trace order, optionally filtered by turn, model request, lane, or kind, with compact per-event summaries. Pass an event id to estela_get_event for its full payload. ${DATA_NOTE}`,
+    input: listEventsInput,
+    run: async input => {
+      const traceId = traceOf(input.traceId)
+      return deps.store.withTrace(traceId, trace => listEvents(trace, traceId, idsOf(trace), input, redaction))
+    },
+  })
+  add({
     name: 'get_event',
     title: 'Get event',
     description: `One event of a session: its kind, lane, time, and payload, optionally with the log record it was read from. Strings longer than maxChars are cut and listed in truncated; ask again with a larger maxChars (at most 20000) to read more. ${DATA_NOTE}`,
@@ -183,6 +199,33 @@ export function registerAgentTools(host: AgentToolHost, deps: AgentToolDeps): st
         const surface = reconstruct(trace, eventOf(trace, traceId, input.eventId))
         return surfaceResult(traceId, surface, idsOf(trace), redaction)
       })
+    },
+  })
+  add({
+    name: 'diff_context',
+    title: 'Diff model context between two events',
+    description: `Compare what the model saw at two events on the same lane: events that entered, left, or were compacted between them, per-slot diffs, system prompt and tool list changes, and recorded input token delta. Missing slots stay unavailable, never estimated. Id lists keep their last 100 ids; the counts give the totals. ${DATA_NOTE}`,
+    input: diffContextInput,
+    run: async input => {
+      const traceId = traceOf(input.traceId)
+      return deps.store.withTrace(traceId, trace => {
+        const before = eventOf(trace, traceId, input.beforeEventId)
+        const after = eventOf(trace, traceId, input.afterEventId)
+        return diffContextResult(traceId, diffContext(trace, before, after), idsOf(trace), redaction, {
+          before: input.beforeEventId,
+          after: input.afterEventId,
+        })
+      })
+    },
+  })
+  add({
+    name: 'session_cost',
+    title: 'Session list-price cost',
+    description: `List-price cost of a session's recorded tokens at the bundled LiteLLM price snapshot: session total, per-lane totals, and optional per-turn or per-request breakdown (groupBy: "summary" | "turn" | "request"). Requests without usage, model, or price stay unpriced with that reason, never $0; every sum names how many requests it leaves out and the price snapshot version. ${DATA_NOTE}`,
+    input: sessionCostInput,
+    run: async input => {
+      const traceId = traceOf(input.traceId)
+      return deps.store.withTrace(traceId, trace => sessionCost(trace, traceId, idsOf(trace), input, redaction))
     },
   })
 
