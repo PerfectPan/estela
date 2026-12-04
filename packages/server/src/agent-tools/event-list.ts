@@ -15,35 +15,36 @@ import {
 } from './bounds.ts'
 import { requestEventPositions, resolveLane, turnIndexByPosition, type ListPage } from './trace-reads.ts'
 
-interface EventListItem {
+interface EventListBase {
   id: string
   seq: number
   ts: string
-  kind: TranscriptEventKind
   lane: string
   turn?: number
   requestId?: string
   shadowedBy?: string
-  /** Tool name (`tool_call`, matched `tool_result`) or hook name (`hook`). */
-  name?: string
-  callId?: string
-  isError?: true
-  exitCode?: number
-  /** Subtype recorded in `payload.type` (`system`, `hook`, `unknown`). */
-  subtype?: string
-  /** Clipped message or reasoning text (`user`, `assistant`, `reasoning`, `system`). */
-  text?: string
-  redacted?: true
-  model?: string
-  finishReason?: string
-  inputTokens?: number
-  outputTokens?: number
-  durationMs?: number
-  trigger?: 'auto' | 'manual'
-  preTokens?: number
-  postTokens?: number
   truncated?: CutPath[]
 }
+
+type EventListDetail =
+  | { kind: 'user' | 'assistant'; text?: string }
+  | { kind: 'reasoning'; text?: string; redacted?: true }
+  | { kind: 'tool_call'; name?: string; callId?: string }
+  | { kind: 'tool_result'; name?: string; callId?: string; isError?: true; exitCode?: number }
+  | {
+      kind: 'request'
+      model?: string
+      finishReason?: string
+      inputTokens?: number
+      outputTokens?: number
+      durationMs?: number
+    }
+  | { kind: 'compaction'; trigger?: 'auto' | 'manual'; preTokens?: number; postTokens?: number }
+  | { kind: 'system'; subtype?: string; text?: string }
+  | { kind: 'hook'; subtype?: string; name?: string; exitCode?: number }
+  | { kind: 'unknown'; subtype?: string }
+
+type EventListItem = EventListBase & EventListDetail
 
 interface EventListQuery {
   turn?: number
@@ -52,17 +53,6 @@ interface EventListQuery {
   kind?: TranscriptEventKind
   offset?: number
   limit?: number
-}
-
-function setClipped(
-  item: EventListItem,
-  key: 'name' | 'callId' | 'subtype' | 'text' | 'model' | 'finishReason' | 'requestId' | 'shadowedBy',
-  value: string | undefined,
-  max: number,
-  truncated: CutPath[],
-  redaction: Redaction,
-): void {
-  putShown(item, key, value, max, [key], truncated, redaction)
 }
 
 function renderEvent(
@@ -76,82 +66,101 @@ function renderEvent(
   redaction: Redaction,
 ): EventListItem {
   const truncated: CutPath[] = []
-  const item: EventListItem = {
+  const clip = <K extends string>(
+    target: Partial<Record<K, string>>,
+    key: K,
+    value: string | undefined,
+    max = FIELD_CHARS,
+  ): void => {
+    putShown(target, key, value, max, [key], truncated, redaction)
+  }
+
+  const base: EventListBase = {
     id: ids.event(event.id),
     seq: event.seq,
     ts: iso(event.ts),
-    kind: event.kind,
     lane: ids.lane(event.agentId ?? mainLane),
   }
-  put(item, 'turn', turnOf[pos])
-  setClipped(item, 'requestId', event.requestId, FIELD_CHARS, truncated, redaction)
+  put(base, 'turn', turnOf[pos])
+  clip(base, 'requestId', event.requestId)
   if (event.shadowedBy !== undefined) {
-    setClipped(item, 'shadowedBy', ids.reference(event.shadowedBy), FIELD_CHARS, truncated, redaction)
+    clip(base, 'shadowedBy', ids.reference(event.shadowedBy))
+  }
+
+  const finish = (detail: EventListDetail): EventListItem => {
+    if (truncated.length > 0) {
+      base.truncated = truncated
+    }
+    return { ...base, ...detail }
   }
 
   switch (event.kind) {
     case 'user':
     case 'assistant': {
-      setClipped(item, 'text', event.payload.text, PROMPT_CHARS, truncated, redaction)
-      break
+      const detail: Extract<EventListDetail, { kind: 'user' | 'assistant' }> = { kind: event.kind }
+      clip(detail, 'text', event.payload.text, PROMPT_CHARS)
+      return finish(detail)
     }
     case 'reasoning': {
-      setClipped(item, 'text', event.payload.text, PROMPT_CHARS, truncated, redaction)
+      const detail: Extract<EventListDetail, { kind: 'reasoning' }> = { kind: 'reasoning' }
+      clip(detail, 'text', event.payload.text, PROMPT_CHARS)
       if (event.payload.redacted === true) {
-        item.redacted = true
+        detail.redacted = true
       }
-      break
+      return finish(detail)
     }
     case 'tool_call': {
-      setClipped(item, 'name', event.payload.name, FIELD_CHARS, truncated, redaction)
-      setClipped(item, 'callId', event.payload.callId, FIELD_CHARS, truncated, redaction)
-      break
+      const detail: Extract<EventListDetail, { kind: 'tool_call' }> = { kind: 'tool_call' }
+      clip(detail, 'name', event.payload.name)
+      clip(detail, 'callId', event.payload.callId)
+      return finish(detail)
     }
     case 'tool_result': {
-      setClipped(item, 'callId', event.payload.callId, FIELD_CHARS, truncated, redaction)
-      setClipped(item, 'name', toolNames.get(event.payload.callId), FIELD_CHARS, truncated, redaction)
+      const detail: Extract<EventListDetail, { kind: 'tool_result' }> = { kind: 'tool_result' }
+      clip(detail, 'callId', event.payload.callId)
+      clip(detail, 'name', toolNames.get(event.payload.callId))
       if (event.payload.isError === true) {
-        item.isError = true
+        detail.isError = true
       }
-      put(item, 'exitCode', event.payload.exitCode)
-      break
+      put(detail, 'exitCode', event.payload.exitCode)
+      return finish(detail)
     }
     case 'request': {
       const entry = requestByPos.get(pos)
-      setClipped(item, 'model', entry?.model ?? event.payload.model, FIELD_CHARS, truncated, redaction)
-      setClipped(item, 'finishReason', event.payload.finishReason, FIELD_CHARS, truncated, redaction)
-      put(item, 'inputTokens', entry?.inputTokens)
-      put(item, 'outputTokens', entry?.outputTokens)
-      put(item, 'durationMs', entry?.durationMs ?? event.payload.durationMs)
-      break
+      const detail: Extract<EventListDetail, { kind: 'request' }> = { kind: 'request' }
+      clip(detail, 'model', entry?.model ?? event.payload.model)
+      clip(detail, 'finishReason', event.payload.finishReason)
+      put(detail, 'inputTokens', entry?.inputTokens)
+      put(detail, 'outputTokens', entry?.outputTokens)
+      put(detail, 'durationMs', entry?.durationMs ?? event.payload.durationMs)
+      return finish(detail)
     }
     case 'compaction': {
-      put(item, 'trigger', event.payload.trigger)
-      put(item, 'preTokens', event.payload.preTokens)
-      put(item, 'postTokens', event.payload.postTokens)
-      break
+      const detail: Extract<EventListDetail, { kind: 'compaction' }> = { kind: 'compaction' }
+      put(detail, 'trigger', event.payload.trigger)
+      put(detail, 'preTokens', event.payload.preTokens)
+      put(detail, 'postTokens', event.payload.postTokens)
+      return finish(detail)
     }
     case 'system': {
-      setClipped(item, 'subtype', event.payload.type, FIELD_CHARS, truncated, redaction)
-      setClipped(item, 'text', event.payload.text, PROMPT_CHARS, truncated, redaction)
-      break
+      const detail: Extract<EventListDetail, { kind: 'system' }> = { kind: 'system' }
+      clip(detail, 'subtype', event.payload.type)
+      clip(detail, 'text', event.payload.text, PROMPT_CHARS)
+      return finish(detail)
     }
     case 'hook': {
-      setClipped(item, 'subtype', event.payload.type, FIELD_CHARS, truncated, redaction)
-      setClipped(item, 'name', event.payload.name, FIELD_CHARS, truncated, redaction)
-      put(item, 'exitCode', event.payload.exitCode)
-      break
+      const detail: Extract<EventListDetail, { kind: 'hook' }> = { kind: 'hook' }
+      clip(detail, 'subtype', event.payload.type)
+      clip(detail, 'name', event.payload.name)
+      put(detail, 'exitCode', event.payload.exitCode)
+      return finish(detail)
     }
     case 'unknown': {
-      setClipped(item, 'subtype', event.payload.type, FIELD_CHARS, truncated, redaction)
-      break
+      const detail: Extract<EventListDetail, { kind: 'unknown' }> = { kind: 'unknown' }
+      clip(detail, 'subtype', event.payload.type)
+      return finish(detail)
     }
   }
-
-  if (truncated.length > 0) {
-    item.truncated = truncated
-  }
-  return item
 }
 
 /** Events of one session in trace order, optionally filtered by turn, request, lane, and kind, one page. */

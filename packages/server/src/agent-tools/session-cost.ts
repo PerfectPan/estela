@@ -64,34 +64,34 @@ interface TurnCostItem extends CostSummary {
   truncated?: CutPath[]
 }
 
-interface RequestCostItem {
+interface RequestCostBase {
   id: string
   ts: string
   lane: string
   turn?: number
   model?: string
-  status: 'priced' | 'unpriced'
-  costUsd?: number
-  shares?: CostSharesItem
-  unpricedReason?: UnpricedReason
-  unpricedModels?: string[]
   truncated?: CutPath[]
 }
 
-interface SessionCostResult {
+type RequestCostItem = RequestCostBase
+  & (
+    | { status: 'priced'; costUsd: number; shares?: CostSharesItem }
+    | { status: 'unpriced'; unpricedReason: UnpricedReason; unpricedModels?: string[] }
+  )
+
+interface SessionCostHeader {
   traceId: string
   pricesVersion: string
   total: CostSummary
   lanes: LaneCostItem[]
   laneCount: number
-  turns?: TurnCostItem[]
-  turnTotal?: number
-  requests?: RequestCostItem[]
-  requestTotal?: number
-  offset?: number
-  nextOffset?: number
   truncated?: CutPath[]
 }
+
+type SessionCostResult =
+  | SessionCostHeader
+  | (SessionCostHeader & { turns: TurnCostItem[]; turnTotal: number; offset: number; nextOffset?: number })
+  | (SessionCostHeader & { requests: RequestCostItem[]; requestTotal: number; offset: number; nextOffset?: number })
 
 interface SessionCostQuery {
   groupBy?: 'summary' | 'turn' | 'request'
@@ -159,25 +159,27 @@ function renderRequestCost(
   redaction: Redaction,
 ): RequestCostItem {
   const truncated: CutPath[] = []
-  const item: RequestCostItem = {
+  const base: RequestCostBase = {
     id: ids.event(request.id),
     ts: iso(request.ts),
     lane: ids.lane(request.agentId),
-    status: cost.kind,
   }
-  put(item, 'turn', turn)
-  putShown(item, 'model', request.model, FIELD_CHARS, ['model'], truncated, redaction)
+  put(base, 'turn', turn)
+  putShown(base, 'model', request.model, FIELD_CHARS, ['model'], truncated, redaction)
   if (cost.kind === 'priced') {
-    item.costUsd = cost.usd
-    put(item, 'shares', cost.shares)
-  } else {
-    item.unpricedReason = cost.reason
-    put(item, 'unpricedModels', clipModels(cost.models, ['unpricedModels'], truncated, redaction))
+    const priced: RequestCostItem = { ...base, status: 'priced', costUsd: cost.usd }
+    put(priced, 'shares', cost.shares)
+    if (truncated.length > 0) {
+      priced.truncated = truncated
+    }
+    return priced
   }
+  const unpriced: RequestCostItem = { ...base, status: 'unpriced', unpricedReason: cost.reason }
+  put(unpriced, 'unpricedModels', clipModels(cost.models, ['unpricedModels'], truncated, redaction))
   if (truncated.length > 0) {
-    item.truncated = truncated
+    unpriced.truncated = truncated
   }
-  return item
+  return unpriced
 }
 
 /**
@@ -203,7 +205,7 @@ export function sessionCost(
   const groupBy = query.groupBy ?? 'summary'
   const laneBudget = groupBy === 'summary' ? RESULT_CHARS : Math.floor(RESULT_CHARS / 2)
 
-  const buildHeader = (keepLanes: number): SessionCostResult => {
+  const buildHeader = (keepLanes: number): SessionCostHeader => {
     const truncated: CutPath[] = []
     const lanes: LaneCostItem[] = laneEntries.slice(0, keepLanes).map(({ lane, total }, index) => {
       const item: LaneCostItem = {
@@ -216,7 +218,7 @@ export function sessionCost(
     if (laneEntries.length > keepLanes) {
       truncated.push(['lanes'])
     }
-    const result: SessionCostResult = {
+    const result: SessionCostHeader = {
       traceId,
       pricesVersion: cost.version,
       total: formatTotal(cost.total, ['total'], truncated, redaction),
@@ -283,7 +285,7 @@ export function sessionCost(
       },
       jsonChars({ ...base, nextOffset: matchedTurns.length }),
     )
-    const out: SessionCostResult = { ...base, turns: page.items }
+    const out: Extract<SessionCostResult, { turns: TurnCostItem[] }> = { ...base, turns: page.items }
     put(out, 'nextOffset', page.nextOffset)
     return out
   }
@@ -308,7 +310,7 @@ export function sessionCost(
       redaction.value(renderRequestCost(request, requestCost, turn, ids, redaction)),
     jsonChars({ ...base, nextOffset: filteredRequests.length }),
   )
-  const out: SessionCostResult = { ...base, requests: page.items }
+  const out: Extract<SessionCostResult, { requests: RequestCostItem[] }> = { ...base, requests: page.items }
   put(out, 'nextOffset', page.nextOffset)
   return out
 }

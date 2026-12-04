@@ -85,13 +85,19 @@ describe('sessionCost', () => {
   it('supports turn and request breakdowns with lane and turn filters', () => {
     const ids = new TraceIds(trace, () => true)
     const byTurn = sessionCost(trace, 't1', ids, { groupBy: 'turn' }, plain)
+    if (!('turns' in byTurn)) {
+      throw new Error('expected turn breakdown')
+    }
     expect(byTurn.turnTotal).toBe(2)
     expect(byTurn.turns).toHaveLength(2)
-    expect(byTurn.turns![0]).toMatchObject({ index: 0, promptEventId: 'u1', prompt: 'Turn 0', requests: 2, priced: 1 })
+    expect(byTurn.turns[0]).toMatchObject({ index: 0, promptEventId: 'u1', prompt: 'Turn 0', requests: 2, priced: 1 })
     // Turn 1 has one 0-token request ($0) and one no-usage request (unpriced).
-    expect(byTurn.turns![1]).toMatchObject({ index: 1, requests: 2, priced: 1, unpricedRequests: 1, costUsd: 0 })
+    expect(byTurn.turns[1]).toMatchObject({ index: 1, requests: 2, priced: 1, unpricedRequests: 1, costUsd: 0 })
 
     const byReq = sessionCost(trace, 't1', ids, { groupBy: 'request', lane: 'main', turn: 1 }, plain)
+    if (!('requests' in byReq)) {
+      throw new Error('expected request breakdown')
+    }
     expect(byReq.requestTotal).toBe(2)
     expect(byReq.requests).toEqual([
       expect.objectContaining({ id: 'r3', lane: 'main', turn: 1, status: 'priced', costUsd: 0 }),
@@ -200,6 +206,9 @@ describe('sessionCost', () => {
     expect(summary.lanes[1]!.costUsd).toBeUndefined()
 
     const byReq = sessionCost(dup, 'td', ids, { groupBy: 'request' }, plain)
+    if (!('requests' in byReq)) {
+      throw new Error('expected request breakdown')
+    }
     expect(byReq.requestTotal).toBe(2)
     expect(byReq.requests).toEqual([
       expect.objectContaining({ id: 'dup', lane: 'main', turn: 0, status: 'priced', costUsd: 0 }),
@@ -207,6 +216,9 @@ describe('sessionCost', () => {
     ])
 
     const byTurnAll = sessionCost(dup, 'td', ids, { groupBy: 'turn' }, plain)
+    if (!('turns' in byTurnAll)) {
+      throw new Error('expected turn breakdown')
+    }
     expect(byTurnAll.turnTotal).toBe(2)
     expect(byTurnAll.turns).toEqual([
       expect.objectContaining({ index: 0, requests: 1, priced: 1, costUsd: 0 }),
@@ -221,14 +233,23 @@ describe('sessionCost', () => {
 
     // Filtering turns by lane excludes turns that have no requests on that lane.
     const mainTurns = sessionCost(dup, 'td', ids, { groupBy: 'turn', lane: 'main' }, plain)
+    if (!('turns' in mainTurns)) {
+      throw new Error('expected turn breakdown')
+    }
     expect(mainTurns.turnTotal).toBe(1)
-    expect(mainTurns.turns?.map(turn => turn.index)).toEqual([0])
+    expect(mainTurns.turns.map(turn => turn.index)).toEqual([0])
 
     const subTurns = sessionCost(dup, 'td', ids, { groupBy: 'turn', lane: 'sub' }, plain)
+    if (!('turns' in subTurns)) {
+      throw new Error('expected turn breakdown')
+    }
     expect(subTurns.turnTotal).toBe(1)
-    expect(subTurns.turns?.map(turn => turn.index)).toEqual([1])
+    expect(subTurns.turns.map(turn => turn.index)).toEqual([1])
 
     const emptyTurn = sessionCost(dup, 'td', ids, { groupBy: 'turn', lane: 'sub', turn: 0 }, plain)
+    if (!('turns' in emptyTurn)) {
+      throw new Error('expected turn breakdown')
+    }
     expect(emptyTurn.turnTotal).toBe(0)
     expect(emptyTurn.turns).toEqual([])
   })
@@ -285,7 +306,10 @@ describe('sessionCost', () => {
       'no-model': 1,
       'no-price': 1,
     })
-    expect(out.requests?.map(item => [item.id, item.unpricedReason])).toEqual([
+    if (!('requests' in out)) {
+      throw new Error('expected request breakdown')
+    }
+    expect(out.requests.map(item => [item.id, item.status === 'unpriced' ? item.unpricedReason : undefined])).toEqual([
       ['r-no-usage', 'no-usage'],
       ['r-incomplete', 'incomplete-usage'],
       ['r-no-model', 'no-model'],
@@ -326,9 +350,12 @@ describe('sessionCost', () => {
       { groupBy: 'turn', limit: 200 },
       plain,
     )
+    if (!('turns' in page1)) {
+      throw new Error('expected turn breakdown')
+    }
     expect(page1.turnTotal).toBe(180)
     expect(jsonChars(page1)).toBeLessThanOrEqual(RESULT_CHARS)
-    expect(page1.nextOffset).toBe(page1.turns?.length)
+    expect(page1.nextOffset).toBe(page1.turns.length)
     expect(page1.nextOffset).toBeLessThan(180)
   })
 })
