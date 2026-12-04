@@ -8,8 +8,9 @@ import process from 'node:process'
 import { createNodePlatform } from '@rivus/agent-kit/node'
 import { describe, expect, it } from 'vite-plus/test'
 import type { Trace } from '@rivus/estela-schema'
-import { ExportPathError, defaultExportPath, exportOf, writeExport } from './write-export.ts'
-import { loadSession } from '@rivus/estela-server'
+import { homeRedaction, loadSession } from '@rivus/estela-server'
+import { homeDir } from '@rivus/estela-runtime-node'
+import { ExportPathError, defaultExportPath, exportOf, writeExport, type ExportFormat } from './write-export.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const repo = join(here, '../../../..')
@@ -108,6 +109,20 @@ function checkAtif(trajectory: Record<string, unknown>, embedded: boolean): void
     checkAtif(subagent, true)
   }
   expect(new Set(ids).size).toBe(ids.length)
+}
+
+/** Both export formats, which reach their files differently: OTLP piece by piece, ATIF as one string. */
+const FORMATS: readonly ExportFormat[] = ['atif', 'otlp']
+
+/** The one-shot text of an export: the projection, redacted as a server does when `redacts`, then one `JSON.stringify`. */
+function oneShotText(trace: Trace, format: ExportFormat, redacts: boolean): string {
+  const value = exportOf(trace, format)
+  return `${JSON.stringify(redacts ? homeRedaction(homeDir()).value(value) : value, null, 2)}\n`
+}
+
+/** The default export path with its `-2`, `-3`, … suffix, as `writeDefaultUnique` names the later candidates. */
+function suffixed(path: string, attempt: number): string {
+  return path.replace(/\.(atif|otlp)\.json$/, `-${attempt}.$1.json`)
 }
 
 describe('export', () => {
@@ -215,17 +230,20 @@ describe('export', () => {
       process.chdir(dir)
       const victim = join(dir, 'victim.txt')
       writeFileSync(victim, 'untouched', 'utf8')
-      const base = defaultExportPath(trace.session.id, 'atif')
-      const second = base.replace(/\.atif\.json$/, '-2.atif.json')
-      symlinkSync(victim, base)
-      symlinkSync(join(dir, 'missing-target.txt'), second)
+      for (const format of FORMATS) {
+        const base = defaultExportPath(trace.session.id, format)
+        const second = suffixed(base, 2)
+        const third = suffixed(base, 3)
+        symlinkSync(victim, base)
+        symlinkSync(join(dir, 'missing-target.txt'), second)
 
-      await writeExport(trace, 'atif', undefined, true)
-      const third = base.replace(/\.atif\.json$/, '-3.atif.json')
-      expect(readFileSync(victim, 'utf8')).toBe('untouched')
-      expect((await lstat(base)).isSymbolicLink()).toBe(true)
-      expect((await lstat(second)).isSymbolicLink()).toBe(true)
-      expect(JSON.parse(readFileSync(third, 'utf8')).schema_version).toBe('ATIF-v1.8')
+        const written = await writeExport(trace, format, undefined, true)
+        expect(written).toBe(third)
+        expect(readFileSync(victim, 'utf8')).toBe('untouched')
+        expect((await lstat(base)).isSymbolicLink()).toBe(true)
+        expect((await lstat(second)).isSymbolicLink()).toBe(true)
+        expect(readFileSync(third, 'utf8')).toBe(oneShotText(trace, format, true))
+      }
     } finally {
       process.chdir(previousCwd)
       rmSync(dir, { recursive: true, force: true })
@@ -241,13 +259,17 @@ describe('export', () => {
       const symlinkOut = join(dir, 'out-link.json')
       symlinkSync(victim, symlinkOut)
 
-      await expect(writeExport(trace, 'atif', symlinkOut, true)).rejects.toBeInstanceOf(ExportPathError)
-      expect(readFileSync(victim, 'utf8')).toBe('keep-me')
+      for (const format of FORMATS) {
+        await expect(writeExport(trace, format, symlinkOut, true)).rejects.toBeInstanceOf(ExportPathError)
+        expect(readFileSync(victim, 'utf8')).toBe('keep-me')
+      }
 
-      const regularOut = join(dir, 'regular.json')
-      writeFileSync(regularOut, 'old-content', 'utf8')
-      await writeExport(trace, 'otlp', regularOut, true)
-      expect(JSON.parse(readFileSync(regularOut, 'utf8')).resourceSpans).toBeDefined()
+      for (const format of FORMATS) {
+        const regularOut = join(dir, 'regular.json')
+        writeFileSync(regularOut, 'old-content', 'utf8')
+        await writeExport(trace, format, regularOut, true)
+        expect(readFileSync(regularOut, 'utf8')).toBe(oneShotText(trace, format, true))
+      }
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

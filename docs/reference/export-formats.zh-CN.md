@@ -1,6 +1,6 @@
 > 中文阅读版。以英文原文 docs/reference/export-formats.md 为准。
 
-<!-- source-blob: 60e079e2ce9b3985eb557ad267e1244b37c86f39 -->
+<!-- source-blob: 0c2bdf4f24af9b57dbfb0b77e7f34eefe95b8122 -->
 
 # 导出格式
 
@@ -99,5 +99,5 @@ OTLP 导出不包含费用：固定版本的语义约定未定义费用属性。
 ## 检查
 
 - `packages/kernel/src/export-atif.test.ts`、`export-atif-cost.test.ts` 和 `export-otlp.test.ts` 在合成 trace 上测试映射逻辑。
-- `apps/cli/src/export/write-export.test.ts` 在 CI 中对示例 trace 以及每个已注册代理的一致性测试夹具执行导出，并通过结构化 ATIF 检查。
+- `apps/cli/src/export/write-export.test.ts` 在 CI 中对示例 trace 和夹具会话执行导出，并通过结构化 ATIF 检查。`apps/cli/src/export/write-export-otlp.test.ts` 与 `write-json.test.ts` 在示例 trace 以及每个已注册代理的一致性测试夹具上校验 OTLP 文件的字节与一次 `JSON.stringify(redact(toOtlp(trace)), null, 2)` 的结果完全一致（脱敏与原样两种模式），验证暂存写入的失败语义，并保证写出是逐片段进行的：只要单个序列化叶节点未超限，整体超过 V8 单字符串上限的文档也能导出。
 - `node scripts/validate-exports.mjs` 导出相同夹具并运行 Harbor 的校验器（`python -m harbor.utils.trajectory_validator`，需通过 uv 使用 Python 3.12）。该检查需要联网，仅手动运行，不在 CI 中执行。

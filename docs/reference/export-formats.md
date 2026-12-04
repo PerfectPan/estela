@@ -95,5 +95,5 @@ The OTLP export carries no cost: the pinned semantic conventions define no cost 
 ## Checks
 
 - `packages/kernel/src/export-atif.test.ts`, `export-atif-cost.test.ts`, and `export-otlp.test.ts` test the mappings on synthetic traces.
-- `apps/cli/src/export/write-export.test.ts` exports the demo trace and every registered agent's conformance fixtures through a structural ATIF check, in CI.
+- `apps/cli/src/export/write-export.test.ts` exports the demo trace and fixture sessions through a structural ATIF check, in CI. `apps/cli/src/export/write-export-otlp.test.ts` and `write-json.test.ts` hold the OTLP file to the bytes of one `JSON.stringify(redact(toOtlp(trace)), null, 2)` across the demo trace and every registered agent's conformance fixtures (redacted and as recorded), verify staged failure semantics, and keep the write piece by piece so an aggregate document past V8's one-string limit still exports as long as individual serialized leaves stay within it.
 - `node scripts/validate-exports.mjs` exports the same fixtures and runs Harbor's validator (`python -m harbor.utils.trajectory_validator`, Python 3.12 through uv). It needs the network and runs by hand, not in CI.
