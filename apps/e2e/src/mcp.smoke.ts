@@ -130,6 +130,9 @@ describe('mcp without a path: the session catalog', () => {
     for (const [name, args] of [
       ['estela_get_event', { traceId, eventId: prompt }],
       ['estela_reconstruct', { traceId, eventId: prompt }],
+      ['estela_list_events', { traceId }],
+      ['estela_diff_context', { traceId, beforeEventId: prompt, afterEventId: prompt }],
+      ['estela_session_cost', { traceId, groupBy: 'turn' }],
       ['estela_session_summary', { traceId }],
     ] as const) {
       const result = await client.call(name, args)

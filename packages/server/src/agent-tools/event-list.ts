@@ -13,7 +13,7 @@ import {
   type CutPath,
   type Redaction,
 } from './bounds.ts'
-import { resolveLane, turnIndexByEvent, type ListPage } from './trace-reads.ts'
+import { requestEventPositions, resolveLane, turnIndexByPosition, type ListPage } from './trace-reads.ts'
 
 interface EventListItem {
   id: string
@@ -67,9 +67,10 @@ function setClipped(
 
 function renderEvent(
   event: TraceEvent,
+  pos: number,
   mainLane: string,
-  turnOf: ReadonlyMap<string, number>,
-  requestsById: ReadonlyMap<string, RequestEntry>,
+  turnOf: readonly number[],
+  requestByPos: ReadonlyMap<number, RequestEntry>,
   toolNames: ReadonlyMap<string, string>,
   ids: TraceIds,
   redaction: Redaction,
@@ -82,7 +83,7 @@ function renderEvent(
     kind: event.kind,
     lane: ids.lane(event.agentId ?? mainLane),
   }
-  put(item, 'turn', turnOf.get(event.id))
+  put(item, 'turn', turnOf[pos])
   setClipped(item, 'requestId', event.requestId, FIELD_CHARS, truncated, redaction)
   if (event.shadowedBy !== undefined) {
     setClipped(item, 'shadowedBy', ids.reference(event.shadowedBy), FIELD_CHARS, truncated, redaction)
@@ -116,7 +117,7 @@ function renderEvent(
       break
     }
     case 'request': {
-      const entry = requestsById.get(event.id)
+      const entry = requestByPos.get(pos)
       setClipped(item, 'model', entry?.model ?? event.payload.model, FIELD_CHARS, truncated, redaction)
       setClipped(item, 'finishReason', event.payload.finishReason, FIELD_CHARS, truncated, redaction)
       put(item, 'inputTokens', entry?.inputTokens)
@@ -163,24 +164,37 @@ export function listEvents(
 ): ListPage & { events: EventListItem[] } {
   const lane = resolveLane(ids, query.lane, traceId)
   const requests = projectRequests(trace)
-  const requestsById = new Map(requests.map(request => [request.id, request]))
-  let requestMembers: Set<string> | undefined
+  const positions = requestEventPositions(trace)
+  const requestByPos = new Map<number, RequestEntry>()
+  for (let index = 0; index < requests.length; index += 1) {
+    requestByPos.set(positions[index]!, requests[index]!)
+  }
+
+  let requestFilter: { pos: number; requestId?: string } | undefined
   if (query.request !== undefined) {
     const recorded = ids.findEvent(query.request)
     if (recorded === undefined) {
       throw new TypeError(`no event ${query.request} in ${traceId}`)
     }
-    const entry = requestsById.get(recorded)
-    if (entry === undefined) {
+    // Last event with `recorded` wins, matching `TraceIds.findEvent` and `estela_get_event`.
+    let targetPos = -1
+    for (let index = trace.events.length - 1; index >= 0; index -= 1) {
+      if (trace.events[index]!.id === recorded) {
+        targetPos = index
+        break
+      }
+    }
+    const targetEvent = trace.events[targetPos]
+    if (targetEvent?.kind !== 'request') {
       throw new TypeError(
         `event ${query.request} is not a request in ${traceId}; estela_list_requests lists the requests`,
       )
     }
-    requestMembers = new Set([entry.id, ...entry.eventIds])
+    requestFilter = { pos: targetPos, requestId: targetEvent.requestId }
   }
 
   const mainLane = mainAgentId(trace)
-  const turnOf = turnIndexByEvent(projectTurns(trace))
+  const turnOf = turnIndexByPosition(projectTurns(trace))
   const toolNames = new Map<string, string>()
   for (const event of trace.events) {
     if (event.kind === 'tool_call') {
@@ -188,20 +202,36 @@ export function listEvents(
     }
   }
 
-  const matching = trace.events.filter(
-    event =>
+  const matchesRequest = (event: TraceEvent, pos: number): boolean => {
+    if (requestFilter === undefined) {
+      return true
+    }
+    if (pos === requestFilter.pos) {
+      return true
+    }
+    return Boolean(requestFilter.requestId) && event.kind !== 'request' && event.requestId === requestFilter.requestId
+  }
+
+  const matching: { event: TraceEvent; pos: number }[] = []
+  for (let pos = 0; pos < trace.events.length; pos += 1) {
+    const event = trace.events[pos]!
+    if (
       (lane === undefined || (event.agentId ?? mainLane) === lane)
-      && (query.turn === undefined || turnOf.get(event.id) === query.turn)
-      && (requestMembers === undefined || requestMembers.has(event.id))
-      && (query.kind === undefined || event.kind === query.kind),
-  )
+      && (query.turn === undefined || turnOf[pos] === query.turn)
+      && matchesRequest(event, pos)
+      && (query.kind === undefined || event.kind === query.kind)
+    ) {
+      matching.push({ event, pos })
+    }
+  }
 
   const offset = query.offset ?? 0
   const base = { traceId, total: matching.length, offset }
   const page = pageWithin(
     matching,
     { offset, limit: query.limit ?? 50 },
-    event => redaction.value(renderEvent(event, mainLane, turnOf, requestsById, toolNames, ids, redaction)),
+    ({ event, pos }) =>
+      redaction.value(renderEvent(event, pos, mainLane, turnOf, requestByPos, toolNames, ids, redaction)),
     jsonChars({ ...base, events: [], nextOffset: matching.length }),
   )
   const out: ListPage & { events: EventListItem[] } = { ...base, events: page.items }

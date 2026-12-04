@@ -145,4 +145,190 @@ describe('sessionCost', () => {
     expect(manyOut.truncated).toContainEqual(['lanes'])
     expect(jsonChars(manyOut)).toBeLessThanOrEqual(RESULT_CHARS)
   })
+
+  it('reconciles total, lanes, turns, and requests when two request events share an id', () => {
+    const dup: Trace = {
+      schema: 'estela',
+      agent: 'test',
+      session: { id: 's-dup-cost' },
+      capabilities: ['requests', 'usage', 'subagents'],
+      agents: [{ id: 'main' }, { id: 'sub', parentId: 'main' }],
+      events: [
+        { id: 'u0', seq: 0, ts: 1, kind: 'user', payload: { text: 'Main turn' }, source: source(1) },
+        {
+          id: 'dup',
+          seq: 1,
+          ts: 2,
+          kind: 'request',
+          requestId: 'r-main',
+          payload: { model: 'unlisted', usage: { inputTokens: 0, outputTokens: 0 } },
+          source: source(2),
+        },
+        { id: 'u1', seq: 2, ts: 3, kind: 'user', payload: { text: 'Sub turn' }, source: source(3) },
+        {
+          id: 'dup',
+          seq: 3,
+          ts: 4,
+          kind: 'request',
+          agentId: 'sub',
+          requestId: 'r-sub',
+          payload: {},
+          source: source(4),
+        },
+      ],
+      skipped: [],
+    }
+    const ids = new TraceIds(dup, () => true)
+    const summary = sessionCost(dup, 'td', ids, {}, plain)
+    expect(summary.total).toMatchObject({
+      requests: 2,
+      priced: 1,
+      unpricedRequests: 1,
+      costUsd: 0,
+      unpricedByReason: { 'no-usage': 1 },
+    })
+    expect(summary.lanes).toEqual([
+      expect.objectContaining({ id: 'main', requests: 1, priced: 1, unpricedRequests: 0, costUsd: 0 }),
+      expect.objectContaining({
+        id: 'sub',
+        requests: 1,
+        priced: 0,
+        unpricedRequests: 1,
+        unpricedByReason: { 'no-usage': 1 },
+      }),
+    ])
+    expect(summary.lanes[1]!.costUsd).toBeUndefined()
+
+    const byReq = sessionCost(dup, 'td', ids, { groupBy: 'request' }, plain)
+    expect(byReq.requestTotal).toBe(2)
+    expect(byReq.requests).toEqual([
+      expect.objectContaining({ id: 'dup', lane: 'main', turn: 0, status: 'priced', costUsd: 0 }),
+      expect.objectContaining({ id: 'dup', lane: 'sub', turn: 1, status: 'unpriced', unpricedReason: 'no-usage' }),
+    ])
+
+    const byTurnAll = sessionCost(dup, 'td', ids, { groupBy: 'turn' }, plain)
+    expect(byTurnAll.turnTotal).toBe(2)
+    expect(byTurnAll.turns).toEqual([
+      expect.objectContaining({ index: 0, requests: 1, priced: 1, costUsd: 0 }),
+      expect.objectContaining({
+        index: 1,
+        requests: 1,
+        priced: 0,
+        unpricedRequests: 1,
+        unpricedByReason: { 'no-usage': 1 },
+      }),
+    ])
+
+    // Filtering turns by lane excludes turns that have no requests on that lane.
+    const mainTurns = sessionCost(dup, 'td', ids, { groupBy: 'turn', lane: 'main' }, plain)
+    expect(mainTurns.turnTotal).toBe(1)
+    expect(mainTurns.turns?.map(turn => turn.index)).toEqual([0])
+
+    const subTurns = sessionCost(dup, 'td', ids, { groupBy: 'turn', lane: 'sub' }, plain)
+    expect(subTurns.turnTotal).toBe(1)
+    expect(subTurns.turns?.map(turn => turn.index)).toEqual([1])
+
+    const emptyTurn = sessionCost(dup, 'td', ids, { groupBy: 'turn', lane: 'sub', turn: 0 }, plain)
+    expect(emptyTurn.turnTotal).toBe(0)
+    expect(emptyTurn.turns).toEqual([])
+  })
+
+  it('reports all four unpriced reasons and paginates turn and request breakdowns within RESULT_CHARS', () => {
+    const reasons: Trace = {
+      schema: 'estela',
+      agent: 'test',
+      session: { id: 's-reasons' },
+      capabilities: ['requests', 'usage'],
+      agents: [{ id: 'main' }],
+      events: [
+        {
+          id: 'r-no-usage',
+          seq: 0,
+          ts: 1,
+          kind: 'request',
+          payload: { model: 'claude-sonnet-4-5-20250929' },
+          source: source(1),
+        },
+        {
+          id: 'r-incomplete',
+          seq: 1,
+          ts: 2,
+          kind: 'request',
+          payload: { model: 'claude-sonnet-4-5-20250929', usage: { inputTokens: 100 } },
+          source: source(2),
+        },
+        {
+          id: 'r-no-model',
+          seq: 2,
+          ts: 3,
+          kind: 'request',
+          payload: { usage: { inputTokens: 100, outputTokens: 10 } },
+          source: source(3),
+        },
+        {
+          id: 'r-no-price',
+          seq: 3,
+          ts: 4,
+          kind: 'request',
+          payload: { model: 'custom-unlisted', usage: { inputTokens: 100, outputTokens: 10 } },
+          source: source(4),
+        },
+      ],
+      skipped: [],
+    }
+    const ids = new TraceIds(reasons, () => true)
+    const out = sessionCost(reasons, 'tr', ids, { groupBy: 'request' }, plain)
+    expect(out.total.costUsd).toBeUndefined()
+    expect(out.total.unpricedByReason).toEqual({
+      'no-usage': 1,
+      'incomplete-usage': 1,
+      'no-model': 1,
+      'no-price': 1,
+    })
+    expect(out.requests?.map(item => [item.id, item.unpricedReason])).toEqual([
+      ['r-no-usage', 'no-usage'],
+      ['r-incomplete', 'incomplete-usage'],
+      ['r-no-model', 'no-model'],
+      ['r-no-price', 'no-price'],
+    ])
+
+    // Large turn breakdown stays within RESULT_CHARS and paginates with nextOffset.
+    const manyTurns: Trace = {
+      schema: 'estela',
+      agent: 'test',
+      session: { id: 's-many-turns' },
+      capabilities: ['requests'],
+      agents: [{ id: 'main' }],
+      events: Array.from({ length: 180 }, (_, index) => [
+        {
+          id: `u-${index}`,
+          seq: index * 2,
+          ts: index * 2 + 1,
+          kind: 'user' as const,
+          payload: { text: `Prompt ${index} ${'p'.repeat(280)}` },
+          source: source(index * 2 + 1),
+        },
+        {
+          id: `r-${index}`,
+          seq: index * 2 + 1,
+          ts: index * 2 + 2,
+          kind: 'request' as const,
+          payload: {},
+          source: source(index * 2 + 2),
+        },
+      ]).flat(),
+      skipped: [],
+    }
+    const page1 = sessionCost(
+      manyTurns,
+      'tmt',
+      new TraceIds(manyTurns, () => true),
+      { groupBy: 'turn', limit: 200 },
+      plain,
+    )
+    expect(page1.turnTotal).toBe(180)
+    expect(jsonChars(page1)).toBeLessThanOrEqual(RESULT_CHARS)
+    expect(page1.nextOffset).toBe(page1.turns?.length)
+    expect(page1.nextOffset).toBeLessThan(180)
+  })
 })

@@ -23,18 +23,18 @@ Audience: someone who writes an MCP client against `estela mcp`, or changes the 
 | | `since` | date `YYYY-MM-DD` (00:00 UTC) or date-time with `Z` or an offset; sessions active at or after it | |
 | | `until` | same format; sessions that started at or before it (last activity when no start is recorded) | |
 | | `hasCompaction`, `hasFailedTools` | boolean; `true`: at least one; `false`: the count is recorded and is 0 | |
-| | `offset` | integer 0–100000 | 0 |
+| | `offset` | integer ≥ 0 | 0 |
 | | `limit` | integer 1–50 | 20 |
 | `estela_search_sessions` | `query` (required) | string, 1–200; matched in titles and the user's own prompts, ignoring case | |
 | | every `estela_list_sessions` property | | |
 | `estela_session_summary` | `traceId` | string, 1–200 | `current` |
 | `estela_list_turns` | `traceId`, `offset`, `limit` | `limit` integer 1–100 | `limit` 20 |
-| `estela_list_requests` | `traceId`, `lane` (string ≤ 200, a lane id), `turn` (integer 0–100000, a turn `index`), `offset`, `limit` | `limit` integer 1–200 | `limit` 50 |
-| `estela_list_events` | `traceId`, `turn` (integer 0–100000), `request` (string 1–200, a `request` event id), `lane` (string ≤ 200), `kind` (`user` \| `assistant` \| `reasoning` \| `tool_call` \| `tool_result` \| `request` \| `system` \| `compaction` \| `hook` \| `unknown`), `offset`, `limit` | `limit` integer 1–200 | `limit` 50 |
+| `estela_list_requests` | `traceId`, `lane` (string ≤ 200, a lane id), `turn` (integer ≥ 0, a turn `index`), `offset`, `limit` | `limit` integer 1–200 | `limit` 50 |
+| `estela_list_events` | `traceId`, `turn` (integer ≥ 0), `request` (string 1–200, a `request` event id), `lane` (string ≤ 200), `kind` (`user` \| `assistant` \| `reasoning` \| `tool_call` \| `tool_result` \| `request` \| `system` \| `compaction` \| `hook` \| `unknown`), `offset`, `limit` | `limit` integer 1–200 | `limit` 50 |
 | `estela_get_event` | `traceId`, `eventId` (required, string 1–200), `maxChars` (integer 256–20000), `original` (boolean) | | `maxChars` 2000, `original` false |
 | `estela_reconstruct` | `traceId`, `eventId` (required, string 1–200) | | |
 | `estela_diff_context` | `traceId`, `beforeEventId` (required, string 1–200), `afterEventId` (required, string 1–200, same lane; either order accepted) | | |
-| `estela_session_cost` | `traceId`, `groupBy` (`summary` \| `turn` \| `request`), `lane` (string ≤ 200), `turn` (integer 0–100000), `offset`, `limit` | `limit` integer 1–200 | `groupBy` `summary`, `limit` 50 |
+| `estela_session_cost` | `traceId`, `groupBy` (`summary` \| `turn` \| `request`), `lane` (string ≤ 200), `turn` (integer ≥ 0), `offset`, `limit` | `limit` integer 1–200 | `groupBy` `summary`, `limit` 50 |
 
 `hasCompaction` and `hasFailedTools` never match a session whose agent does not record the count. When matching sessions are not counted yet, the tool asks for their counts first and waits up to 5 seconds; sessions still not counted are left out and counted in `unsummarized`.
 
@@ -123,7 +123,7 @@ A session item: `traceId`, `agent`, `title?`, `project?`, `cwd?`, `startedAt?`, 
 | `pricesVersion` | the bundled LiteLLM price snapshot version |
 | `total` | session list-price summary: `{ requests, priced, unpricedRequests, costUsd?, unpricedByReason?, unpricedModels?, shares?, cacheHitRate? }` (`costUsd` is absent when `priced` is 0; `0` when recorded tokens are 0) |
 | `lanes`, `laneCount` | per-lane `{ id, title?, ...CostSummary }`, at most 50 lanes (filtered to `lane` when given) |
-| `turns`, `turnTotal` | with `groupBy: "turn"`, paginated `{ index, promptEventId?, prompt?, ...CostSummary, truncated? }` |
+| `turns`, `turnTotal` | with `groupBy: "turn"`, paginated `{ index, promptEventId?, prompt?, ...CostSummary, truncated? }`; when `lane` is given, only turns with requests on that lane are included and each turn sums only that lane's requests |
 | `requests`, `requestTotal` | with `groupBy: "request"`, paginated `{ id, ts, lane, turn?, model?, status, costUsd?, shares?, unpricedReason?, unpricedModels?, truncated? }` |
 
 ## Bounds

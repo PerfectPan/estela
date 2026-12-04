@@ -1,6 +1,6 @@
 > 中文阅读版。以英文原文 docs/reference/mcp-tools.md 为准。
 
-<!-- source-blob: beedde5d75514d0813014b191c42b9b0746603cd -->
+<!-- source-blob: f747fc79e1d2d47bef4e893c6a32523dee601a66 -->
 
 # MCP 工具参考
 
@@ -27,18 +27,18 @@
 | | `since` | 日期 `YYYY-MM-DD`（00:00 UTC）或带 `Z` 或时区偏移的日期时间；在该时间或之后有活动的会话 | |
 | | `until` | 相同格式；在该时间或之前开始的会话（未记录开始时间时按最近活动时间） | |
 | | `hasCompaction`、`hasFailedTools` | 布尔值；`true`：至少 1 个；`false`：记录了该计数且为 0 | |
-| | `offset` | 整数 0–100000 | 0 |
+| | `offset` | 整数 ≥ 0 | 0 |
 | | `limit` | 整数 1–50 | 20 |
 | `estela_search_sessions` | `query`（必填） | 字符串，1–200 个字符；在标题和用户自身提示词中匹配，不区分大小写 | |
 | | `estela_list_sessions` 的所有属性 | | |
 | `estela_session_summary` | `traceId` | 字符串，1–200 个字符 | `current` |
 | `estela_list_turns` | `traceId`、`offset`、`limit` | `limit` 为整数 1–100 | `limit` 20 |
-| `estela_list_requests` | `traceId`、`lane`（字符串 ≤ 200，泳道 id）、`turn`（整数 0–100000，轮次 `index`）、`offset`、`limit` | `limit` 为整数 1–200 | `limit` 50 |
-| `estela_list_events` | `traceId`、`turn`（整数 0–100000）、`request`（字符串 1–200，`request` 事件 id）、`lane`（字符串 ≤ 200）、`kind`（`user` \| `assistant` \| `reasoning` \| `tool_call` \| `tool_result` \| `request` \| `system` \| `compaction` \| `hook` \| `unknown`）、`offset`、`limit` | `limit` 为整数 1–200 | `limit` 50 |
+| `estela_list_requests` | `traceId`、`lane`（字符串 ≤ 200，泳道 id）、`turn`（整数 ≥ 0，轮次 `index`）、`offset`、`limit` | `limit` 为整数 1–200 | `limit` 50 |
+| `estela_list_events` | `traceId`、`turn`（整数 ≥ 0）、`request`（字符串 1–200，`request` 事件 id）、`lane`（字符串 ≤ 200）、`kind`（`user` \| `assistant` \| `reasoning` \| `tool_call` \| `tool_result` \| `request` \| `system` \| `compaction` \| `hook` \| `unknown`）、`offset`、`limit` | `limit` 为整数 1–200 | `limit` 50 |
 | `estela_get_event` | `traceId`、`eventId`（必填，字符串 1–200）、`maxChars`（整数 256–20000）、`original`（布尔值） | | `maxChars` 2000，`original` false |
 | `estela_reconstruct` | `traceId`、`eventId`（必填，字符串 1–200） | | |
 | `estela_diff_context` | `traceId`、`beforeEventId`（必填，字符串 1–200）、`afterEventId`（必填，字符串 1–200，同一泳道；任意顺序均可） | | |
-| `estela_session_cost` | `traceId`、`groupBy`（`summary` \| `turn` \| `request`）、`lane`（字符串 ≤ 200）、`turn`（整数 0–100000）、`offset`、`limit` | `limit` 为整数 1–200 | `groupBy` `summary`，`limit` 50 |
+| `estela_session_cost` | `traceId`、`groupBy`（`summary` \| `turn` \| `request`）、`lane`（字符串 ≤ 200）、`turn`（整数 ≥ 0）、`offset`、`limit` | `limit` 为整数 1–200 | `groupBy` `summary`，`limit` 50 |
 
 `hasCompaction` 和 `hasFailedTools` 从不匹配代理不记录该计数的会话。当匹配的会话尚未完成计数时，工具会先请求计算其计数并最多等待 5 秒；仍未完成计数的会话会被跳过并计入 `unsummarized`。
 
@@ -127,7 +127,7 @@
 | `pricesVersion` | 内置的 LiteLLM 价格快照版本 |
 | `total` | 会话目录价费用汇总：`{ requests, priced, unpricedRequests, costUsd?, unpricedByReason?, unpricedModels?, shares?, cacheHitRate? }`（`priced` 为 0 时省略 `costUsd`；已记录 Token 为 0 时为 `0`） |
 | `lanes`、`laneCount` | 每条泳道的 `{ id, title?, ...CostSummary }`，最多 50 条泳道（传入 `lane` 时按该泳道筛选） |
-| `turns`、`turnTotal` | 当 `groupBy: "turn"` 时，分页返回 `{ index, promptEventId?, prompt?, ...CostSummary, truncated? }` |
+| `turns`、`turnTotal` | 当 `groupBy: "turn"` 时，分页返回 `{ index, promptEventId?, prompt?, ...CostSummary, truncated? }`；传入 `lane` 时仅包含在该泳道上有请求的轮次，且每个轮次只统计该泳道的请求 |
 | `requests`、`requestTotal` | 当 `groupBy: "request"` 时，分页返回 `{ id, ts, lane, turn?, model?, status, costUsd?, shares?, unpricedReason?, unpricedModels?, truncated? }` |
 
 ## 大小上限

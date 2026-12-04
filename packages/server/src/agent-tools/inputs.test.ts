@@ -24,7 +24,11 @@ describe('tool inputs', () => {
     expect(inputJsonSchema(listEventsInput)).toMatchObject({
       type: 'object',
       additionalProperties: false,
-      properties: { limit: { type: 'integer', minimum: 1, maximum: 200 } },
+      properties: {
+        offset: { type: 'integer', minimum: 0 },
+        turn: { type: 'integer', minimum: 0 },
+        limit: { type: 'integer', minimum: 1, maximum: 200 },
+      },
     })
     expect(Object.keys(inputJsonSchema(listEventsInput).properties as object)).toEqual([
       'traceId',
@@ -77,6 +81,17 @@ describe('tool inputs', () => {
     )
     expect(() => parseToolInput('t', sessionCostInput, { groupBy: 'lane' })).toThrow(
       't: groupBy: expected one of summary, turn, request',
+    )
+    expect(parseToolInput('t', listEventsInput, { offset: 100_200, turn: 100_200 })).toEqual({
+      offset: 100_200,
+      turn: 100_200,
+    })
+    expect(parseToolInput('t', sessionCostInput, { offset: 100_200 })).toEqual({ offset: 100_200 })
+    expect(() => parseToolInput('t', listEventsInput, { offset: -1 })).toThrow(
+      't: offset: expected a non-negative integer',
+    )
+    expect(() => parseToolInput('t', sessionCostInput, { offset: 1.5 })).toThrow(
+      't: offset: expected a non-negative integer',
     )
   })
 })

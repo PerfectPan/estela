@@ -205,15 +205,26 @@ export function resolveLane(ids: TraceIds, lane: string | undefined, traceId: st
   return found
 }
 
-/** Maps each recorded event id to the 0-based turn index that contains it. */
-export function turnIndexByEvent(turns: readonly ReturnType<typeof projectTurns>[number][]): Map<string, number> {
-  const map = new Map<string, number>()
+/** Maps each `trace.events` position to the 0-based turn index that contains it. */
+export function turnIndexByPosition(turns: readonly ReturnType<typeof projectTurns>[number][]): number[] {
+  const map: number[] = []
   for (const turn of turns) {
-    for (const id of turn.eventIds) {
-      map.set(id, turn.index)
+    for (let count = 0; count < turn.eventIds.length; count += 1) {
+      map.push(turn.index)
     }
   }
   return map
+}
+
+/** Positions of every `request` event in `trace.events`, aligned with `projectRequests(trace)` and `priceTrace().byOrder`. */
+export function requestEventPositions(trace: Trace): number[] {
+  const positions: number[] = []
+  for (let index = 0; index < trace.events.length; index += 1) {
+    if (trace.events[index]!.kind === 'request') {
+      positions.push(index)
+    }
+  }
+  return positions
 }
 
 function turnItem(
@@ -318,16 +329,17 @@ export function listRequests(
   redaction: Redaction,
 ): ListPage & { requests: RequestItem[] } {
   const lane = resolveLane(ids, query.lane, traceId)
-  const turnOf = turnIndexByEvent(projectTurns(trace))
-  const events = new Map(trace.events.map(event => [event.id, event]))
-  const all = projectRequests(trace).filter(
-    request =>
-      (lane === undefined || request.agentId === lane)
-      && (query.turn === undefined || turnOf.get(request.id) === query.turn),
-  )
+  const turnOf = turnIndexByPosition(projectTurns(trace))
+  const positions = requestEventPositions(trace)
+  const all = projectRequests(trace)
+    .map((request, index) => ({ request, pos: positions[index]! }))
+    .filter(
+      ({ request, pos }) =>
+        (lane === undefined || request.agentId === lane) && (query.turn === undefined || turnOf[pos] === query.turn),
+    )
   const offset = query.offset ?? 0
   const base = { traceId, total: all.length, offset }
-  const render = (request: (typeof all)[number]): RequestItem => {
+  const render = ({ request, pos }: (typeof all)[number]): RequestItem => {
     const members = someIds(request.eventIds, ids)
     const item: RequestItem = {
       id: ids.event(request.id),
@@ -336,12 +348,12 @@ export function listRequests(
       eventIds: members.ids,
       eventCount: request.eventIds.length,
     }
-    put(item, 'turn', turnOf.get(request.id))
+    put(item, 'turn', turnOf[pos])
     put(item, 'model', request.model === undefined ? undefined : shown(request.model, FIELD_CHARS, redaction).text)
     put(item, 'inputTokens', request.inputTokens)
     put(item, 'outputTokens', request.outputTokens)
     put(item, 'durationMs', request.durationMs)
-    const event = events.get(request.id)
+    const event = trace.events[pos]
     if (event?.kind === 'request') {
       const { finishReason, granularity } = event.payload
       put(

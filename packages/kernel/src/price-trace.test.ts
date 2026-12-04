@@ -167,6 +167,27 @@ describe('priceTrace and sumCosts', () => {
     expect(sumCosts([])).toMatchObject({ requests: 0, priced: 0 })
     expect(sumCosts([]).usd).toBeUndefined()
   })
+
+  it('reconciles total, lanes, and byOrder when two request events share an id', () => {
+    const dup = priceTrace(
+      trace([
+        request('dup', { model: 'model-a', usage: { inputTokens: 0, outputTokens: 0 } }),
+        request('dup', {}, 'sub'),
+      ]),
+      pricing,
+    )
+    expect(dup.byOrder).toHaveLength(2)
+    expect(dup.byOrder[0]).toMatchObject({ laneId: 'main', kind: 'priced', usd: 0 })
+    expect(dup.byOrder[1]).toMatchObject({ laneId: 'sub', kind: 'unpriced', reason: 'no-usage' })
+    expect(dup.total).toMatchObject({
+      requests: 2,
+      priced: 1,
+      usd: 0,
+      unpriced: { 'no-usage': 1, 'incomplete-usage': 0, 'no-model': 0, 'no-price': 0 },
+    })
+    expect(dup.lanes.get('main')).toMatchObject({ requests: 1, priced: 1, usd: 0 })
+    expect(dup.lanes.get('sub')).toMatchObject({ requests: 1, priced: 0 })
+  })
 })
 
 describe('pricingMultiplier and priceRequestUsage', () => {

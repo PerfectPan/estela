@@ -9,7 +9,7 @@ import * as z from 'zod/mini'
 
 const TRACE_ID = 'expected a trace id string from estela_list_sessions, or "current"'
 const EVENT_ID = 'expected a non-empty event id string'
-const OFFSET = 'expected an integer from 0 to 100000'
+const NON_NEGATIVE = 'expected a non-negative integer'
 const TIME = 'expected an ISO 8601 date, or a date-time with Z or an offset, such as 2026-11-01 or 2026-11-01T09:30:00Z'
 const EVENT_KINDS = [
   'user',
@@ -62,10 +62,12 @@ function boundedInt(min: number, max: number, error: string, description: string
   return z.optional(z.int({ error }).check(z.gte(min, { error }), z.lte(max, { error }), z.describe(description)))
 }
 
-const offset = boundedInt(
-  0,
-  100_000,
-  OFFSET,
+/** An optional non-negative safe integer (`offset`, `turn`), so every `nextOffset` a tool returns is accepted back. */
+function nonNegativeInt(description: string) {
+  return z.optional(z.int({ error: NON_NEGATIVE }).check(z.gte(0, { error: NON_NEGATIVE }), z.describe(description)))
+}
+
+const offset = nonNegativeInt(
   'Skip this many items; pass the previous result’s `nextOffset` to read the next page. Default 0.',
 )
 
@@ -147,7 +149,7 @@ export const listRequestsInput = z.strictObject(
   {
     traceId,
     lane: text(200, 'Only requests on this lane (a lane id from estela_session_summary).'),
-    turn: boundedInt(0, 100_000, OFFSET, 'Only requests in this turn (`index` from estela_list_turns).'),
+    turn: nonNegativeInt('Only requests in this turn (`index` from estela_list_turns).'),
     offset,
     limit: limit(200, 50),
   },
@@ -173,7 +175,7 @@ export const reconstructInput = z.strictObject({ traceId, eventId }, { error: 'e
 export const listEventsInput = z.strictObject(
   {
     traceId,
-    turn: boundedInt(0, 100_000, OFFSET, 'Only events in this turn (`index` from estela_list_turns).'),
+    turn: nonNegativeInt('Only events in this turn (`index` from estela_list_turns).'),
     request: z.optional(
       eventIdField(
         'Only events of this model request (a request event id from estela_list_requests, including `@e<n>`).',
@@ -209,7 +211,7 @@ export const sessionCostInput = z.strictObject(
         ),
     ),
     lane: text(200, 'Filter lanes, turns, or requests to this lane (a lane id from estela_session_summary).'),
-    turn: boundedInt(0, 100_000, OFFSET, 'Filter turns or requests to this turn (`index` from estela_list_turns).'),
+    turn: nonNegativeInt('Filter turns or requests to this turn (`index` from estela_list_turns).'),
     offset,
     limit: limit(200, 50),
   },

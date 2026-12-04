@@ -3,7 +3,7 @@ import { redact, redactText } from '@rivus/agent-kit/redact'
 import { diffContext } from '@rivus/estela-kernel'
 import { TraceIds } from '@rivus/estela-rpc'
 import { describe, expect, it } from 'vite-plus/test'
-import { jsonChars, RESULT_CHARS } from './bounds.ts'
+import { FIELD_CHARS, jsonChars, RESULT_CHARS } from './bounds.ts'
 import { diffContextResult } from './context-diff.ts'
 
 const source = (line: number) => ({ file: 'f.jsonl', offset: 0, length: 1, line })
@@ -104,6 +104,14 @@ describe('diffContextResult', () => {
     expect(forward.left).toContain('u1')
     expect(forward.compacted).toEqual(['u1', 'a1'])
     expect(forward.compactedCount).toBe(2)
+    expect(forward.slots.find(slot => slot.name === 'currentTurn')).toMatchObject({
+      change: 'compared',
+      added: ['u2'],
+      addedCount: 1,
+      removed: ['u1'],
+      removedCount: 1,
+      unchangedCount: 0,
+    })
   })
 
   it('rejects events on different lanes using safe lane aliases', () => {
@@ -113,42 +121,61 @@ describe('diffContextResult', () => {
     ).toThrow('events req1 and sub1 are on different lanes (main and @l1)')
   })
 
-  it('bounds large id lists and redacts tool names under RESULT_CHARS', () => {
+  it('bounds large id and tool lists and redacts plus clips tool names under RESULT_CHARS', () => {
     const home = '/u/me'
     const redaction = {
       value: <T>(value: T): T => redact(value, { home }),
       text: (text: string): string => redactText(text, { home }),
     }
     const events: Trace['events'] = [
-      { id: 'u0', seq: 0, ts: 1, kind: 'user', payload: { text: 'start' }, source: source(1) },
-      { id: 'req0', seq: 1, ts: 2, kind: 'request', requestId: 'r0', payload: {}, source: source(2) },
+      {
+        id: 'snap-start',
+        seq: 0,
+        ts: 1,
+        kind: 'system',
+        payload: {
+          type: 'prompt_snapshot',
+          tools: [{ name: 'Read' }, { name: `${home}/old-tool-${'q'.repeat(150)}` }],
+        },
+        source: source(1),
+      },
+      { id: 'u0', seq: 1, ts: 2, kind: 'user', payload: { text: 'start' }, source: source(2) },
+      { id: 'req0', seq: 2, ts: 3, kind: 'request', requestId: 'r0', payload: {}, source: source(3) },
     ]
     for (let index = 0; index < 400; index += 1) {
       events.push({
         id: `m-${index}-${'x'.repeat(60)}`,
-        seq: index + 2,
-        ts: index + 3,
+        seq: index + 3,
+        ts: index + 4,
         kind: 'assistant',
         payload: { text: 'ok' },
-        source: source(index + 3),
+        source: source(index + 4),
       })
     }
     events.push({
       id: 'snap-end',
-      seq: 402,
-      ts: 403,
+      seq: 403,
+      ts: 404,
       kind: 'system',
-      payload: { type: 'prompt_snapshot', tools: [{ name: `${home}/custom-tool-${'z'.repeat(150)}` }] },
-      source: source(403),
+      payload: {
+        type: 'prompt_snapshot',
+        tools: [
+          { name: 'Read' },
+          ...Array.from({ length: 120 }, (_, index) => ({
+            name: index === 119 ? `${home}/new-tool-${'z'.repeat(150)}` : `${home}/tool-${index}`,
+          })),
+        ],
+      },
+      source: source(404),
     })
     events.push({
       id: 'req-end',
-      seq: 403,
-      ts: 404,
+      seq: 404,
+      ts: 405,
       kind: 'request',
       requestId: 'r-end',
       payload: {},
-      source: source(404),
+      source: source(405),
     })
     const big: Trace = {
       schema: 'estela',
@@ -170,5 +197,17 @@ describe('diffContextResult', () => {
     expect(result.enteredCount).toBeGreaterThan(100)
     expect(result.entered.length).toBeLessThanOrEqual(100)
     expect(result.truncated).toContainEqual(['entered'])
+    expect(result.tools.change).toBe('changed')
+    if (result.tools.change === 'changed') {
+      expect(result.tools.addedCount).toBe(120)
+      expect(result.tools.removedCount).toBe(1)
+      expect(result.tools.added!.length).toBeLessThan(120)
+      expect(result.tools.added!.at(-1)).toMatch(/^~\/new-tool-z+$/)
+      expect(result.tools.added!.at(-1)!.length).toBe(FIELD_CHARS)
+      expect(result.tools.removed).toEqual([`~/old-tool-${'q'.repeat(FIELD_CHARS - '~/old-tool-'.length)}`])
+      expect(result.truncated).toContainEqual(['tools', 'added'])
+      expect(result.truncated).toContainEqual(['tools', 'added', result.tools.added!.length - 1])
+      expect(result.truncated).toContainEqual(['tools', 'removed', 0])
+    }
   })
 })

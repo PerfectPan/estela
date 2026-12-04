@@ -1,12 +1,11 @@
 import type { Trace } from '@rivus/estela-schema'
 import {
-  costOfEvents,
-  mainAgentId,
   priceTrace,
   projectLanes,
   projectRequests,
   projectTurns,
   snapshotPricing,
+  sumCosts,
   UNPRICED_REASONS,
   type CostTotal,
   type RequestCost,
@@ -30,7 +29,7 @@ import {
   type CutPath,
   type Redaction,
 } from './bounds.ts'
-import { putTurnPrompt, resolveLane, turnIndexByEvent } from './trace-reads.ts'
+import { putTurnPrompt, requestEventPositions, resolveLane, turnIndexByPosition } from './trace-reads.ts'
 
 interface CostSharesItem {
   input: number
@@ -155,7 +154,7 @@ function formatTotal(total: CostTotal, prefix: CutPath, truncated: CutPath[], re
 function renderRequestCost(
   request: ReturnType<typeof projectRequests>[number],
   cost: RequestCost,
-  turnOf: ReadonlyMap<string, number>,
+  turn: number | undefined,
   ids: TraceIds,
   redaction: Redaction,
 ): RequestCostItem {
@@ -166,7 +165,7 @@ function renderRequestCost(
     lane: ids.lane(request.agentId),
     status: cost.kind,
   }
-  put(item, 'turn', turnOf.get(request.id))
+  put(item, 'turn', turn)
   putShown(item, 'model', request.model, FIELD_CHARS, ['model'], truncated, redaction)
   if (cost.kind === 'priced') {
     item.costUsd = cost.usd
@@ -239,27 +238,42 @@ export function sessionCost(
   const offset = query.offset ?? 0
   const limit = query.limit ?? 50
   const turns = projectTurns(trace)
-  const mainLane = mainAgentId(trace)
-  const byId = new Map(trace.events.map(event => [event.id, event]))
+  const positions = requestEventPositions(trace)
 
   if (groupBy === 'turn') {
-    const filteredTurns = query.turn === undefined ? turns : turns.filter(turn => turn.index === query.turn)
-    const base = { ...header, turns: [] as TurnCostItem[], turnTotal: filteredTurns.length, offset }
+    const costByPos = new Map<number, RequestCost>()
+    for (let index = 0; index < positions.length; index += 1) {
+      costByPos.set(positions[index]!, cost.byOrder[index]!)
+    }
+    const byId = new Map(trace.events.map(event => [event.id, event]))
+    const matchedTurns: { turn: (typeof turns)[number]; costs: RequestCost[] }[] = []
+    let cursor = 0
+    for (const turn of turns) {
+      const end = cursor + turn.eventIds.length
+      if (query.turn === undefined || turn.index === query.turn) {
+        const turnCosts: RequestCost[] = []
+        for (let pos = cursor; pos < end; pos += 1) {
+          const requestCost = costByPos.get(pos)
+          if (requestCost !== undefined && (laneFilter === undefined || requestCost.laneId === laneFilter)) {
+            turnCosts.push(requestCost)
+          }
+        }
+        // When filtering by lane, omit turns that have no requests on that lane.
+        if (laneFilter === undefined || turnCosts.length > 0) {
+          matchedTurns.push({ turn, costs: turnCosts })
+        }
+      }
+      cursor = end
+    }
+    const base = { ...header, turns: [] as TurnCostItem[], turnTotal: matchedTurns.length, offset }
     const page = pageWithin(
-      filteredTurns,
+      matchedTurns,
       { offset, limit },
-      turn => {
-        const eventIds =
-          laneFilter === undefined
-            ? turn.eventIds
-            : turn.eventIds.filter(id => {
-                const event = byId.get(id)
-                return event !== undefined && (event.agentId ?? mainLane) === laneFilter
-              })
+      ({ turn, costs }) => {
         const itemTruncated: CutPath[] = []
         const item: TurnCostItem = {
           index: turn.index,
-          ...formatTotal(costOfEvents(cost, eventIds), [], itemTruncated, redaction),
+          ...formatTotal(sumCosts(costs), [], itemTruncated, redaction),
         }
         putTurnPrompt(item, turn, byId, ids, itemTruncated, redaction)
         if (itemTruncated.length > 0) {
@@ -267,35 +281,31 @@ export function sessionCost(
         }
         return redaction.value(item)
       },
-      jsonChars({ ...base, nextOffset: filteredTurns.length }),
+      jsonChars({ ...base, nextOffset: matchedTurns.length }),
     )
     const out: SessionCostResult = { ...base, turns: page.items }
     put(out, 'nextOffset', page.nextOffset)
     return out
   }
 
-  const turnOf = turnIndexByEvent(turns)
-  const filteredRequests = projectRequests(trace).filter(
-    request =>
-      (laneFilter === undefined || request.agentId === laneFilter)
-      && (query.turn === undefined || turnOf.get(request.id) === query.turn),
-  )
+  const turnOf = turnIndexByPosition(turns)
+  const filteredRequests = projectRequests(trace)
+    .map((request, index) => ({
+      request,
+      cost: cost.byOrder[index]!,
+      turn: turnOf[positions[index]!],
+    }))
+    .filter(
+      ({ request, turn }) =>
+        (laneFilter === undefined || request.agentId === laneFilter)
+        && (query.turn === undefined || turn === query.turn),
+    )
   const base = { ...header, requests: [] as RequestCostItem[], requestTotal: filteredRequests.length, offset }
   const page = pageWithin(
     filteredRequests,
     { offset, limit },
-    request => {
-      const requestCost = cost.requests.get(request.id)
-      const fallback: RequestCost = {
-        kind: 'unpriced',
-        reason: 'no-usage',
-        models: [],
-        tokens: {},
-        eventId: request.id,
-        laneId: request.agentId,
-      }
-      return redaction.value(renderRequestCost(request, requestCost ?? fallback, turnOf, ids, redaction))
-    },
+    ({ request, cost: requestCost, turn }) =>
+      redaction.value(renderRequestCost(request, requestCost, turn, ids, redaction)),
     jsonChars({ ...base, nextOffset: filteredRequests.length }),
   )
   const out: SessionCostResult = { ...base, requests: page.items }
