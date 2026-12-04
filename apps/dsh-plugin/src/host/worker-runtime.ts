@@ -1,0 +1,193 @@
+import { isMainThread, parentPort, workerData } from 'node:worker_threads'
+import type { LoadHandle, ResolvedSession } from '@rivus/estela-rpc/trace-store'
+import { createEstelaCore } from '@rivus/estela-server/core'
+import * as z from 'zod/mini'
+import {
+  workerBootstrapSchema,
+  workerRequestSchema,
+  type WorkerBootstrap,
+  type WorkerRequest,
+  type WorkerResponse,
+} from './worker-protocol.ts'
+
+/** Maximum number of recently resolved sessions remembered in the worker (exceeds the host's 16-id window). */
+const MAX_WORKER_SESSIONS = 32
+
+interface TrackedHold {
+  readonly traceId: string
+  released: boolean
+  handle?: LoadHandle
+}
+
+function createCoreForWorker(bootstrap: WorkerBootstrap, resolve: (traceId: string) => ResolvedSession | undefined) {
+  if (bootstrap.home === undefined) {
+    return createEstelaCore({ redacts: bootstrap.redacts, resolve })
+  }
+  const basePlatform = createEstelaCore({ redacts: bootstrap.redacts }).platform
+  return createEstelaCore({
+    platform: { ...basePlatform, home: bootstrap.home },
+    redacts: bootstrap.redacts,
+    resolve,
+  })
+}
+
+function runWorker(bootstrap: WorkerBootstrap): void {
+  if (!parentPort) {
+    return
+  }
+  const port = parentPort
+
+  const sessions = new Map<string, ResolvedSession>()
+  const pinCounts = new Map<string, number>()
+  const holds = new Map<number, TrackedHold>()
+  const core = createCoreForWorker(bootstrap, traceId => sessions.get(traceId))
+
+  function rememberSession(traceId: string, session: ResolvedSession): void {
+    sessions.delete(traceId)
+    sessions.set(traceId, session)
+    if (sessions.size <= MAX_WORKER_SESSIONS) {
+      return
+    }
+    for (const key of sessions.keys()) {
+      if (sessions.size <= MAX_WORKER_SESSIONS) {
+        break
+      }
+      if ((pinCounts.get(key) ?? 0) === 0) {
+        sessions.delete(key)
+      }
+    }
+  }
+
+  function pinSession(traceId: string, session: ResolvedSession): () => void {
+    rememberSession(traceId, session)
+    pinCounts.set(traceId, (pinCounts.get(traceId) ?? 0) + 1)
+    let done = false
+    return () => {
+      if (done) {
+        return
+      }
+      done = true
+      const next = (pinCounts.get(traceId) ?? 1) - 1
+      if (next <= 0) {
+        pinCounts.delete(traceId)
+      } else {
+        pinCounts.set(traceId, next)
+      }
+    }
+  }
+
+  function reply(message: WorkerResponse): void {
+    port.postMessage(message)
+  }
+
+  function replyError(reqId: number, error: unknown): void {
+    const name = error instanceof Error ? error.name : 'Error'
+    const message = error instanceof Error ? error.message : String(error)
+    reply({ type: 'error', reqId, name, message, cachedKeys: core.store.cachedKeys() })
+  }
+
+  async function handleOpen(req: Extract<WorkerRequest, { type: 'open' }>): Promise<void> {
+    const unpin = pinSession(req.traceId, req.session)
+    const entry: TrackedHold = { traceId: req.traceId, released: false }
+    holds.set(req.reqId, entry)
+    try {
+      const handle = await core.store.open(req.traceId)
+      entry.handle = handle
+      if (entry.released) {
+        holds.delete(req.reqId)
+        handle.release()
+      }
+      await handle.done
+      reply({ type: 'open-done', reqId: req.reqId, cachedKeys: core.store.cachedKeys() })
+    } catch (error) {
+      holds.delete(req.reqId)
+      replyError(req.reqId, error)
+    } finally {
+      unpin()
+    }
+  }
+
+  function handleRelease(reqId: number): void {
+    const entry = holds.get(reqId)
+    if (!entry) {
+      return
+    }
+    entry.released = true
+    if (entry.handle) {
+      holds.delete(reqId)
+      entry.handle.release()
+    }
+  }
+
+  async function runPinned(
+    reqId: number,
+    traceId: string,
+    session: ResolvedSession,
+    run: () => Promise<WorkerResponse>,
+  ): Promise<void> {
+    const unpin = pinSession(traceId, session)
+    try {
+      reply(await run())
+    } catch (error) {
+      replyError(reqId, error)
+    } finally {
+      unpin()
+    }
+  }
+
+  function handleView(req: Extract<WorkerRequest, { type: 'view' }>): Promise<void> {
+    return runPinned(req.reqId, req.traceId, req.session, async () => {
+      const value = await core.store.view(req.traceId)
+      return { type: 'view-ok', reqId: req.reqId, value, cachedKeys: core.store.cachedKeys() }
+    })
+  }
+
+  function handleEvent(req: Extract<WorkerRequest, { type: 'event' }>): Promise<void> {
+    return runPinned(req.reqId, req.traceId, req.session, async () => {
+      const value = await core.store.event(req.traceId, req.id)
+      return { type: 'event-ok', reqId: req.reqId, value, cachedKeys: core.store.cachedKeys() }
+    })
+  }
+
+  port.on('message', (raw: unknown) => {
+    const parsed = z.safeParse(workerRequestSchema, raw)
+    if (!parsed.success) {
+      return
+    }
+    const req = parsed.data
+    switch (req.type) {
+      case 'open': {
+        void handleOpen(req)
+        break
+      }
+      case 'release': {
+        handleRelease(req.reqId)
+        break
+      }
+      case 'view': {
+        void handleView(req)
+        break
+      }
+      case 'event': {
+        void handleEvent(req)
+        break
+      }
+    }
+  })
+}
+
+/**
+ * Starts the dsh plugin's worker loop when the module is loaded as a `worker_threads` worker
+ * spawned by `createWorkerTraceStore`. Does nothing on the host thread.
+ */
+export function startWorkerIfRequested(): boolean {
+  if (isMainThread) {
+    return false
+  }
+  const parsed = z.safeParse(workerBootstrapSchema, workerData)
+  if (!parsed.success) {
+    return false
+  }
+  runWorker(parsed.data)
+  return true
+}

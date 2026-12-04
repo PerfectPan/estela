@@ -18,7 +18,7 @@ function compressFrame(lines) {
   return zstdCompressSync(Buffer.from(`${lines.map(entry => JSON.stringify(entry)).join('\n')}\n`))
 }
 
-function encodeWorkspaceDir(cwd) {
+export function encodeWorkspaceDir(cwd) {
   return `--${cwd.slice(1).replaceAll('/', '-')}--`
 }
 
@@ -30,7 +30,7 @@ function loadPlainFixtureEvents() {
     .map(line => JSON.parse(line))
 }
 
-function registerSessionInWorkspace(home, cwd, id, now) {
+export function registerSessionInWorkspace(home, cwd, id, now) {
   const storagePath = join(home, 'storages', 'workspace.json')
   mkdirSync(dirname(storagePath), { recursive: true })
   const nowIso = new Date(now).toISOString()
@@ -91,7 +91,7 @@ function shiftEventTimestamps(event, deltaMs) {
   return event
 }
 
-function writeProjectionCache(home, header, cwd, { lastSeq, titleText, lastPromptAt }) {
+export function writeProjectionCache(home, header, cwd, { lastSeq, titleText, lastPromptAt }) {
   const cachePath = join(home, 'storages', 'session_projcache', 'sessions', `${header.id}.json`)
   mkdirSync(dirname(cachePath), { recursive: true })
   const rows = {

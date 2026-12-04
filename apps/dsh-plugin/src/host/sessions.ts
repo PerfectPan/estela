@@ -1,8 +1,9 @@
-import type { FileStamp, ResolvedSession, TraceStore } from '@rivus/estela-rpc/trace-store'
+import type { FileStamp, ResolvedSession } from '@rivus/estela-rpc/trace-store'
 import { traceIdOf, type EstelaCore } from '@rivus/estela-server/core'
 import * as z from 'zod/mini'
 import type { ChannelErrorCode } from '../contract/channel.ts'
 import type { HostSessionPersistence, RpcFailureResult } from './rpc.ts'
+import type { HostTraceStore } from './worker-protocol.ts'
 
 /** Maximum number of recently issued trace ids retained by the host (exceeds TraceStore's 3-slot cache). */
 const MAX_ISSUED_IDS = 16
@@ -36,7 +37,7 @@ type StatOutcome =
 interface SessionRegistryDeps {
   readonly persistence: HostSessionPersistence
   readonly fs: EstelaCore['platform']['fs']
-  readonly store: TraceStore
+  readonly store: Pick<HostTraceStore, 'cachedKeys'>
   readonly redact: EstelaCore['redact']
 }
 

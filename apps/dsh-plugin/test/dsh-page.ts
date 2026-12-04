@@ -2,10 +2,14 @@ import type { Browser, BrowserContext, Page } from '@playwright/test'
 import { existsSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import process from 'node:process'
 import { expect } from 'vite-plus/test'
 import * as z from 'zod/mini'
 import { CHANNEL } from '../src/contract/channel.ts'
 import { rpcPost, type HttpResponse } from './dsh-harness.ts'
+import type { SeededLargeSession } from './seed-large-session.mjs'
+
+const VIEW_BUDGET_BYTES = 12 * 1000 * 1000
 
 const rpcEnvelopeSchema = z.object({
   result: z.object({
@@ -15,9 +19,23 @@ const rpcEnvelopeSchema = z.object({
 })
 const openValueSchema = z.object({ traceId: z.string() })
 const traceViewValueSchema = z.object({
+  bytes: z.number(),
   trace: z.object({
-    events: z.array(z.looseObject({ id: z.string(), kind: z.string() })),
+    view: z.optional(
+      z.object({
+        maxString: z.number(),
+        budgetBytes: z.optional(z.number()),
+        withinBudget: z.optional(z.boolean()),
+      }),
+    ),
+    events: z.array(z.looseObject({ id: z.string(), kind: z.string(), payload: z.looseObject({}) })),
   }),
+})
+const traceEventValueSchema = z.object({
+  id: z.string(),
+  kind: z.string(),
+  payload: z.looseObject({ output: z.optional(z.string()) }),
+  original: z.optional(z.unknown()),
 })
 const profilePkgSchema = z.object({
   dependencies: z.optional(z.record(z.string(), z.string())),
@@ -39,8 +57,12 @@ export function parseOpenTraceId(res: HttpResponse): string {
   return z.parse(openValueSchema, parseRpcOk(res)).traceId
 }
 
+function parseTraceView(res: HttpResponse) {
+  return z.parse(traceViewValueSchema, parseRpcOk(res))
+}
+
 export function parseTraceViewEvents(res: HttpResponse) {
-  return z.parse(traceViewValueSchema, parseRpcOk(res)).trace.events
+  return parseTraceView(res).trace.events
 }
 
 export async function assertProfileHasNoPlugin(dshHome: string): Promise<void> {
@@ -53,7 +75,7 @@ export async function assertProfileHasNoPlugin(dshHome: string): Promise<void> {
   }
 }
 
-export async function measureColdLargeViewStall(port: number, sessionId: string, cookie: string) {
+async function measureColdLargeViewStall(port: number, sessionId: string, cookie: string) {
   const baselineLatencies: number[] = []
   for (let i = 0; i < 3; i += 1) {
     const res = await rpcPost(port, '/api', 'session/list', { args: { _request: {} } }, { cookie })
@@ -78,17 +100,19 @@ export async function measureColdLargeViewStall(port: number, sessionId: string,
   }
 
   const [viewRes] = await Promise.all([loadPromise, runProbeLoop(), runProbeLoop()])
-  const events = parseTraceViewEvents(viewRes)
-  expect(events.length).toBeGreaterThanOrEqual(5_000)
+  const view = parseTraceView(viewRes)
+  expect(view.trace.events.length).toBeGreaterThanOrEqual(5_000)
   expect(probeLatencies.length).toBeGreaterThanOrEqual(2)
   const maxConcurrentMs = Math.max(...probeLatencies)
   return {
+    traceId,
+    view,
     baselineMs,
     maxConcurrentMs,
     stallMs: Math.max(0, maxConcurrentMs - baselineMs),
     probes: probeLatencies.length,
     viewLoadMs: viewRes.ms,
-    viewBytes: viewRes.text.length,
+    viewBytes: Buffer.byteLength(viewRes.text, 'utf8'),
   }
 }
 
@@ -173,6 +197,7 @@ export interface WorkspaceGeometry {
   readonly hasTopBar: boolean
   readonly hasHeading: boolean
   readonly hasEmbeddedHeader: boolean
+  readonly hasViewNotice: boolean
   readonly hasJumpButton: boolean
   readonly hasTimeline: boolean
   readonly hasLedger: boolean
@@ -230,6 +255,7 @@ export async function readWorkspaceGeometry(page: Page): Promise<WorkspaceGeomet
       hasTopBar: shadow?.querySelector('nav') !== null,
       hasHeading: shadow?.querySelector('h1') !== null,
       hasEmbeddedHeader: shadow?.querySelector('[data-testid="embedded-header"]') !== null,
+      hasViewNotice: shadow?.querySelector('[data-testid="view-notice"]') !== null,
       hasJumpButton: shadow?.querySelector('[data-testid="jump-to"]') !== null,
       hasTimeline: shadow?.querySelector('[data-testid="timeline-plot"]') !== null,
       hasLedger: ledger !== null,
@@ -310,4 +336,76 @@ export async function writeLightZhPatch(dshHome: string): Promise<void> {
 export async function cookieHeaderOf(ctx: BrowserContext): Promise<string> {
   const cookies = await ctx.cookies()
   return cookies.map(cookie => `${cookie.name}=${cookie.value}`).join('; ')
+}
+
+export async function verifyDsh7LargeStall(
+  port: number,
+  page: Page,
+  sessionId: string,
+  cookie: string,
+  stallBudgetMs: number,
+): Promise<{ stallMs: number }> {
+  const measured = await measureColdLargeViewStall(port, sessionId, cookie)
+  process.stdout.write(
+    `DSH-7 stall: baseline=${measured.baselineMs.toFixed(1)}ms maxConcurrent=${measured.maxConcurrentMs.toFixed(1)}ms stall=${measured.stallMs.toFixed(1)}ms probes=${measured.probes} viewLoad=${measured.viewLoadMs.toFixed(1)}ms viewBytes=${measured.viewBytes} budget=${stallBudgetMs}ms\n`,
+  )
+  await openSidebarSession(page, sessionId, { selectEstela: true })
+  const layout = await readWorkspaceGeometry(page)
+  expect(layout.hasError).toBe(false)
+  expect(layout.renderedRows).toBeGreaterThan(0)
+  expect(layout.renderedRows).toBeLessThan(100)
+  expect(layout.scrollHeight).toBeGreaterThan(layout.clientHeight * 3)
+  assertWorkspaceHeightBounds(layout)
+  return { stallMs: measured.stallMs }
+}
+
+export async function verifyDsh8LargeBudget(
+  port: number,
+  page: Page,
+  seeded: SeededLargeSession,
+  cookie: string,
+  stallBudgetMs: number,
+): Promise<{ stallMs: number; viewPayloadBytes: number }> {
+  const measured = await measureColdLargeViewStall(port, seeded.id, cookie)
+  const viewPayloadBytes = Buffer.byteLength(JSON.stringify(measured.view), 'utf8')
+  const viewInfo = measured.view.trace.view
+  process.stdout.write(
+    `DSH-8 budget & stall: decompressed=${seeded.decompressedBytes} compressed=${seeded.compressedBytes} events=${measured.view.trace.events.length} viewPayloadBytes=${viewPayloadBytes} maxString=${viewInfo?.maxString} withinBudget=${viewInfo?.withinBudget} stall=${measured.stallMs.toFixed(1)}ms probes=${measured.probes} viewLoad=${measured.viewLoadMs.toFixed(1)}ms budget=${stallBudgetMs}ms\n`,
+  )
+  expect(viewPayloadBytes).toBeLessThanOrEqual(VIEW_BUDGET_BYTES)
+  expect(viewInfo?.withinBudget).toBe(true)
+  expect(viewInfo?.maxString).toBeDefined()
+  expect(viewInfo!.maxString).toBeLessThan(4_096)
+  expect(viewInfo!.maxString).toBeGreaterThanOrEqual(256)
+
+  const longestInView = measured.view.trace.events.find(
+    event => event.kind === 'tool_result' && event.payload.callId === seeded.longest.callId,
+  )
+  expect(longestInView).toBeDefined()
+  expect(longestInView!.payload.$truncated).toEqual([['output']])
+  const cappedOutput = z.parse(z.string(), longestInView!.payload.output)
+  expect(cappedOutput.length).toBe(viewInfo!.maxString)
+  expect(cappedOutput).not.toContain(seeded.longest.tailMarker)
+
+  const fullRes = await rpcPost(
+    port,
+    CHANNEL,
+    'trace/event',
+    { traceId: measured.traceId, id: longestInView!.id },
+    { cookie },
+  )
+  const full = z.parse(traceEventValueSchema, parseRpcOk(fullRes))
+  expect(full.payload.output?.length).toBe(seeded.longest.length)
+  expect(full.payload.output).toContain(seeded.longest.tailMarker)
+  expect(full.original).toBeDefined()
+
+  await openSidebarSession(page, seeded.id, { selectEstela: true })
+  const layout = await readWorkspaceGeometry(page)
+  expect(layout.hasError).toBe(false)
+  expect(layout.hasViewNotice).toBe(true)
+  expect(layout.renderedRows).toBeGreaterThan(0)
+  expect(layout.renderedRows).toBeLessThan(100)
+  expect(layout.scrollHeight).toBeGreaterThan(layout.clientHeight * 3)
+  assertWorkspaceHeightBounds(layout)
+  return { stallMs: measured.stallMs, viewPayloadBytes }
 }
