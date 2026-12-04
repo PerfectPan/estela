@@ -61,17 +61,55 @@ export const workerRequestSchema = z.discriminatedUnion('type', [
 
 export type WorkerRequest = z.output<typeof workerRequestSchema>
 
-export type WorkerResponse =
-  | { readonly type: 'open-done'; readonly reqId: number; readonly cachedKeys: string[] }
-  | { readonly type: 'view-ok'; readonly reqId: number; readonly value: TraceViewResult; readonly cachedKeys: string[] }
-  | { readonly type: 'event-ok'; readonly reqId: number; readonly value: EventDetail; readonly cachedKeys: string[] }
-  | {
-      readonly type: 'error'
-      readonly reqId: number
-      readonly name: string
-      readonly message: string
-      readonly cachedKeys: string[]
-    }
+const shallowViewEnvelope = z.looseObject({
+  traceId: z.string(),
+  bytes: z.number(),
+  trace: z.looseObject({}),
+  summary: z.looseObject({}),
+})
+
+const traceViewBoundarySchema = z.custom<TraceViewResult>(value => {
+  const parsed = z.safeParse(shallowViewEnvelope, value)
+  return parsed.success && Array.isArray(parsed.data.trace.events)
+})
+
+const shallowEventEnvelope = z.looseObject({
+  id: z.string(),
+  kind: z.string(),
+  seq: z.number(),
+})
+
+const eventDetailBoundarySchema = z.custom<EventDetail>(value => z.safeParse(shallowEventEnvelope, value).success)
+
+export const workerResponseSchema = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('open-done'),
+    reqId: z.int(),
+    cachedKeys: z.array(z.string()),
+    view: z.optional(traceViewBoundarySchema),
+  }),
+  z.object({
+    type: z.literal('view-ok'),
+    reqId: z.int(),
+    value: traceViewBoundarySchema,
+    cachedKeys: z.array(z.string()),
+  }),
+  z.object({
+    type: z.literal('event-ok'),
+    reqId: z.int(),
+    value: eventDetailBoundarySchema,
+    cachedKeys: z.array(z.string()),
+  }),
+  z.object({
+    type: z.literal('error'),
+    reqId: z.int(),
+    name: z.string(),
+    message: z.string(),
+    cachedKeys: z.array(z.string()),
+  }),
+])
+
+export type WorkerResponse = z.output<typeof workerResponseSchema>
 
 /** Plain cloneable copy of `ResolvedSession` for `postMessage`. */
 export function cloneResolvedSession(session: ResolvedSession): ResolvedSession {

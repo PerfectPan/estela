@@ -1,0 +1,315 @@
+import { appendFile, cp, mkdir, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
+import { zstdCompressSync } from 'node:zlib'
+import { createEstelaCore } from '@rivus/estela-server/core'
+import { afterEach, describe, expect, it } from 'vite-plus/test'
+import * as z from 'zod/mini'
+import { createChannelHost } from '../src/host/channel.ts'
+import { mountHost } from '../src/host/mount.ts'
+import { createSessionRegistry } from '../src/host/sessions.ts'
+import { createWorkerTraceStore, type WorkerTraceStore } from '../src/host/worker-store.ts'
+import { seedSession } from './seed-session.mjs'
+import {
+  builtHostUrl,
+  bumpMtime,
+  createFakeHostContext,
+  createTempDirs,
+  dshSession,
+  eventSchema,
+  hostEntryUrl,
+  openSchema,
+  ownerPeer,
+  viewSchema,
+  withEstelaRedact,
+  zstdFixture,
+} from './worker-harness.ts'
+
+const temps = createTempDirs()
+const stores: WorkerTraceStore[] = []
+
+afterEach(async () => {
+  await Promise.allSettled(stores.splice(0).map(store => store.dispose()))
+  await temps.cleanup()
+})
+
+describe('dsh plugin worker TraceStore (#187)', () => {
+  it('spawns lazily, loads a 5,500-event zstd session off the main event loop, and terminates on dispose', async () => {
+    const root = await temps.make('dsh-worker-loop-')
+    const seeded = seedSession({
+      home: join(root, 'dsh'),
+      cwd: join(root, 'work'),
+      title: 'Worker loop check',
+      userText: 'worker loop marker',
+      repeats: 500,
+    })
+
+    const core = createEstelaCore({ redacts: true })
+    let registry!: ReturnType<typeof createSessionRegistry>
+    const workerStore = createWorkerTraceStore({
+      entryUrl: hostEntryUrl,
+      redacts: true,
+      home: root,
+      resolve: id => registry.resolve(id),
+    })
+    stores.push(workerStore)
+    registry = createSessionRegistry({
+      persistence: { stat: async () => ({ location: { kind: 'jsonl', path: seeded.logPath } }) },
+      fs: core.platform.fs,
+      store: workerStore,
+      redact: core.redact,
+    })
+    const channel = createChannelHost({ core: { store: workerStore, redact: core.redact }, sessions: registry })
+
+    // Spawns nothing at host creation or session/open.
+    expect(workerStore.isRunning()).toBe(false)
+    const opened = await channel.handler(
+      'session/open',
+      { sessionId: seeded.id },
+      new AbortController().signal,
+      ownerPeer,
+    )
+    expect(opened.ok).toBe(true)
+    expect(workerStore.isRunning()).toBe(false)
+    if (!opened.ok) {
+      return
+    }
+    const { traceId } = z.parse(openSchema, opened.value)
+
+    // Measure main-thread timer jitter during cold trace/view (worker does ~250ms CPU off-thread).
+    let lastTick = performance.now()
+    let maxGapMs = 0
+    let ticks = 0
+    const timer = setInterval(() => {
+      const now = performance.now()
+      maxGapMs = Math.max(maxGapMs, now - lastTick)
+      lastTick = now
+      ticks += 1
+    }, 5)
+
+    const viewRes = await channel.handler('trace/view', { traceId }, new AbortController().signal, ownerPeer)
+    maxGapMs = Math.max(maxGapMs, performance.now() - lastTick)
+    clearInterval(timer)
+
+    expect(viewRes.ok).toBe(true)
+    expect(workerStore.isRunning()).toBe(true)
+    expect(workerStore.cachedKeys()).toEqual([traceId])
+    // Timer ticks must keep firing while the worker loads and redacts 5,500 events.
+    expect(ticks).toBeGreaterThanOrEqual(5)
+    expect(maxGapMs).toBeLessThan(150)
+
+    if (viewRes.ok) {
+      const view = z.parse(viewSchema, viewRes.value)
+      expect(view.trace.events.length).toBeGreaterThanOrEqual(5_000)
+      const firstId = view.trace.events[0]!.id
+      const ev = await channel.handler('trace/event', { traceId, id: firstId }, new AbortController().signal, ownerPeer)
+      expect(ev.ok).toBe(true)
+      if (ev.ok) {
+        expect(z.parse(eventSchema, ev.value).original).toBeDefined()
+      }
+    }
+
+    channel.dispose()
+    await workerStore.dispose()
+    expect(workerStore.isRunning()).toBe(false)
+  })
+
+  it('syncs cachedKeys across 3-slot eviction, detects stale files, keeps zstd appends readable, and honors ESTELA_REDACT', async () => {
+    const root = await temps.make('dsh-worker-stale-')
+    const home = join(root, 'fake-worker-home')
+    await mkdir(home, { recursive: true })
+    const files: string[] = []
+    for (let index = 0; index < 4; index += 1) {
+      const dir = join(home, `s-${index}`)
+      await mkdir(dir, { recursive: true })
+      const file = join(dir, 'session.v4.jsonl')
+      await writeFile(file, dshSession(`ws-${index}`, [`secret path ${home}/file-${index}.ts`], home))
+      files.push(file)
+    }
+    const zstdFile = join(home, 'zstd/session.v4.jsonl.zstd')
+    await mkdir(dirname(zstdFile), { recursive: true })
+    await cp(zstdFixture, zstdFile)
+
+    const persistence = {
+      stat: async (id: string) => {
+        if (id === 'zstd') {
+          return { location: { kind: 'jsonl' as const, path: zstdFile } }
+        }
+        const file = files[Number(id)]
+        return file ? { location: { kind: 'jsonl' as const, path: file } } : undefined
+      },
+    }
+
+    await withEstelaRedact(undefined, async () => {
+      const harness = createFakeHostContext(persistence)
+      mountHost(harness.ctx, { workerEntry: hostEntryUrl, workerHome: home })
+      try {
+        // Load 4 sessions so session 0 is evicted from the worker's 3-slot TraceStore cache.
+        let id0 = ''
+        let eventId0 = ''
+        for (let index = 0; index < 4; index += 1) {
+          const opened = await harness.call('session/open', { sessionId: String(index) })
+          expect(opened.ok).toBe(true)
+          if (!opened.ok) {
+            return
+          }
+          const { traceId } = z.parse(openSchema, opened.value)
+          const view = await harness.call('trace/view', { traceId })
+          expect(view.ok).toBe(true)
+          if (view.ok) {
+            const text = JSON.stringify(view.value)
+            expect(text).not.toContain(home)
+            expect(text).toContain(`~/file-${index}.ts`)
+            if (index === 0) {
+              id0 = traceId
+              eventId0 = z.parse(viewSchema, view.value).trace.events[0]!.id
+            }
+          }
+        }
+
+        // Mutate evicted session 0 -> main thread's synced cachedKeys sees eviction and returns estela/stale.
+        await writeFile(files[0]!, dshSession('ws-0', ['changed after eviction'], home))
+        await bumpMtime(files[0]!, 5000)
+        const stale = await harness.call('trace/event', { traceId: id0, id: eventId0 })
+        expect(stale.ok).toBe(false)
+        if (!stale.ok) {
+          expect(stale.error.code).toBe('estela/stale')
+        }
+
+        // Cached zstd session stays readable after a valid frame append.
+        const openZ = await harness.call('session/open', { sessionId: 'zstd' })
+        expect(openZ.ok).toBe(true)
+        if (!openZ.ok) {
+          return
+        }
+        const zTraceId = z.parse(openSchema, openZ.value).traceId
+        const viewZ = await harness.call('trace/view', { traceId: zTraceId })
+        expect(viewZ.ok).toBe(true)
+        if (!viewZ.ok) {
+          return
+        }
+        const helloEvent = z
+          .parse(viewSchema, viewZ.value)
+          .trace.events.find(ev => JSON.stringify(ev.payload).includes('hello'))
+        expect(helloEvent).toBeDefined()
+        await appendFile(
+          zstdFile,
+          zstdCompressSync(
+            Buffer.from(
+              `${JSON.stringify({
+                type: 'user/message',
+                seq: 9,
+                time: 1767225609000,
+                data: {
+                  role: 'user',
+                  content: [{ type: 'text', text: 'appended' }],
+                  source: { kind: 'user' },
+                  id: 'u-app',
+                },
+              })}\n`,
+            ),
+          ),
+        )
+        await bumpMtime(zstdFile, 3000)
+        const eventAfterAppend = await harness.call('trace/event', { traceId: zTraceId, id: helloEvent!.id })
+        expect(eventAfterAppend.ok).toBe(true)
+        if (eventAfterAppend.ok) {
+          expect(z.parse(eventSchema, eventAfterAppend.value).original).toBeDefined()
+        }
+      } finally {
+        await harness.dispose()
+      }
+    })
+
+    // With ESTELA_REDACT=0, the worker propagates redacts=false and keeps raw paths intact.
+    await withEstelaRedact('0', async () => {
+      const harness = createFakeHostContext(persistence)
+      mountHost(harness.ctx, { workerEntry: hostEntryUrl, workerHome: home })
+      try {
+        const opened = await harness.call('session/open', { sessionId: '1' })
+        expect(opened.ok).toBe(true)
+        if (!opened.ok) {
+          return
+        }
+        const { traceId } = z.parse(openSchema, opened.value)
+        const view = await harness.call('trace/view', { traceId })
+        expect(view.ok).toBe(true)
+        if (view.ok) {
+          expect(JSON.stringify(view.value)).toContain(`${home}/file-1.ts`)
+        }
+      } finally {
+        await harness.dispose()
+      }
+    })
+  })
+
+  it('serves bursts of 40 concurrent cold views past the 32-session window and 3-slot cache without eviction errors', async () => {
+    const root = await temps.make('dsh-worker-burst-')
+    const count = 40
+    const files: string[] = []
+    for (let index = 0; index < count; index += 1) {
+      const dir = join(root, `b-${index}`)
+      await mkdir(dir, { recursive: true })
+      const file = join(dir, 'session.v4.jsonl')
+      await writeFile(file, dshSession(`burst-${index}`, [`burst message ${index}`], root))
+      files.push(file)
+    }
+
+    const sessions = new Map<string, { key: string; target: { path: string } }>()
+    files.forEach((file, index) => {
+      const id = `burst-trace-${index}`
+      sessions.set(id, { key: id, target: { path: file } })
+    })
+    const workerStore = createWorkerTraceStore({
+      entryUrl: hostEntryUrl,
+      redacts: true,
+      home: root,
+      resolve: id => sessions.get(id),
+    })
+    stores.push(workerStore)
+
+    const views = await Promise.all(
+      [...sessions.keys()].map(async (traceId, index) => {
+        const handle = await workerStore.open(traceId)
+        try {
+          await handle.done
+          const view = await workerStore.view(traceId)
+          expect(view.traceId).toBe(traceId)
+          expect(JSON.stringify(view.trace.events)).toContain(`burst message ${index}`)
+          return view
+        } finally {
+          handle.release()
+        }
+      }),
+    )
+
+    expect(views).toHaveLength(count)
+    expect(workerStore.cachedKeys().length).toBeLessThanOrEqual(3)
+    await workerStore.dispose()
+  })
+
+  it('runs the built dist/host.mjs bundle itself as the worker entry when spawned', async () => {
+    const root = await temps.make('dsh-worker-bundle-')
+    const file = join(root, 'session.v4.jsonl')
+    await writeFile(file, dshSession('bundle', ['from built host'], root))
+
+    const harness = createFakeHostContext({
+      stat: async () => ({ location: { kind: 'jsonl', path: file } }),
+    })
+    mountHost(harness.ctx, { workerEntry: builtHostUrl, workerHome: root })
+    try {
+      const opened = await harness.call('session/open', { sessionId: 'bundle' })
+      expect(opened.ok).toBe(true)
+      if (!opened.ok) {
+        return
+      }
+      const { traceId } = z.parse(openSchema, opened.value)
+      const view = await harness.call('trace/view', { traceId })
+      expect(view.ok).toBe(true)
+      if (view.ok) {
+        expect(JSON.stringify(view.value)).toContain('from built host')
+      }
+    } finally {
+      await harness.dispose()
+    }
+  })
+})

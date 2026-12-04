@@ -1,8 +1,10 @@
 import { Worker } from 'node:worker_threads'
 import type { EventDetail, LoadHandle, ResolvedSession, TraceViewResult } from '@rivus/estela-rpc/trace-store'
+import * as z from 'zod/mini'
 import {
   cloneResolvedSession,
   WORKER_MARKER,
+  workerResponseSchema,
   type HostTraceStore,
   type WorkerBootstrap,
   type WorkerRequest,
@@ -24,7 +26,12 @@ export interface WorkerTraceStore extends HostTraceStore {
 }
 
 type PendingCall =
-  | { readonly kind: 'open'; readonly resolve: () => void; readonly reject: (error: Error) => void }
+  | {
+      readonly kind: 'open'
+      readonly traceId: string
+      readonly resolve: () => void
+      readonly reject: (error: Error) => void
+    }
   | {
       readonly kind: 'view'
       readonly resolve: (value: TraceViewResult) => void
@@ -52,6 +59,7 @@ export function createWorkerTraceStore(options: WorkerTraceStoreOptions): Worker
   let cachedKeys: string[] = []
   const pending = new Map<number, PendingCall>()
   const openHolds = new Set<number>()
+  const prefetchedViews = new Map<number, { readonly traceId: string; readonly view: TraceViewResult }>()
 
   function syncRef(): void {
     if (!worker) {
@@ -68,10 +76,21 @@ export function createWorkerTraceStore(options: WorkerTraceStoreOptions): Worker
     const entries = [...pending.values()]
     pending.clear()
     openHolds.clear()
+    prefetchedViews.clear()
     cachedKeys = []
     for (const entry of entries) {
       entry.reject(error)
     }
+  }
+
+  function consumePrefetchedView(traceId: string): TraceViewResult | undefined {
+    for (const [reqId, entry] of prefetchedViews) {
+      if (entry.traceId === traceId) {
+        prefetchedViews.delete(reqId)
+        return entry.view
+      }
+    }
+    return undefined
   }
 
   function handleMessage(message: WorkerResponse): void {
@@ -85,12 +104,16 @@ export function createWorkerTraceStore(options: WorkerTraceStoreOptions): Worker
 
     if (message.type === 'error') {
       openHolds.delete(message.reqId)
+      prefetchedViews.delete(message.reqId)
       syncRef()
       call.reject(namedError(message.name, message.message))
       return
     }
     syncRef()
     if (message.type === 'open-done' && call.kind === 'open') {
+      if (message.view !== undefined && openHolds.has(message.reqId)) {
+        prefetchedViews.set(message.reqId, { traceId: call.traceId, view: message.view })
+      }
       call.resolve()
       return
     }
@@ -119,11 +142,18 @@ export function createWorkerTraceStore(options: WorkerTraceStoreOptions): Worker
     }
     const created = new Worker(new URL(options.entryUrl), { workerData: bootstrap })
     worker = created
-    created.on('message', (message: WorkerResponse) => {
+    created.on('message', (raw: unknown) => {
       if (worker !== created) {
         return
       }
-      handleMessage(message)
+      const parsed = z.safeParse(workerResponseSchema, raw)
+      if (!parsed.success) {
+        worker = undefined
+        failAllPending(new Error('the session could not be read'))
+        void created.terminate().catch(() => {})
+        return
+      }
+      handleMessage(parsed.data)
     })
     created.on('error', () => {
       if (worker !== created) {
@@ -173,7 +203,7 @@ export function createWorkerTraceStore(options: WorkerTraceStoreOptions): Worker
       let released = false
 
       const done = new Promise<void>((resolve, reject) => {
-        pending.set(reqId, { kind: 'open', resolve, reject })
+        pending.set(reqId, { kind: 'open', traceId, resolve, reject })
       })
       // Marked handled: a released holder may never await `done`, matching `TraceStore`.
       done.catch(() => {})
@@ -191,7 +221,8 @@ export function createWorkerTraceStore(options: WorkerTraceStoreOptions): Worker
           }
           released = true
           openHolds.delete(reqId)
-          if (worker === active && !disposed) {
+          prefetchedViews.delete(reqId)
+          if (pending.has(reqId) && worker === active && !disposed) {
             post(active, { type: 'release', reqId })
           } else {
             syncRef()
@@ -201,6 +232,10 @@ export function createWorkerTraceStore(options: WorkerTraceStoreOptions): Worker
     },
 
     async view(traceId: string): Promise<TraceViewResult> {
+      const prefetched = consumePrefetchedView(traceId)
+      if (prefetched !== undefined) {
+        return prefetched
+      }
       const session = requireSession(traceId)
       const active = ensureWorker()
       const reqId = nextReqId++

@@ -5,6 +5,7 @@ import { createEstelaCore } from '@rivus/estela-server/core'
 import { afterEach, describe, expect, it } from 'vite-plus/test'
 import * as z from 'zod/mini'
 import { seedLargeSession } from './seed-large-session.mjs'
+import { encodeWorkspaceDir } from './seed-session.mjs'
 
 const VIEW_BUDGET_BYTES = 12 * 1000 * 1000
 
@@ -60,5 +61,51 @@ describe('seedLargeSession (#198 DSH-8 generator)', () => {
     expect(fullOutput.length).toBe(seeded.longest.length)
     expect(fullOutput).toContain(seeded.longest.tailMarker)
     expect(full.original).toBeDefined()
+  })
+
+  it('always emits turn 1 and validates longestOutputBytes even for tiny targetBytes', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-large-small-'))
+    dirs.push(root)
+
+    expect(() =>
+      seedLargeSession({
+        home: join(root, 'dsh-invalid'),
+        cwd: join(root, 'work-invalid'),
+        targetBytes: 100,
+        longestOutputBytes: 4_096,
+      }),
+    ).toThrow(/longestOutputBytes/)
+
+    const seeded = seedLargeSession({
+      home: join(root, 'dsh'),
+      cwd: join(root, 'work'),
+      targetBytes: 100,
+    })
+
+    expect(seeded.turns).toBe(1)
+    expect(seeded.decompressedBytes).toBeGreaterThanOrEqual(seeded.longest.length)
+
+    const traceId = 'tiny-large-dsh'
+    const core = createEstelaCore({
+      redacts: true,
+      resolve: id => (id === traceId ? { key: traceId, target: { path: seeded.logPath } } : undefined),
+    })
+    const view = await core.store.view(traceId)
+    const longestInView = view.trace.events.find(
+      event => event.kind === 'tool_result' && event.payload.callId === seeded.longest.callId,
+    )
+    expect(longestInView).toBeDefined()
+    const full = await core.store.event(traceId, longestInView!.id)
+    const fullOutput = z.parse(z.string(), full.kind === 'tool_result' ? full.payload.output : '')
+    expect(fullOutput.length).toBe(seeded.longest.length)
+    expect(fullOutput).toContain(seeded.longest.tailMarker)
+  })
+
+  it('encodes POSIX and Windows workspace paths without path separators or drive colons', () => {
+    expect(encodeWorkspaceDir('/tmp/work')).toBe('--tmp-work--')
+    expect(encodeWorkspaceDir('D:\\temp\\work')).toBe('--D-temp-work--')
+    expect(encodeWorkspaceDir('C:\\Users\\runner\\AppData\\Local\\Temp\\work')).toBe(
+      '--C-Users-runner-AppData-Local-Temp-work--',
+    )
   })
 })

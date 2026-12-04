@@ -365,14 +365,14 @@ export async function verifyDsh8LargeBudget(
   seeded: SeededLargeSession,
   cookie: string,
   stallBudgetMs: number,
-): Promise<{ stallMs: number; viewPayloadBytes: number }> {
+): Promise<{ stallMs: number; viewBytes: number }> {
   const measured = await measureColdLargeViewStall(port, seeded.id, cookie)
-  const viewPayloadBytes = Buffer.byteLength(JSON.stringify(measured.view), 'utf8')
   const viewInfo = measured.view.trace.view
   process.stdout.write(
-    `DSH-8 budget & stall: decompressed=${seeded.decompressedBytes} compressed=${seeded.compressedBytes} events=${measured.view.trace.events.length} viewPayloadBytes=${viewPayloadBytes} maxString=${viewInfo?.maxString} withinBudget=${viewInfo?.withinBudget} stall=${measured.stallMs.toFixed(1)}ms probes=${measured.probes} viewLoad=${measured.viewLoadMs.toFixed(1)}ms budget=${stallBudgetMs}ms\n`,
+    `DSH-8 budget & stall: decompressed=${seeded.decompressedBytes} compressed=${seeded.compressedBytes} events=${measured.view.trace.events.length} viewBytes=${measured.viewBytes} traceBytes=${measured.view.bytes} maxString=${viewInfo?.maxString} withinBudget=${viewInfo?.withinBudget} stall=${measured.stallMs.toFixed(1)}ms probes=${measured.probes} viewLoad=${measured.viewLoadMs.toFixed(1)}ms budget=${stallBudgetMs}ms\n`,
   )
-  expect(viewPayloadBytes).toBeLessThanOrEqual(VIEW_BUDGET_BYTES)
+  // Check the actual full UTF-8 HTTP RPC response bytes reaching the browser against the 12 MB budget.
+  expect(measured.viewBytes).toBeLessThanOrEqual(VIEW_BUDGET_BYTES)
   expect(viewInfo?.withinBudget).toBe(true)
   expect(viewInfo?.maxString).toBeDefined()
   expect(viewInfo!.maxString).toBeLessThan(4_096)
@@ -407,5 +407,5 @@ export async function verifyDsh8LargeBudget(
   expect(layout.renderedRows).toBeLessThan(100)
   expect(layout.scrollHeight).toBeGreaterThan(layout.clientHeight * 3)
   assertWorkspaceHeightBounds(layout)
-  return { stallMs: measured.stallMs, viewPayloadBytes }
+  return { stallMs: measured.stallMs, viewBytes: measured.viewBytes }
 }

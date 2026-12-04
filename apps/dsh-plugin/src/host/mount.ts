@@ -54,7 +54,17 @@ export function mountHost(ctx: HostContext, options: MountHostOptions = {}): voi
     const unregister = rpc.handle(CHANNEL, channel.handler)
     return async () => {
       channel.dispose()
-      await Promise.allSettled([unregister?.(), workerStore?.dispose()])
+      try {
+        await unregister?.()
+      } catch {
+        // Keep disposal fault-contained: an unregister error must not leak the worker or reach dsh.
+      } finally {
+        try {
+          await workerStore?.dispose()
+        } catch {
+          // Worker termination must never throw into dsh.
+        }
+      }
     }
   }, '@rivus/dsh-estela: /estela rpc channel')
 }

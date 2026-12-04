@@ -100,6 +100,11 @@ export function seedLargeSession(options) {
   if (!Number.isFinite(targetBytes) || targetBytes <= 0) {
     throw new Error(`targetBytes must be a positive number, got ${String(targetBytes)}`)
   }
+  if (!Number.isFinite(longestOutputBytes) || longestOutputBytes <= REGULAR_OUTPUT_BYTES) {
+    throw new Error(
+      `longestOutputBytes must exceed the regular ${REGULAR_OUTPUT_BYTES}-byte output length, got ${String(longestOutputBytes)}`,
+    )
+  }
   mkdirSync(rawCwd, { recursive: true })
   const cwd = realpathSync(rawCwd)
   const now = Date.now() - 2 * 60 * 1000
@@ -126,9 +131,9 @@ export function seedLargeSession(options) {
   let turn = 0
   let longOutputs = 0
   let lastPromptAt = now
-  let longest = {
+  const longest = {
     callId: 'call-t1-0',
-    length: Math.max(longestOutputBytes, TAIL_MARKER.length + 16),
+    length: Math.max(Math.floor(longestOutputBytes), TAIL_MARKER.length + 16),
     tailMarker: TAIL_MARKER,
   }
 
@@ -180,7 +185,7 @@ export function seedLargeSession(options) {
       }),
     ]
 
-    while (decompressedBytes < targetBytes) {
+    do {
       turn += 1
       const step = 1
       const promptTime = now + seq + 2
@@ -267,7 +272,7 @@ export function seedLargeSession(options) {
         writeFrame(batch)
         batch = []
       }
-    }
+    } while (decompressedBytes < targetBytes)
 
     batch.push(nextRecord('session/title', { title, messageSeqs: [], source: { kind: 'user' } }))
     writeFrame(batch)

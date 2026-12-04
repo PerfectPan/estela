@@ -19,6 +19,11 @@ interface TrackedHold {
   handle?: LoadHandle
 }
 
+/** Reads `entry.released` without TypeScript narrowing a pre-await `false` across `await`. */
+function isReleased(entry: TrackedHold): boolean {
+  return entry.released
+}
+
 function createCoreForWorker(bootstrap: WorkerBootstrap, resolve: (traceId: string) => ResolvedSession | undefined) {
   if (bootstrap.home === undefined) {
     return createEstelaCore({ redacts: bootstrap.redacts, resolve })
@@ -42,9 +47,7 @@ function runWorker(bootstrap: WorkerBootstrap): void {
   const holds = new Map<number, TrackedHold>()
   const core = createCoreForWorker(bootstrap, traceId => sessions.get(traceId))
 
-  function rememberSession(traceId: string, session: ResolvedSession): void {
-    sessions.delete(traceId)
-    sessions.set(traceId, session)
+  function pruneSessions(): void {
     if (sessions.size <= MAX_WORKER_SESSIONS) {
       return
     }
@@ -59,8 +62,11 @@ function runWorker(bootstrap: WorkerBootstrap): void {
   }
 
   function pinSession(traceId: string, session: ResolvedSession): () => void {
-    rememberSession(traceId, session)
+    // Pin before inserting and pruning so concurrent bursts past MAX_WORKER_SESSIONS never evict the incoming id.
     pinCounts.set(traceId, (pinCounts.get(traceId) ?? 0) + 1)
+    sessions.delete(traceId)
+    sessions.set(traceId, session)
+    pruneSessions()
     let done = false
     return () => {
       if (done) {
@@ -70,6 +76,7 @@ function runWorker(bootstrap: WorkerBootstrap): void {
       const next = (pinCounts.get(traceId) ?? 1) - 1
       if (next <= 0) {
         pinCounts.delete(traceId)
+        pruneSessions()
       } else {
         pinCounts.set(traceId, next)
       }
@@ -93,16 +100,30 @@ function runWorker(bootstrap: WorkerBootstrap): void {
     try {
       const handle = await core.store.open(req.traceId)
       entry.handle = handle
-      if (entry.released) {
+      if (isReleased(entry)) {
         holds.delete(req.reqId)
         handle.release()
       }
       await handle.done
-      reply({ type: 'open-done', reqId: req.reqId, cachedKeys: core.store.cachedKeys() })
+      if (isReleased(entry)) {
+        reply({ type: 'open-done', reqId: req.reqId, cachedKeys: core.store.cachedKeys() })
+        return
+      }
+      // Build the view before replying so concurrent cold loads cannot evict the 3-entry cache across a round trip.
+      const view = await core.store.view(req.traceId)
+      if (isReleased(entry)) {
+        reply({ type: 'open-done', reqId: req.reqId, cachedKeys: core.store.cachedKeys() })
+        return
+      }
+      reply({ type: 'open-done', reqId: req.reqId, view, cachedKeys: core.store.cachedKeys() })
     } catch (error) {
-      holds.delete(req.reqId)
       replyError(req.reqId, error)
     } finally {
+      holds.delete(req.reqId)
+      if (!isReleased(entry)) {
+        entry.released = true
+        entry.handle?.release()
+      }
       unpin()
     }
   }

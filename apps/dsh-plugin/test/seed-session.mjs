@@ -19,7 +19,8 @@ function compressFrame(lines) {
 }
 
 export function encodeWorkspaceDir(cwd) {
-  return `--${cwd.slice(1).replaceAll('/', '-')}--`
+  const normalized = cwd.replaceAll('\\', '/').replace(/^\/+/, '').replaceAll(':', '')
+  return `--${normalized.replaceAll('/', '-')}--`
 }
 
 function loadPlainFixtureEvents() {
