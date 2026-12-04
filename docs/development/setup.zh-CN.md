@@ -1,6 +1,6 @@
 > 中文阅读版。以英文原文 docs/development/setup.md 为准。
 
-<!-- source-blob: 078a6246031c8c5c388fe1871369c5a92c463a3f -->
+<!-- source-blob: 7310e30116ac1be1006a4e532a98bffb4717f07e -->
 
 # 开发
 
@@ -119,7 +119,7 @@ pnpm pack --pack-destination /tmp  # the tarball; `files` ships dist (with THIRD
 | S14 | `zh-CN` 浏览器获取中文标签与日期格式且会话内容保持不变；切换为英文在刷新页面后保持不变 | e2e |
 | S15 | 将 `build` 管道输出到文件时，写入纯文本行，不含转义序列也不含主目录路径 | smoke |
 | S16 | 在终端中运行 `--pick`：输入标题的一部分并按 Enter 打开该会话 | smoke |
-| S17 | 不带路径运行 `mcp` 会列出带有命名输入属性的七个工具，并能依次串联列表、摘要、轮次、请求、重建和获取事件直至找到失败的工具结果（见 [MCP 工具](../guide/mcp.zh-CN.md)） | smoke、`packages/server/test/agent-tools.test.ts` |
+| S17 | 不带路径运行 `mcp` 会列出带有命名输入属性的十个工具，并能依次串联列表、摘要、轮次、请求、事件列表、重建、上下文对比、费用和获取事件直至找到失败的工具结果（见 [MCP 工具](../guide/mcp.zh-CN.md)） | smoke、`packages/server/test/agent-tools.test.ts` |
 | S18 | 在设置 `ESTELA_REDACT=0` 时，恶意会话上的 MCP 工具结果仍不包含主目录路径，也不按原样返回不安全 id（而是返回 `@e0`） | smoke、`packages/server/test/agent-tools.test.ts` |
 | S19 | `mcp --no-index` 提供会话目录（列表与搜索）而不创建、读取或写入会话索引 | smoke、`apps/cli/test/cli-smoke.test.ts` |
 

@@ -1,6 +1,6 @@
 # MCP tools reference
 
-Audience: someone who writes an MCP client against `estela mcp`, or changes the tools. This page lists each tool's input schema and result fields as the code in `packages/server/src/agent-tools/` defines them (`inputs.ts`, `session-list.ts`, `trace-reads.ts`, `event-read.ts`, `bounds.ts`, `register.ts`). How to set the server up is in the [MCP guide](../guide/mcp.md); what semver covers is in [Public interface](public-interface.md#mcp-tools).
+Audience: someone who writes an MCP client against `estela mcp`, or changes the tools. This page lists each tool's input schema and result fields as the code in `packages/server/src/agent-tools/` defines them (`inputs.ts`, `session-list.ts`, `trace-reads.ts`, `event-list.ts`, `event-read.ts`, `context-diff.ts`, `session-cost.ts`, `bounds.ts`, `register.ts`). How to set the server up is in the [MCP guide](../guide/mcp.md); what semver covers is in [Public interface](public-interface.md#mcp-tools).
 
 ## Conventions
 
@@ -23,15 +23,18 @@ Audience: someone who writes an MCP client against `estela mcp`, or changes the 
 | | `since` | date `YYYY-MM-DD` (00:00 UTC) or date-time with `Z` or an offset; sessions active at or after it | |
 | | `until` | same format; sessions that started at or before it (last activity when no start is recorded) | |
 | | `hasCompaction`, `hasFailedTools` | boolean; `true`: at least one; `false`: the count is recorded and is 0 | |
-| | `offset` | integer 0–100000 | 0 |
+| | `offset` | integer ≥ 0 | 0 |
 | | `limit` | integer 1–50 | 20 |
 | `estela_search_sessions` | `query` (required) | string, 1–200; matched in titles and the user's own prompts, ignoring case | |
 | | every `estela_list_sessions` property | | |
 | `estela_session_summary` | `traceId` | string, 1–200 | `current` |
 | `estela_list_turns` | `traceId`, `offset`, `limit` | `limit` integer 1–100 | `limit` 20 |
-| `estela_list_requests` | `traceId`, `lane` (string ≤ 200, a lane id), `turn` (integer 0–100000, a turn `index`), `offset`, `limit` | `limit` integer 1–200 | `limit` 50 |
+| `estela_list_requests` | `traceId`, `lane` (string ≤ 200, a lane id), `turn` (integer ≥ 0, a turn `index`), `offset`, `limit` | `limit` integer 1–200 | `limit` 50 |
+| `estela_list_events` | `traceId`, `turn` (integer ≥ 0), `request` (string 1–200, a `request` event id), `lane` (string ≤ 200), `kind` (`user` \| `assistant` \| `reasoning` \| `tool_call` \| `tool_result` \| `request` \| `system` \| `compaction` \| `hook` \| `unknown`), `offset`, `limit` | `limit` integer 1–200 | `limit` 50 |
 | `estela_get_event` | `traceId`, `eventId` (required, string 1–200), `maxChars` (integer 256–20000), `original` (boolean) | | `maxChars` 2000, `original` false |
 | `estela_reconstruct` | `traceId`, `eventId` (required, string 1–200) | | |
+| `estela_diff_context` | `traceId`, `beforeEventId` (required, string 1–200), `afterEventId` (required, string 1–200, same lane; either order accepted) | | |
+| `estela_session_cost` | `traceId`, `groupBy` (`summary` \| `turn` \| `request`), `lane` (string ≤ 200), `turn` (integer ≥ 0), `offset`, `limit` | `limit` integer 1–200 | `groupBy` `summary`, `limit` 50 |
 
 `hasCompaction` and `hasFailedTools` never match a session whose agent does not record the count. When matching sessions are not counted yet, the tool asks for their counts first and waits up to 5 seconds; sessions still not counted are left out and counted in `unsummarized`.
 
@@ -74,6 +77,10 @@ A session item: `traceId`, `agent`, `title?`, `project?`, `cwd?`, `startedAt?`, 
 
 `{ traceId, total, offset, nextOffset?, requests }`. A request: `id` (the `request` event; pass it to `estela_reconstruct`), `ts`, `lane`, `turn?`, `model?`, `inputTokens?`, `outputTokens?`, `durationMs?`, `finishReason?`, `granularity?` (`turn` or `session` when the usage covers more than one model call), `eventIds` (the replies and tool calls it produced, at most 20), `eventCount`, `truncated?`.
 
+### `estela_list_events`
+
+`{ traceId, total, offset, nextOffset?, events }`. Events in trace order matching every provided filter (`turn`, `request`, `lane`, `kind`). An item: `id`, `seq`, `ts`, `kind`, `lane`, `turn?`, `requestId?`, `shadowedBy?`, plus kind-specific summary fields (`text?` on `user`/`assistant`/`reasoning`/`system`; `redacted?` on `reasoning`; `name?` and `callId?` on `tool_call`/`tool_result`; `isError?` and `exitCode?` on `tool_result`; `model?`, `finishReason?`, `inputTokens?`, `outputTokens?`, `durationMs?` on `request`; `trigger?`, `preTokens?`, `postTokens?` on `compaction`; `subtype?` on `system`/`hook`/`unknown`; `name?` and `exitCode?` on `hook`) and `truncated?`.
+
 ### `estela_get_event`
 
 `{ traceId, maxChars, event }`. `maxChars` is the cap actually used. The event: `id`, `seq`, `ts`, `kind`, `lane`, `parentId?`, `requestId?`, `shadowedBy?` (the compaction that removed it from the model's context), `source` (`{ file, line }`), `payload`, `original?` (the parsed log record, with `original: true`), `originalUnavailable?` (with `original: true`, why the record could not be read back), `truncated?`, `omitted?` (`original` and/or `payload`, left out to fit the bound; an omitted `payload` is returned as `{}`).
@@ -91,6 +98,34 @@ A session item: `traceId`, `agent`, `title?`, `project?`, `cwd?`, `startedAt?`, 
 | `visibleIds`, `visibleCount` | the last ids the model saw (nearest the event) and their total |
 | `removedIds`, `removedCount` | the last ids a compaction before the event removed, and their total |
 
+### `estela_diff_context`
+
+`{ traceId, lane, beforeId, afterId, compactionIds, compactionCount, entered, enteredCount, left, leftCount, compacted, compactedCount, slots, system, tools, inputTokens, truncated? }`
+
+| Field | Meaning |
+|---|---|
+| `beforeId`, `afterId` | the earlier and later event ids in trace order, whatever order the inputs were passed in |
+| `compactionIds`, `compactionCount` | compactions on `lane` between `beforeId` and `afterId` (inclusive of `afterId`) |
+| `entered`, `enteredCount` | events in a slot at `afterId` that were in no slot at `beforeId` |
+| `left`, `leftCount` | events in a slot at `beforeId` that are in no slot at `afterId` |
+| `compacted`, `compactedCount` | events hidden by compactions between `beforeId` and `afterId` |
+| `slots` | per-slot `{ name, change, before, after }`; when `change` is `compared`, adds `added`, `addedCount`, `removed`, `removedCount`, and `unchangedCount` |
+| `system` | `{ change }` (`unavailable`, `same`, or `changed`) |
+| `tools` | `{ change }` (`unavailable`, `same`, or `changed`, with `added`/`addedCount` and `removed`/`removedCount` when definitions carry names) |
+| `inputTokens` | `{ before?, after?, delta? }` from recorded `request.inputTokens` only |
+
+### `estela_session_cost`
+
+`{ traceId, pricesVersion, total, lanes, laneCount, turns?, turnTotal?, requests?, requestTotal?, offset?, nextOffset?, truncated? }`
+
+| Field | Meaning |
+|---|---|
+| `pricesVersion` | the bundled LiteLLM price snapshot version |
+| `total` | session list-price summary: `{ requests, priced, unpricedRequests, costUsd?, unpricedByReason?, unpricedModels?, shares?, cacheHitRate? }` (`costUsd` is absent when `priced` is 0; `0` when recorded tokens are 0) |
+| `lanes`, `laneCount` | per-lane `{ id, title?, ...CostSummary }`, at most 50 lanes (filtered to `lane` when given) |
+| `turns`, `turnTotal` | with `groupBy: "turn"`, paginated `{ index, promptEventId?, prompt?, ...CostSummary, truncated? }`; when `lane` is given, only turns with requests on that lane are included and each turn sums only that lane's requests |
+| `requests`, `requestTotal` | with `groupBy: "request"`, paginated `{ id, ts, lane, turn?, model?, status, costUsd?, shares?, unpricedReason?, unpricedModels?, truncated? }` |
+
 ## Bounds
 
 | Bound | Value |
@@ -101,9 +136,9 @@ A session item: `traceId`, `agent`, `title?`, `project?`, `cwd?`, `startedAt?`, 
 | Prompts, error reasons, paths | 300 characters |
 | Other recorded strings in lists and the summary | 128 characters |
 | Id lists inside an item | 20 ids |
-| Lanes in the summary | 50 |
+| Lanes in `estela_session_summary` and `estela_session_cost` | 50 |
 | `estela_get_event` strings | `maxChars`; if the result is still too large, `maxChars` is lowered in steps of 0.75 down to 256, then `original` and then `payload` are left out |
-| `estela_reconstruct` id lists | the last 100 ids of each list, halved further while the result is over the bound |
+| `estela_reconstruct` and `estela_diff_context` id lists | the last 100 ids of each list, halved further while the result is over the bound |
 
 Every recorded string is redacted before a tool cuts it, whatever `ESTELA_REDACT` says, so a tool's own cut never leaves part of a home path behind. A session title and a first prompt reach the tools already cut (a title at 80 characters, a first prompt at 500) before redaction; redaction also replaces a home path such a cut left partial at their end with `~`, in every spelling it knows ([Privacy](../guide/privacy.md)).
 
@@ -123,6 +158,8 @@ Estela's part of the message:
 | unknown agent | `unknown agent "<id>"; this server reads <ids>` |
 | unknown trace id | `unknown trace id: <id>; estela_list_sessions lists the trace ids, and "current" exists only when the server was started with a session` |
 | unknown event | `no event <id> in <traceId>` |
+| non-request event (`estela_list_events` `request`) | `event <id> is not a request in <traceId>; estela_list_requests lists the requests` |
+| different lanes (`estela_diff_context`) | `events <before> and <after> are on different lanes (<lane1> and <lane2>); estela_diff_context compares two events on one lane` |
 | unknown lane | `no lane <id> in <traceId>; estela_session_summary lists the lanes` |
 | a session that does not load | the load error |
 

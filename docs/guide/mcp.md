@@ -10,8 +10,8 @@ estela mcp --no-index  # every session, without reading or writing the session i
 estela mcp <session>   # one session
 ```
 
-- Without a session (and without `ESTELA_PATH`), the server reads every session the session browser would list, through the same [session index](privacy.md#the-session-index), and serves all seven tools. `--no-index` runs the catalog without reading or writing the index (summaries are computed on start, and `estela_search_sessions` covers titles and first prompts only).
-- With a session (or `ESTELA_PATH`), it serves that one session as `current` and only the five session tools; the list and search tools are absent. `--index` / `--no-index` has no effect in this mode.
+- Without a session (and without `ESTELA_PATH`), the server reads every session the session browser would list, through the same [session index](privacy.md#the-session-index), and serves all ten tools. `--no-index` runs the catalog without reading or writing the index (summaries are computed on start, and `estela_search_sessions` covers titles and first prompts only).
+- With a session (or `ESTELA_PATH`), it serves that one session as `current` and only the eight session tools; the list and search tools are absent. `--index` / `--no-index` has no effect in this mode.
 - stdout carries only MCP protocol messages; the ready line, warnings, and errors go to stderr. A session that cannot be loaded, or an index that fails to start, exits with status 1 before serving.
 
 ## Add it to an agent
@@ -71,8 +71,11 @@ Without pnpm, or on an older pnpm version, copy the `skills/estela` folder from 
 | `estela_session_summary` | One session's agent, title, times, recorded counts (and the counts its log does not record), capabilities, and lanes |
 | `estela_list_turns` | The turns in order, with their requests, tokens, failed tool results, and compactions |
 | `estela_list_requests` | The model requests, optionally of one lane or turn, with model, tokens, duration, and finish reason |
+| `estela_list_events` | Events in trace order, optionally filtered by turn, request, lane, or kind, with compact summaries |
 | `estela_get_event` | One event in full, optionally with the log record it came from |
 | `estela_reconstruct` | What the model saw at an event: the context slots, the recorded token counts, and the events a compaction removed |
+| `estela_diff_context` | What changed in the model's context between two events on the same lane: entered, left, compacted events, per-slot changes, prompt/tool changes, and input token delta |
+| `estela_session_cost` | List-price USD cost of recorded tokens: session total, per-lane totals, and optional per-turn or per-request breakdown with unpriced reasons and price snapshot version |
 
 Every tool is read-only and takes a JSON object with named properties. A typical walk: list or search sessions, take a `traceId`, read the summary, find the turn with a failed tool, list that turn's requests, and reconstruct at the request before the failure.
 
@@ -96,7 +99,7 @@ The causes and their texts are listed in the [reference](../reference/mcp-tools.
 
 ## Over HTTP from the local server
 
-`estela --mcp` also serves the same seven tools over HTTP at `/__estela/__mcp` on the local server. The one-time code that protects the browser page does not protect this route; a bearer token does. At startup Estela prints the route and the header a client sends:
+`estela --mcp` also serves the same ten tools over HTTP at `/__estela/__mcp` on the local server. The one-time code that protects the browser page does not protect this route; a bearer token does. At startup Estela prints the route and the header a client sends:
 
 ```text
 MCP: http://localhost:7392/__estela/__mcp

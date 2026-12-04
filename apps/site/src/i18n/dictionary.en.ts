@@ -103,7 +103,7 @@ export const en = {
         command: 'npx @rivus/estela build <path>',
         what: 'Writes the report of one session to one index.html.',
       },
-      { command: 'npx @rivus/estela mcp', what: 'MCP server over stdio: seven read-only tools over every session.' },
+      { command: 'npx @rivus/estela mcp', what: 'MCP server over stdio: ten read-only tools over every session.' },
     ],
   },
   elsewhere: {
@@ -123,7 +123,7 @@ export const en = {
       {
         name: 'MCP',
         command: 'npx @rivus/estela mcp',
-        body: 'Seven read-only tools over stdio, so an agent can find an earlier session and read what its model saw at a request.',
+        body: 'Ten read-only tools over stdio, so an agent can find an earlier session, inspect its events and cost, and read or diff what its model saw at a request.',
       },
     ],
   },

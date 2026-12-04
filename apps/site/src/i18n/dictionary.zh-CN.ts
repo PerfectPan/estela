@@ -99,7 +99,7 @@ export const zhCN = {
       { command: 'npx @rivus/estela <path>', what: '加载该会话，然后打开它的工作区。' },
       { command: 'npx @rivus/estela --pick', what: '在终端中搜索并选择会话。' },
       { command: 'npx @rivus/estela build <path>', what: '把一个会话的报告写成一个 index.html。' },
-      { command: 'npx @rivus/estela mcp', what: '通过 stdio 提供的 MCP 服务器：七个只读工具，覆盖全部会话。' },
+      { command: 'npx @rivus/estela mcp', what: '通过 stdio 提供的 MCP 服务器：十个只读工具，覆盖全部会话。' },
     ],
   },
   elsewhere: {
@@ -119,7 +119,7 @@ export const zhCN = {
       {
         name: 'MCP',
         command: 'npx @rivus/estela mcp',
-        body: '通过 stdio 提供七个只读工具，Agent 可以找到之前的会话，并读取某次请求时模型看到了什么。',
+        body: '通过 stdio 提供十个只读工具，Agent 可以找到之前的会话，查看事件与费用，并读取或对比某次请求时模型看到了什么。',
       },
     ],
   },

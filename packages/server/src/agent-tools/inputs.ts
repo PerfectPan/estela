@@ -1,3 +1,4 @@
+import type { TranscriptEventKind } from '@rivus/agent-kit/transcript'
 import * as z from 'zod/mini'
 
 /**
@@ -8,8 +9,23 @@ import * as z from 'zod/mini'
 
 const TRACE_ID = 'expected a trace id string from estela_list_sessions, or "current"'
 const EVENT_ID = 'expected a non-empty event id string'
-const OFFSET = 'expected an integer from 0 to 100000'
+const NON_NEGATIVE = 'expected a non-negative integer'
 const TIME = 'expected an ISO 8601 date, or a date-time with Z or an offset, such as 2026-11-01 or 2026-11-01T09:30:00Z'
+const EVENT_KINDS = [
+  'user',
+  'assistant',
+  'reasoning',
+  'tool_call',
+  'tool_result',
+  'request',
+  'system',
+  'compaction',
+  'hook',
+  'unknown',
+] as const
+const EVENT_KIND = `expected one of ${EVENT_KINDS.join(', ')}`
+const COST_GROUPS = ['summary', 'turn', 'request'] as const
+const COST_GROUP = `expected one of ${COST_GROUPS.join(', ')}`
 /**
  * A date alone (read as 00:00 UTC), or a date-time with its zone. `Date.parse` reads a date-time without a zone in
  * the server's local time, so that form is refused rather than guessed.
@@ -28,23 +44,30 @@ const traceId = z.optional(
     ),
 )
 
-const eventId = z
-  .string({ error: EVENT_ID })
-  .check(
-    z.minLength(1, { error: EVENT_ID }),
-    z.maxLength(200, { error: EVENT_ID }),
-    z.describe('An event id as another estela tool returned it, including the `@e<n>` form.'),
-  )
+function eventIdField(description: string) {
+  return z
+    .string({ error: EVENT_ID })
+    .check(z.minLength(1, { error: EVENT_ID }), z.maxLength(200, { error: EVENT_ID }), z.describe(description))
+}
+
+const eventId = eventIdField('An event id as another estela tool returned it, including the `@e<n>` form.')
+
+const eventKindSchema = z.enum(EVENT_KINDS, { error: EVENT_KIND }) satisfies z.ZodMiniType<
+  TranscriptEventKind,
+  TranscriptEventKind
+>
 
 /** An optional bounded integer: the field's error names the range, so the client sees one message for it. */
 function boundedInt(min: number, max: number, error: string, description: string) {
   return z.optional(z.int({ error }).check(z.gte(min, { error }), z.lte(max, { error }), z.describe(description)))
 }
 
-const offset = boundedInt(
-  0,
-  100_000,
-  OFFSET,
+/** An optional non-negative safe integer (`offset`, `turn`), so every `nextOffset` a tool returns is accepted back. */
+function nonNegativeInt(description: string) {
+  return z.optional(z.int({ error: NON_NEGATIVE }).check(z.gte(0, { error: NON_NEGATIVE }), z.describe(description)))
+}
+
+const offset = nonNegativeInt(
   'Skip this many items; pass the previous result’s `nextOffset` to read the next page. Default 0.',
 )
 
@@ -126,7 +149,7 @@ export const listRequestsInput = z.strictObject(
   {
     traceId,
     lane: text(200, 'Only requests on this lane (a lane id from estela_session_summary).'),
-    turn: boundedInt(0, 100_000, OFFSET, 'Only requests in this turn (`index` from estela_list_turns).'),
+    turn: nonNegativeInt('Only requests in this turn (`index` from estela_list_turns).'),
     offset,
     limit: limit(200, 50),
   },
@@ -149,6 +172,51 @@ export const getEventInput = z.strictObject(
   { error: 'expected an object' },
 )
 export const reconstructInput = z.strictObject({ traceId, eventId }, { error: 'expected an object' })
+export const listEventsInput = z.strictObject(
+  {
+    traceId,
+    turn: nonNegativeInt('Only events in this turn (`index` from estela_list_turns).'),
+    request: z.optional(
+      eventIdField(
+        'Only events of this model request (a request event id from estela_list_requests, including `@e<n>`).',
+      ),
+    ),
+    lane: text(200, 'Only events on this lane (a lane id from estela_session_summary).'),
+    kind: z.optional(eventKindSchema.check(z.describe('Only events of this kind.'))),
+    offset,
+    limit: limit(200, 50),
+  },
+  { error: 'expected an object' },
+)
+export const diffContextInput = z.strictObject(
+  {
+    traceId,
+    beforeEventId: eventIdField(
+      'First event id to compare (including `@e<n>`). The two ids may come in either order; the result runs from earlier to later.',
+    ),
+    afterEventId: eventIdField('Second event id to compare, on the same lane (including `@e<n>`).'),
+  },
+  { error: 'expected an object' },
+)
+export const sessionCostInput = z.strictObject(
+  {
+    traceId,
+    groupBy: z.optional(
+      z
+        .enum(COST_GROUPS, { error: COST_GROUP })
+        .check(
+          z.describe(
+            'Breakdown to include: "summary" (session total and lanes, default), "turn" (paginated turns), or "request" (paginated requests).',
+          ),
+        ),
+    ),
+    lane: text(200, 'Filter lanes, turns, or requests to this lane (a lane id from estela_session_summary).'),
+    turn: nonNegativeInt('Filter turns or requests to this turn (`index` from estela_list_turns).'),
+    offset,
+    limit: limit(200, 50),
+  },
+  { error: 'expected an object' },
+)
 
 /** The JSON Schema a tool advertises for `schema`: the parse schema's input side, without the `$schema` key. */
 export function inputJsonSchema(schema: z.ZodMiniType): Record<string, unknown> {

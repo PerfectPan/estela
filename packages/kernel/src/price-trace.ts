@@ -85,8 +85,10 @@ export interface CostTotal {
 /** Every request of a trace priced, with totals for the whole trace and per lane. */
 export interface TraceCost {
   version: string
-  /** By request event id. */
+  /** By request event id (last wins if a log repeats an event id). */
   requests: Map<string, RequestCost>
+  /** Every `request` event's cost, in `trace.events` order (aligned with `projectRequests(trace)`). */
+  byOrder: readonly RequestCost[]
   total: CostTotal
   /** By lane id; the main lane's total holds only its own requests. */
   lanes: Map<string, CostTotal>
@@ -294,10 +296,7 @@ export function priceRequest(trace: Trace, event: EventOf<'request'>, pricing: P
   return { ...priceFields(event.payload, pricing), eventId: event.id, laneId: laneOf(event, mainAgentId(trace)) }
 }
 
-/**
- * Totals of some request costs: priced sum, unpriced counts by reason, shares, and the cache hit rate.
- * @internal
- */
+/** Totals of some request costs: priced sum, unpriced counts by reason, shares, and the cache hit rate. */
 export function sumCosts(costs: Iterable<FieldsCost>): CostTotal {
   const total: CostTotal = {
     requests: 0,
@@ -345,6 +344,7 @@ export function sumCosts(costs: Iterable<FieldsCost>): CostTotal {
 
 /** Every `request` event priced, with the trace total and one total per lane that has requests. */
 export function priceTrace(trace: Trace, pricing: TracePricing): TraceCost {
+  const byOrder: RequestCost[] = []
   const requests = new Map<string, RequestCost>()
   const byLane = new Map<string, RequestCost[]>()
   for (const event of trace.events) {
@@ -352,6 +352,7 @@ export function priceTrace(trace: Trace, pricing: TracePricing): TraceCost {
       continue
     }
     const cost = priceRequest(trace, event, pricing.pricing)
+    byOrder.push(cost)
     requests.set(event.id, cost)
     const lane = byLane.get(cost.laneId)
     if (lane) {
@@ -363,7 +364,8 @@ export function priceTrace(trace: Trace, pricing: TracePricing): TraceCost {
   return {
     version: pricing.version,
     requests,
-    total: sumCosts(requests.values()),
+    byOrder,
+    total: sumCosts(byOrder),
     lanes: new Map([...byLane].map(([laneId, costs]) => [laneId, sumCosts(costs)])),
   }
 }

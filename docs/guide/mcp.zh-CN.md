@@ -1,6 +1,6 @@
 > 中文阅读版。以英文原文 docs/guide/mcp.md 为准。
 
-<!-- source-blob: 47902283aee972e5496160b6b7d6d5325120dc05 -->
+<!-- source-blob: 6e17c4c6f2979edb7855659e4863d837f7af4133 -->
 
 # MCP 工具
 
@@ -14,8 +14,8 @@ estela mcp --no-index  # every session, without reading or writing the session i
 estela mcp <session>   # one session
 ```
 
-- 不带会话参数（且未设置 `ESTELA_PATH`）时，服务器通过相同的[会话索引](privacy.zh-CN.md#会话索引)读取会话浏览器会列出的全部会话，并提供全部七个工具。`--no-index` 在不读写索引的情况下运行会话目录（启动时重新计算摘要，且 `estela_search_sessions` 仅搜索标题和首条提示词）。
-- 传入会话参数（或设置了 `ESTELA_PATH`）时，服务器仅将该会话作为 `current` 提供服务，并只提供五个会话内工具；列表和搜索工具不会出现。在此模式下 `--index` / `--no-index` 无效。
+- 不带会话参数（且未设置 `ESTELA_PATH`）时，服务器通过相同的[会话索引](privacy.zh-CN.md#会话索引)读取会话浏览器会列出的全部会话，并提供全部十个工具。`--no-index` 在不读写索引的情况下运行会话目录（启动时重新计算摘要，且 `estela_search_sessions` 仅搜索标题和首条提示词）。
+- 传入会话参数（或设置了 `ESTELA_PATH`）时，服务器仅将该会话作为 `current` 提供服务，并只提供八个会话内工具；列表和搜索工具不会出现。在此模式下 `--index` / `--no-index` 无效。
 - stdout 仅传输 MCP 协议消息；就绪行、警告和错误输出到 stderr。无法加载会话或索引启动失败时，服务会在提供服务前以状态码 1 退出。
 
 ## 接入代理
@@ -75,8 +75,11 @@ pnpm approve -g
 | `estela_session_summary` | 单个会话的代理、标题、时间、已记录的计数（以及日志未记录的计数）、能力和泳道 |
 | `estela_list_turns` | 按顺序列出轮次，含各自的请求、Token、失败的工具结果和上下文压缩 |
 | `estela_list_requests` | 列出模型请求，可限定为单条泳道或单个轮次，含模型、Token、时长和结束原因 |
+| `estela_list_events` | 按 trace 顺序列出事件，可按轮次、请求、泳道或事件类型筛选，附带紧凑摘要 |
 | `estela_get_event` | 完整获取单个事件，可选附带其来源的日志记录 |
 | `estela_reconstruct` | 模型在某个事件时看到的内容：上下文槽位、已记录的 Token 数以及被上下文压缩移除的事件 |
+| `estela_diff_context` | 对比同一泳道上两个事件之间模型上下文的变化：进入、离开、被压缩的事件、各槽位变化、提示词/工具变化及输入 Token 差值 |
+| `estela_session_cost` | 已记录 Token 的目录价费用（美元）：会话总计、按泳道汇总，以及可选的按轮次或按请求明细，附带未计价原因和价格快照版本 |
 
 每个工具都是只读的，接收带有命名属性的 JSON 对象。典型调用流程：列出或搜索会话，取一个 `traceId`，读取摘要，找到包含失败工具的轮次，列出该轮次的请求，并在失败前的请求处执行重建。
 
@@ -100,7 +103,7 @@ Error invoking "estela_list_sessions": Error: estela_list_sessions: limit: expec
 
 ## 通过本地服务器的 HTTP 路由
 
-`estela --mcp` 还会通过本地服务器的 HTTP 路径 `/__estela/__mcp` 提供相同的七个工具。保护浏览器页面的一次性验证码不保护该路由；由 bearer 令牌保护。启动时，Estela 会打印该路由以及客户端要发送的请求头：
+`estela --mcp` 还会通过本地服务器的 HTTP 路径 `/__estela/__mcp` 提供相同的十个工具。保护浏览器页面的一次性验证码不保护该路由；由 bearer 令牌保护。启动时，Estela 会打印该路由以及客户端要发送的请求头：
 
 ```text
 MCP: http://localhost:7392/__estela/__mcp

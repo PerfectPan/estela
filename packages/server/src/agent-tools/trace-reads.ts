@@ -10,8 +10,9 @@ import {
   PATH_CHARS,
   PROMPT_CHARS,
   put,
-  RESULT_CHARS,
+  putShown,
   shown,
+  shrinkToFit,
   SUMMARY_LANES,
   TITLE_CHARS,
   type CutPath,
@@ -110,19 +111,17 @@ export function sessionSummary(
         }
         if (lane.parentId !== undefined) {
           // A reference to no lane is text, and can be long: cut like one, so it cannot push the other lanes out.
-          const parent = shown(ids.laneReference(lane.parentId), FIELD_CHARS, redaction)
-          item.parentId = parent.text
-          if (parent.cut) {
-            truncated.push(['lanes', index, 'parentId'])
-          }
+          putShown(
+            item,
+            'parentId',
+            ids.laneReference(lane.parentId),
+            FIELD_CHARS,
+            ['lanes', index, 'parentId'],
+            truncated,
+            redaction,
+          )
         }
-        if (lane.title !== undefined) {
-          const title = shown(lane.title, TITLE_CHARS, redaction)
-          item.title = title.text
-          if (title.cut) {
-            truncated.push(['lanes', index, 'title'])
-          }
-        }
+        putShown(item, 'title', lane.title, TITLE_CHARS, ['lanes', index, 'title'], truncated, redaction)
         put(item, 'spawnEventId', lane.spawnEventId === undefined ? undefined : ids.event(lane.spawnEventId))
         put(item, 'unavailable', lane.unavailable)
         return item
@@ -132,18 +131,8 @@ export function sessionSummary(
     if (trace.agentVersion !== undefined) {
       result.agentVersion = shown(trace.agentVersion, FIELD_CHARS, redaction).text
     }
-    for (const [field, value, max] of [
-      ['title', trace.session.title, TITLE_CHARS],
-      ['cwd', trace.session.cwd, PATH_CHARS],
-    ] as const) {
-      if (value !== undefined) {
-        const text = shown(value, max, redaction)
-        result[field] = text.text
-        if (text.cut) {
-          truncated.push([field])
-        }
-      }
-    }
+    putShown(result, 'title', trace.session.title, TITLE_CHARS, ['title'], truncated, redaction)
+    putShown(result, 'cwd', trace.session.cwd, PATH_CHARS, ['cwd'], truncated, redaction)
     put(result, 'startedAt', trace.session.startedAt === undefined ? undefined : iso(trace.session.startedAt))
     put(result, 'endedAt', trace.session.endedAt === undefined ? undefined : iso(trace.session.endedAt))
     if (lanes.length > keep) {
@@ -154,13 +143,7 @@ export function sessionSummary(
     }
     return redaction.value(result)
   }
-  let keep = SUMMARY_LANES
-  let result = build(keep)
-  while (jsonChars(result) > RESULT_CHARS && keep > 0) {
-    keep = Math.floor(keep / 2)
-    result = build(keep)
-  }
-  return result
+  return shrinkToFit(SUMMARY_LANES, 0, build)
 }
 
 /** Up to `ITEM_IDS` ids, and whether more were left out. */
@@ -194,6 +177,56 @@ function promptText(event: TraceEvent | undefined): string | undefined {
   return event?.kind === 'user' ? event.payload.text : undefined
 }
 
+/** Populates `promptEventId` and clipped `prompt` on a turn item when the turn starts with a prompt. */
+export function putTurnPrompt(
+  item: { promptEventId?: string; prompt?: string },
+  turn: ReturnType<typeof projectTurns>[number],
+  byId: ReadonlyMap<string, TraceEvent>,
+  ids: TraceIds,
+  truncated: CutPath[],
+  redaction: Redaction,
+): void {
+  if (turn.promptEventId === undefined) {
+    return
+  }
+  item.promptEventId = ids.event(turn.promptEventId)
+  putShown(item, 'prompt', promptText(byId.get(turn.promptEventId)), PROMPT_CHARS, ['prompt'], truncated, redaction)
+}
+
+/** Resolves a caller-provided lane id against `ids`, throwing the standard unknown-lane error when absent. */
+export function resolveLane(ids: TraceIds, lane: string | undefined, traceId: string): string | undefined {
+  if (lane === undefined) {
+    return undefined
+  }
+  const found = ids.findLane(lane)
+  if (found === undefined) {
+    throw new TypeError(`no lane ${lane} in ${traceId}; estela_session_summary lists the lanes`)
+  }
+  return found
+}
+
+/** Maps each `trace.events` position to the 0-based turn index that contains it. */
+export function turnIndexByPosition(turns: readonly ReturnType<typeof projectTurns>[number][]): number[] {
+  const map: number[] = []
+  for (const turn of turns) {
+    for (let count = 0; count < turn.eventIds.length; count += 1) {
+      map.push(turn.index)
+    }
+  }
+  return map
+}
+
+/** Positions of every `request` event in `trace.events`, aligned with `projectRequests(trace)` and `priceTrace().byOrder`. */
+export function requestEventPositions(trace: Trace): number[] {
+  const positions: number[] = []
+  for (let index = 0; index < trace.events.length; index += 1) {
+    if (trace.events[index]!.kind === 'request') {
+      positions.push(index)
+    }
+  }
+  return positions
+}
+
 function turnItem(
   byId: ReadonlyMap<string, TraceEvent>,
   turn: ReturnType<typeof projectTurns>[number],
@@ -222,17 +255,7 @@ function turnItem(
     failedToolEventIds: failed.ids,
     compactionEventIds: compactions.ids,
   }
-  if (turn.promptEventId !== undefined) {
-    item.promptEventId = ids.event(turn.promptEventId)
-    const text = promptText(byId.get(turn.promptEventId))
-    if (text !== undefined) {
-      const prompt = shown(text, PROMPT_CHARS, redaction)
-      item.prompt = prompt.text
-      if (prompt.cut) {
-        truncated.push(['prompt'])
-      }
-    }
-  }
+  putTurnPrompt(item, turn, byId, ids, truncated, redaction)
   put(item, 'inputTokens', turn.totals.inputTokens)
   put(item, 'outputTokens', turn.totals.outputTokens)
   put(item, 'durationMs', turn.totals.durationMs)
@@ -305,28 +328,18 @@ export function listRequests(
   query: { lane?: string; turn?: number; offset?: number; limit?: number },
   redaction: Redaction,
 ): ListPage & { requests: RequestItem[] } {
-  let lane: string | undefined
-  if (query.lane !== undefined) {
-    lane = ids.findLane(query.lane)
-    if (lane === undefined) {
-      throw new TypeError(`no lane ${query.lane} in ${traceId}; estela_session_summary lists the lanes`)
-    }
-  }
-  const turnOf = new Map<string, number>()
-  for (const turn of projectTurns(trace)) {
-    for (const id of turn.eventIds) {
-      turnOf.set(id, turn.index)
-    }
-  }
-  const events = new Map(trace.events.map(event => [event.id, event]))
-  const all = projectRequests(trace).filter(
-    request =>
-      (lane === undefined || request.agentId === lane)
-      && (query.turn === undefined || turnOf.get(request.id) === query.turn),
-  )
+  const lane = resolveLane(ids, query.lane, traceId)
+  const turnOf = turnIndexByPosition(projectTurns(trace))
+  const positions = requestEventPositions(trace)
+  const all = projectRequests(trace)
+    .map((request, index) => ({ request, pos: positions[index]! }))
+    .filter(
+      ({ request, pos }) =>
+        (lane === undefined || request.agentId === lane) && (query.turn === undefined || turnOf[pos] === query.turn),
+    )
   const offset = query.offset ?? 0
   const base = { traceId, total: all.length, offset }
-  const render = (request: (typeof all)[number]): RequestItem => {
+  const render = ({ request, pos }: (typeof all)[number]): RequestItem => {
     const members = someIds(request.eventIds, ids)
     const item: RequestItem = {
       id: ids.event(request.id),
@@ -335,12 +348,12 @@ export function listRequests(
       eventIds: members.ids,
       eventCount: request.eventIds.length,
     }
-    put(item, 'turn', turnOf.get(request.id))
+    put(item, 'turn', turnOf[pos])
     put(item, 'model', request.model === undefined ? undefined : shown(request.model, FIELD_CHARS, redaction).text)
     put(item, 'inputTokens', request.inputTokens)
     put(item, 'outputTokens', request.outputTokens)
     put(item, 'durationMs', request.durationMs)
-    const event = events.get(request.id)
+    const event = trace.events[pos]
     if (event?.kind === 'request') {
       const { finishReason, granularity } = event.payload
       put(

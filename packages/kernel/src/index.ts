@@ -52,6 +52,7 @@ export {
   costOfEvents,
   priceRequestUsage,
   priceTrace,
+  sumCosts,
   UNPRICED_REASONS,
   type CostTotal,
   type RequestCost,
