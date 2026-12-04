@@ -1,7 +1,10 @@
+import { Buffer } from 'node:buffer'
 import { isMainThread, parentPort, workerData } from 'node:worker_threads'
-import type { LoadHandle, ResolvedSession } from '@rivus/estela-rpc/trace-store'
+import { gzipSync } from 'node:zlib'
+import type { LoadHandle, ResolvedSession, TraceViewResult } from '@rivus/estela-rpc/trace-store'
 import { createEstelaCore } from '@rivus/estela-server/core'
 import * as z from 'zod/mini'
+import { traceViewBoundarySchema, type EncodedTraceView } from '../contract/view-codec.ts'
 import {
   workerBootstrapSchema,
   workerRequestSchema,
@@ -46,7 +49,48 @@ function runWorker(bootstrap: WorkerBootstrap): void {
   const pinCounts = new Map<string, number>()
   const holds = new Map<number, TrackedHold>()
   const inFlightOpens = new Map<string, Set<Promise<void>>>()
+  const activeStoreOpens = new Map<string, number>()
+  const encodedViews = new WeakMap<object, { readonly traceId: string; readonly encoded: EncodedTraceView }>()
   const core = createCoreForWorker(bootstrap, traceId => sessions.get(traceId))
+
+  function encodeView(view: TraceViewResult): EncodedTraceView {
+    const parsed = z.safeParse(traceViewBoundarySchema, view)
+    if (!parsed.success) {
+      throw new Error('incomplete trace view from store')
+    }
+    const cached = encodedViews.get(view.trace)
+    if (cached?.traceId === view.traceId) {
+      return cached.encoded
+    }
+    const data = gzipSync(Buffer.from(JSON.stringify(view), 'utf8'), { level: 1 }).toString('base64')
+    const encoded: EncodedTraceView = { encoding: 'gzip-base64', data }
+    encodedViews.set(view.trace, { traceId: view.traceId, encoded })
+    return encoded
+  }
+
+  function hasActiveStoreOpen(key: string): boolean {
+    return (activeStoreOpens.get(key) ?? 0) > 0
+  }
+
+  /**
+   * Guards against stale host-side cache hits: if the worker's 3-slot cache has evicted `session.key`
+   * before the host saw the updated `cachedKeys`, verify `expect` with one `stat` so a changed log
+   * fails with `SnapshotChangedError` instead of being read and parsed from disk.
+   */
+  async function assertExpectedStampIfCold(traceId: string, session: ResolvedSession): Promise<void> {
+    if (session.expect === undefined) {
+      return
+    }
+    if (core.store.cachedKeys().includes(session.key) || hasActiveStoreOpen(session.key)) {
+      return
+    }
+    const info = await core.platform.fs.stat(session.target.path, { followSymlinks: true })
+    if (!info || info.size !== session.expect.size || info.mtimeMs !== session.expect.mtimeMs) {
+      const error = new Error(`snapshot of ${traceId} changed`)
+      error.name = 'SnapshotChangedError'
+      throw error
+    }
+  }
 
   function pruneSessions(): void {
     if (sessions.size <= MAX_WORKER_SESSIONS) {
@@ -98,7 +142,15 @@ function runWorker(bootstrap: WorkerBootstrap): void {
     const unpin = pinSession(req.traceId, req.session)
     const entry: TrackedHold = { traceId: req.traceId, released: false }
     holds.set(req.reqId, entry)
+    let countedOpen = false
     try {
+      await assertExpectedStampIfCold(req.traceId, req.session)
+      if (isReleased(entry)) {
+        reply({ type: 'open-done', reqId: req.reqId, cachedKeys: core.store.cachedKeys() })
+        return
+      }
+      activeStoreOpens.set(req.session.key, (activeStoreOpens.get(req.session.key) ?? 0) + 1)
+      countedOpen = true
       const handle = await core.store.open(req.traceId)
       entry.handle = handle
       if (isReleased(entry)) {
@@ -110,8 +162,8 @@ function runWorker(bootstrap: WorkerBootstrap): void {
         reply({ type: 'open-done', reqId: req.reqId, cachedKeys: core.store.cachedKeys() })
         return
       }
-      // Build the view before replying so concurrent cold loads cannot evict the 3-entry cache across a round trip.
-      const view = await core.store.view(req.traceId)
+      // Build and gzip-encode the view before replying so neither eviction nor structured clone touches dsh's loop.
+      const view = encodeView(await core.store.view(req.traceId))
       if (isReleased(entry)) {
         reply({ type: 'open-done', reqId: req.reqId, cachedKeys: core.store.cachedKeys() })
         return
@@ -120,6 +172,14 @@ function runWorker(bootstrap: WorkerBootstrap): void {
     } catch (error) {
       replyError(req.reqId, error)
     } finally {
+      if (countedOpen) {
+        const next = (activeStoreOpens.get(req.session.key) ?? 1) - 1
+        if (next <= 0) {
+          activeStoreOpens.delete(req.session.key)
+        } else {
+          activeStoreOpens.set(req.session.key, next)
+        }
+      }
       holds.delete(req.reqId)
       if (!isReleased(entry)) {
         entry.released = true
@@ -159,13 +219,15 @@ function runWorker(bootstrap: WorkerBootstrap): void {
 
   function handleView(req: Extract<WorkerRequest, { type: 'view' }>): Promise<void> {
     return runPinned(req.reqId, req.traceId, req.session, async () => {
-      const value = await core.store.view(req.traceId)
+      await assertExpectedStampIfCold(req.traceId, req.session)
+      const value = encodeView(await core.store.view(req.traceId))
       return { type: 'view-ok', reqId: req.reqId, value, cachedKeys: core.store.cachedKeys() }
     })
   }
 
   function handleEvent(req: Extract<WorkerRequest, { type: 'event' }>): Promise<void> {
     return runPinned(req.reqId, req.traceId, req.session, async () => {
+      await assertExpectedStampIfCold(req.traceId, req.session)
       const value = await core.store.event(req.traceId, req.id)
       return { type: 'event-ok', reqId: req.reqId, value, cachedKeys: core.store.cachedKeys() }
     })

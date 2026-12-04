@@ -59,11 +59,37 @@ describe('mapChannelFailure', () => {
   })
 })
 
+async function gzipBase64(value: unknown): Promise<string> {
+  const stream = new Blob([JSON.stringify(value)]).stream().pipeThrough(new CompressionStream('gzip'))
+  const bytes = new Uint8Array(await new Response(stream).arrayBuffer())
+  let binary = ''
+  for (const byte of bytes) {
+    binary += String.fromCharCode(byte)
+  }
+  return btoa(binary)
+}
+
+function minimalView(traceId = 'trace-1'): TraceViewResult {
+  return {
+    traceId,
+    trace: {
+      schema: 'estela',
+      agent: 'dsh',
+      session: { id: 'sess-1' },
+      capabilities: [],
+      agents: [{ id: 'main' }],
+      events: [],
+      skipped: [],
+    },
+    summary: {},
+    bytes: 10,
+  }
+}
+
 describe('createEstelaSource', () => {
   it('opens the session before loading the view on every open() call', async () => {
     const calls: Array<{ channel: string; endpoint: string; payload: unknown }> = []
     let openCount = 0
-    const fakeView = { traceId: 'trace-1', trace: {}, summary: {}, bytes: 10 } as unknown as TraceViewResult
 
     const rpc: ClientRpc = {
       async call<E extends ChannelEndpoint>(
@@ -78,7 +104,7 @@ describe('createEstelaSource', () => {
         }
         if (endpoint === 'trace/view') {
           const { traceId } = payload as ChannelInput<'trace/view'>
-          return { ok: true, value: { ...fakeView, traceId } as ChannelResult<E> }
+          return { ok: true, value: minimalView(traceId) as ChannelResult<E> }
         }
         return { ok: false, error: { code: 'estela/failed', message: 'unexpected endpoint' } }
       },
@@ -101,7 +127,7 @@ describe('createEstelaSource', () => {
   it('forwards the traceId passed to event() rather than the most recent open() traceId', async () => {
     const calls: Array<{ endpoint: string; payload: unknown }> = []
     const fakeEvent = { id: 'ev-9' } as unknown as EventDetail
-    const fakeView = { traceId: 'trace-new', trace: {}, summary: {}, bytes: 10 } as unknown as TraceViewResult
+    const fakeView = minimalView('trace-new')
 
     const rpc: ClientRpc = {
       async call<E extends ChannelEndpoint>(
@@ -153,7 +179,7 @@ describe('createEstelaSource', () => {
     const calls: Array<{ endpoint: string; payload: unknown }> = []
     let openCount = 0
     let viewCount = 0
-    const fakeView = { traceId: 'trace-3', trace: {}, summary: {}, bytes: 10 } as unknown as TraceViewResult
+    const fakeView = minimalView('trace-3')
 
     const rpc: ClientRpc = {
       async call<E extends ChannelEndpoint>(
@@ -246,5 +272,44 @@ describe('createEstelaSource', () => {
       { endpoint: 'session/open', payload: { sessionId: 'sess-err' } },
       { endpoint: 'trace/view', payload: { traceId: 'trace-1' } },
     ])
+  })
+
+  it('decodes gzip-base64 trace views produced by the host worker and rejects incomplete traces', async () => {
+    const encodedPayload = {
+      encoding: 'gzip-base64' as const,
+      data: await gzipBase64(minimalView('trace-gz')),
+    }
+    const okRpc: ClientRpc = {
+      async call<E extends ChannelEndpoint>(
+        _channel: typeof CHANNEL,
+        endpoint: E,
+      ): Promise<ClientRpcResult<ChannelResult<E>>> {
+        if (endpoint === 'session/open') {
+          return { ok: true, value: { traceId: 'trace-gz' } as ChannelResult<E> }
+        }
+        return { ok: true, value: encodedPayload as ChannelResult<E> }
+      },
+    }
+    const decoded = await createEstelaSource(okRpc, 'sess-gz').open()
+    expect(decoded.traceId).toBe('trace-gz')
+    expect(decoded.trace.agents).toEqual([{ id: 'main' }])
+
+    // Incomplete trace (missing schema/session/agents/capabilities/skipped) must be rejected before reaching the workspace.
+    const partialEncoded = {
+      encoding: 'gzip-base64' as const,
+      data: await gzipBase64({ traceId: 't', bytes: 1, trace: { events: [] }, summary: {} }),
+    }
+    const badRpc: ClientRpc = {
+      async call<E extends ChannelEndpoint>(
+        _channel: typeof CHANNEL,
+        endpoint: E,
+      ): Promise<ClientRpcResult<ChannelResult<E>>> {
+        if (endpoint === 'session/open') {
+          return { ok: true, value: { traceId: 't' } as ChannelResult<E> }
+        }
+        return { ok: true, value: partialEncoded as ChannelResult<E> }
+      },
+    }
+    await expect(createEstelaSource(badRpc, 'sess-bad').open()).rejects.toThrow('invalid trace view payload')
   })
 })

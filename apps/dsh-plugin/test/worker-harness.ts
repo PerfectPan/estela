@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import * as z from 'zod/mini'
+import { decodeTraceView, encodedTraceViewSchema } from '../src/contract/view-codec.ts'
 import type { EffectDisposer, HostContext, HostPeer, HostSessionPersistence, RpcHandler } from '../src/host/rpc.ts'
 
 const pluginDir = dirname(dirname(fileURLToPath(import.meta.url)))
@@ -14,7 +15,7 @@ export const zstdFixture = join(pluginDir, '../../fixtures/sessions/dsh/conforma
 export const ownerPeer: HostPeer = { principal: { kind: 'owner' } }
 
 export const openSchema = z.object({ traceId: z.string() })
-export const viewSchema = z.object({
+const viewSchema = z.object({
   traceId: z.string(),
   trace: z.object({
     events: z.array(z.object({ id: z.string(), kind: z.string(), payload: z.unknown() })),
@@ -29,9 +30,22 @@ export const eventSchema = z.object({
 
 const userPayloadSchema = z.looseObject({ text: z.string() })
 
+function expectEncoded(viewValue: unknown): void {
+  const parsed = z.safeParse(encodedTraceViewSchema, viewValue)
+  if (!parsed.success) {
+    throw new Error('expected worker trace/view payload to be gzip-base64 encoded')
+  }
+}
+
+/** Asserts the worker returned a gzip-encoded view payload and decodes it via the client codec. */
+export async function decodeWorkerView(viewValue: unknown) {
+  expectEncoded(viewValue)
+  return z.parse(viewSchema, await decodeTraceView(viewValue))
+}
+
 /** Extracts the decoded text of the first `user` event from a `trace/view` response value. */
-export function firstUserText(viewValue: unknown): string {
-  const view = z.parse(viewSchema, viewValue)
+export async function firstUserText(viewValue: unknown): Promise<string> {
+  const view = await decodeWorkerView(viewValue)
   const userEvent = view.trace.events.find(ev => ev.kind === 'user')
   if (!userEvent) {
     throw new Error('expected at least one user event in trace view')

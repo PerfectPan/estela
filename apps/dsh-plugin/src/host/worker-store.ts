@@ -1,6 +1,7 @@
 import { Worker } from 'node:worker_threads'
-import type { EventDetail, LoadHandle, ResolvedSession, TraceViewResult } from '@rivus/estela-rpc/trace-store'
+import type { EventDetail, LoadHandle, ResolvedSession } from '@rivus/estela-rpc/trace-store'
 import * as z from 'zod/mini'
+import type { EncodedTraceView } from '../contract/view-codec.ts'
 import {
   cloneResolvedSession,
   WORKER_MARKER,
@@ -34,7 +35,7 @@ type PendingCall =
     }
   | {
       readonly kind: 'view'
-      readonly resolve: (value: TraceViewResult) => void
+      readonly resolve: (value: EncodedTraceView) => void
       readonly reject: (error: Error) => void
     }
   | { readonly kind: 'event'; readonly resolve: (value: EventDetail) => void; readonly reject: (error: Error) => void }
@@ -60,7 +61,7 @@ export function createWorkerTraceStore(options: WorkerTraceStoreOptions): Worker
   let cachedKeys: string[] = []
   const pending = new Map<number, PendingCall>()
   const openHolds = new Set<number>()
-  const prefetchedViews = new Map<number, { readonly traceId: string; readonly view: TraceViewResult }>()
+  const prefetchedViews = new Map<number, { readonly traceId: string; readonly view: EncodedTraceView }>()
 
   function syncRef(): void {
     if (!worker) {
@@ -84,7 +85,13 @@ export function createWorkerTraceStore(options: WorkerTraceStoreOptions): Worker
     }
   }
 
-  function consumePrefetchedView(traceId: string): TraceViewResult | undefined {
+  function failProtocol(created: Worker): void {
+    worker = undefined
+    failAllPending(new Error('the session could not be read'))
+    void created.terminate().catch(() => {})
+  }
+
+  function consumePrefetchedView(traceId: string): EncodedTraceView | undefined {
     for (const [reqId, entry] of prefetchedViews) {
       if (entry.traceId === traceId) {
         prefetchedViews.delete(reqId)
@@ -94,13 +101,14 @@ export function createWorkerTraceStore(options: WorkerTraceStoreOptions): Worker
     return undefined
   }
 
-  function handleMessage(message: WorkerResponse): void {
-    cachedKeys = message.cachedKeys
+  function handleMessage(created: Worker, message: WorkerResponse): void {
     const call = pending.get(message.reqId)
     if (!call) {
-      syncRef()
+      // Every live request (including released holds) stays in `pending` until its reply; an unknown id is a protocol fault.
+      failProtocol(created)
       return
     }
+    cachedKeys = message.cachedKeys
     pending.delete(message.reqId)
 
     if (message.type === 'error') {
@@ -130,7 +138,9 @@ export function createWorkerTraceStore(options: WorkerTraceStoreOptions): Worker
       call.resolve(message.cached)
       return
     }
-    call.reject(new Error('unexpected worker reply'))
+    // Re-add the mismatched call before failing the protocol so it rejects along with any other waiters.
+    pending.set(message.reqId, call)
+    failProtocol(created)
   }
 
   function ensureWorker(): Worker {
@@ -153,12 +163,10 @@ export function createWorkerTraceStore(options: WorkerTraceStoreOptions): Worker
       }
       const parsed = z.safeParse(workerResponseSchema, raw)
       if (!parsed.success) {
-        worker = undefined
-        failAllPending(new Error('the session could not be read'))
-        void created.terminate().catch(() => {})
+        failProtocol(created)
         return
       }
-      handleMessage(parsed.data)
+      handleMessage(created, parsed.data)
     })
     created.on('error', () => {
       if (worker !== created) {
@@ -255,7 +263,7 @@ export function createWorkerTraceStore(options: WorkerTraceStoreOptions): Worker
       }
     },
 
-    async view(traceId: string): Promise<TraceViewResult> {
+    async view(traceId: string): Promise<EncodedTraceView> {
       const prefetched = consumePrefetchedView(traceId)
       if (prefetched !== undefined) {
         return prefetched
@@ -263,7 +271,7 @@ export function createWorkerTraceStore(options: WorkerTraceStoreOptions): Worker
       const session = requireSession(traceId)
       const active = ensureWorker()
       const reqId = nextReqId++
-      return new Promise<TraceViewResult>((resolve, reject) => {
+      return new Promise<EncodedTraceView>((resolve, reject) => {
         pending.set(reqId, { kind: 'view', resolve, reject })
         post(active, { type: 'view', reqId, traceId, session })
       })

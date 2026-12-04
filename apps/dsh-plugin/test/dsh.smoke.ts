@@ -225,7 +225,9 @@ describe('@rivus/dsh-estela smoke on dsh web', () => {
       // DSH-10 (RPC trace/event): fetch the exact event containing the fake HOME path and verify redaction.
       const viewRes = await rpcPost(activeDsh!.port, CHANNEL, 'trace/view', { traceId }, { cookie: cookieHeader })
       expect(viewRes.text).not.toContain(mainFakeHome)
-      const secretEvent = parseTraceViewEvents(viewRes).find(event => JSON.stringify(event).includes('~/projects/app'))
+      const secretEvent = (await parseTraceViewEvents(viewRes)).find(event =>
+        JSON.stringify(event).includes('~/projects/app'),
+      )
       expect(secretEvent).toBeDefined()
       const eventRes = await rpcPost(
         activeDsh!.port,

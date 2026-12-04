@@ -1,5 +1,6 @@
-import type { EventDetail, LoadHandle, ResolvedSession, TraceViewResult } from '@rivus/estela-rpc/trace-store'
+import type { EventDetail, LoadHandle, ResolvedSession } from '@rivus/estela-rpc/trace-store'
 import * as z from 'zod/mini'
+import { encodedTraceViewSchema, type TraceViewPayload } from '../contract/view-codec.ts'
 
 /** Minimal `TraceStore` surface used by the dsh plugin host (`sessions.ts` and `channel.ts`). */
 export interface HostTraceStore {
@@ -7,7 +8,7 @@ export interface HostTraceStore {
   /** Authoritative cache check when the store runs in a worker whose `cachedKeys()` lags replies. */
   isCached?(key: string): Promise<boolean>
   open(traceId: string, owner?: object): Promise<LoadHandle>
-  view(traceId: string, owner?: object): Promise<TraceViewResult>
+  view(traceId: string, owner?: object): Promise<TraceViewPayload>
   event(traceId: string, id: string): Promise<EventDetail>
 }
 
@@ -68,37 +69,47 @@ export const workerRequestSchema = z.discriminatedUnion('type', [
 
 export type WorkerRequest = z.output<typeof workerRequestSchema>
 
-const shallowViewEnvelope = z.looseObject({
-  traceId: z.string(),
-  bytes: z.number(),
-  trace: z.looseObject({}),
-  summary: z.looseObject({}),
-})
+const eventKindSchema = z.enum([
+  'user',
+  'assistant',
+  'reasoning',
+  'tool_call',
+  'tool_result',
+  'request',
+  'system',
+  'compaction',
+  'hook',
+  'unknown',
+])
 
-const traceViewBoundarySchema = z.custom<TraceViewResult>(value => {
-  const parsed = z.safeParse(shallowViewEnvelope, value)
-  return parsed.success && Array.isArray(parsed.data.trace.events)
-})
-
-const shallowEventEnvelope = z.looseObject({
+const eventDetailEnvelopeSchema = z.looseObject({
   id: z.string(),
-  kind: z.string(),
   seq: z.number(),
+  ts: z.number(),
+  kind: eventKindSchema,
+  payload: z.looseObject({}),
+  source: z.looseObject({
+    file: z.string(),
+    offset: z.number(),
+    length: z.number(),
+    line: z.number(),
+  }),
+  originalUnavailable: z.optional(z.string()),
 })
 
-const eventDetailBoundarySchema = z.custom<EventDetail>(value => z.safeParse(shallowEventEnvelope, value).success)
+const eventDetailBoundarySchema = z.custom<EventDetail>(value => z.safeParse(eventDetailEnvelopeSchema, value).success)
 
 export const workerResponseSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('open-done'),
     reqId: z.int(),
     cachedKeys: z.array(z.string()),
-    view: z.optional(traceViewBoundarySchema),
+    view: z.optional(encodedTraceViewSchema),
   }),
   z.object({
     type: z.literal('view-ok'),
     reqId: z.int(),
-    value: traceViewBoundarySchema,
+    value: encodedTraceViewSchema,
     cachedKeys: z.array(z.string()),
   }),
   z.object({

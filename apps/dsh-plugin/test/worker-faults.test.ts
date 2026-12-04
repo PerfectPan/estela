@@ -13,11 +13,11 @@ import {
   bumpMtime,
   createFakeHostContext,
   createTempDirs,
+  decodeWorkerView,
   dshSession,
   eventSchema,
   openSchema,
   ownerPeer,
-  viewSchema,
 } from './worker-harness.ts'
 
 const temps = createTempDirs()
@@ -97,16 +97,24 @@ async function createGatedWorker(dir: string) {
     [
       "import { connect } from 'node:net'",
       "import { parentPort } from 'node:worker_threads'",
+      "import { gzipSync } from 'node:zlib'",
       `const socket = connect(${port}, '127.0.0.1')`,
       'const pendingOpens = new Map()',
       'const pendingCacheChecks = []',
       'const cached = new Set()',
       'const sendControl = msg => { socket.write(`${JSON.stringify(msg)}\\n`) }',
-      'const makeView = traceId => ({',
-      '  traceId, bytes: 42,',
-      '  trace: { events: [{ id: "ev-gated", kind: "user", payload: { text: "gated ok" } }] },',
-      '  summary: {},',
-      '})',
+      'const makeView = traceId => {',
+      '  const full = {',
+      '    traceId, bytes: 42,',
+      '    trace: {',
+      '      schema: "estela", agent: "dsh", session: { id: "s" }, capabilities: [],',
+      '      agents: [{ id: "main" }], skipped: [],',
+      '      events: [{ id: "ev-gated", seq: 1, ts: 1767225601000, kind: "user", payload: { text: "gated ok" }, source: { file: "0", offset: 0, length: 10, line: 1 } }],',
+      '    },',
+      '    summary: {},',
+      '  }',
+      '  return { encoding: "gzip-base64", data: gzipSync(Buffer.from(JSON.stringify(full), "utf8"), { level: 1 }).toString("base64") }',
+      '}',
       'const flushCacheChecks = key => {',
       '  for (let i = pendingCacheChecks.length - 1; i >= 0; i -= 1) {',
       '    const item = pendingCacheChecks[i]',
@@ -167,7 +175,15 @@ async function createGatedWorker(dir: string) {
       '      parentPort?.postMessage({ type: "has-cache-ok", reqId: msg.reqId, cached: false, cachedKeys: [...cached] })',
       '    }',
       '  } else if (msg.type === "event") {',
-      '    parentPort?.postMessage({ type: "event-ok", reqId: msg.reqId, cachedKeys: [...cached], value: { id: msg.id, kind: "user", seq: 1, original: { ok: true } } })',
+      '    parentPort?.postMessage({',
+      '      type: "event-ok", reqId: msg.reqId, cachedKeys: [...cached],',
+      '      value: {',
+      '        id: msg.id, kind: "user", seq: 1, ts: 1767225601000,',
+      '        payload: { text: "gated ok" },',
+      '        source: { file: "session.v4.jsonl", offset: 0, length: 10, line: 1 },',
+      '        original: { ok: true },',
+      '      },',
+      '    })',
       '  }',
       '})',
       '',
@@ -330,7 +346,7 @@ describe('dsh plugin worker faults, cancellation, and disposal (#187)', () => {
     expect(r1).toEqual({ ok: false, error: { code: 'estela/failed', message: FIXED_FAILURE_MESSAGE, details: {} } })
     expect(r2.ok).toBe(true)
     if (r2.ok) {
-      expect(z.parse(viewSchema, r2.value).traceId).toBe(traceId)
+      expect((await decodeWorkerView(r2.value)).traceId).toBe(traceId)
     }
     expect(channel.activeHoldCount()).toBe(0)
 
@@ -411,13 +427,23 @@ describe('dsh plugin worker faults, cancellation, and disposal (#187)', () => {
         'missing-keys',
         'import { parentPort } from "node:worker_threads"; parentPort?.once("message", msg => { parentPort?.postMessage({ type: "open-done", reqId: msg.reqId }); });\n',
       ],
+      [
+        'unknown-req-id',
+        'import { parentPort } from "node:worker_threads"; parentPort?.once("message", () => { parentPort?.postMessage({ type: "open-done", reqId: 999999, cachedKeys: [] }); });\n',
+      ],
+      [
+        'incomplete-event',
+        'import { parentPort } from "node:worker_threads"; parentPort?.on("message", msg => { if (msg.type === "event") { parentPort?.postMessage({ type: "event-ok", reqId: msg.reqId, cachedKeys: [], value: { id: msg.id, kind: "user", seq: 1 } }); } });\n',
+      ],
     ] as const
 
     for (const [label, script] of cases) {
       const badWorker = join(root, `bad-worker-${label}.mjs`)
       await writeFile(badWorker, script)
       const { workerStore, channel, traceId } = await setupWorkerChannel(pathToFileURL(badWorker), file, root)
-      const failed = await channel.handler('trace/view', { traceId }, new AbortController().signal, ownerPeer)
+      const endpoint = label === 'incomplete-event' ? 'trace/event' : 'trace/view'
+      const payload = label === 'incomplete-event' ? { traceId, id: 'ev-1' } : { traceId }
+      const failed = await channel.handler(endpoint, payload, new AbortController().signal, ownerPeer)
       expect(failed).toEqual({
         ok: false,
         error: { code: 'estela/failed', message: FIXED_FAILURE_MESSAGE, details: {} },

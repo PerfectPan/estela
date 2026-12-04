@@ -6,6 +6,7 @@ import type { LoadHandle } from '@rivus/estela-rpc/trace-store'
 import { createEstelaCore, type EstelaCore } from '@rivus/estela-server/core'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import * as z from 'zod/mini'
+import { decodeTraceView } from '../contract/view-codec.ts'
 import { createChannelHost } from './channel.ts'
 import { apply } from './index.ts'
 import { mountHost } from './mount.ts'
@@ -138,7 +139,7 @@ describe('dsh host redaction, holds, signal abort, and dispose', () => {
         const view = await rawHarness.call('trace/view', openRaw.value)
         expect(view.ok).toBe(true)
         if (view.ok) {
-          expect(JSON.stringify(view.value)).toContain(SECRET_TOKEN)
+          expect(JSON.stringify(await decodeTraceView(view.value))).toContain(SECRET_TOKEN)
         }
       }
       await rawHarness.dispose()

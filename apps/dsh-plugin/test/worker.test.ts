@@ -14,13 +14,13 @@ import {
   bumpMtime,
   createFakeHostContext,
   createTempDirs,
+  decodeWorkerView,
   dshSession,
   eventSchema,
   firstUserText,
   hostEntryUrl,
   openSchema,
   ownerPeer,
-  viewSchema,
   withEnv,
   zstdFixture,
 } from './worker-harness.ts'
@@ -90,7 +90,7 @@ describe('dsh plugin worker TraceStore (#187)', () => {
     expect(workerStore.cachedKeys()).toEqual([traceId])
 
     if (viewRes.ok) {
-      const view = z.parse(viewSchema, viewRes.value)
+      const view = await decodeWorkerView(viewRes.value)
       expect(view.trace.events.length).toBeGreaterThanOrEqual(5_000)
       const firstId = view.trace.events[0]!.id
       const ev = await channel.handler('trace/event', { traceId, id: firstId }, new AbortController().signal, ownerPeer)
@@ -148,12 +148,13 @@ describe('dsh plugin worker TraceStore (#187)', () => {
           const view = await harness.call('trace/view', { traceId })
           expect(view.ok).toBe(true)
           if (view.ok) {
-            const decodedText = firstUserText(view.value)
+            const decoded = await decodeWorkerView(view.value)
+            const decodedText = await firstUserText(view.value)
             expect(decodedText).not.toContain(home)
             expect(decodedText).toContain(`~/file-${index}.ts`)
             if (index === 0) {
               id0 = traceId
-              eventId0 = z.parse(viewSchema, view.value).trace.events[0]!.id
+              eventId0 = decoded.trace.events[0]!.id
             }
           }
         }
@@ -179,9 +180,9 @@ describe('dsh plugin worker TraceStore (#187)', () => {
         if (!viewZ.ok) {
           return
         }
-        const helloEvent = z
-          .parse(viewSchema, viewZ.value)
-          .trace.events.find(ev => JSON.stringify(ev.payload).includes('hello'))
+        const helloEvent = (await decodeWorkerView(viewZ.value)).trace.events.find(ev =>
+          JSON.stringify(ev.payload).includes('hello'),
+        )
         expect(helloEvent).toBeDefined()
         await appendFile(
           zstdFile,
@@ -226,7 +227,7 @@ describe('dsh plugin worker TraceStore (#187)', () => {
         const view = await harness.call('trace/view', { traceId })
         expect(view.ok).toBe(true)
         if (view.ok) {
-          expect(firstUserText(view.value)).toContain(`${home}/file-1.ts`)
+          expect(await firstUserText(view.value)).toContain(`${home}/file-1.ts`)
         }
       } finally {
         await harness.dispose()
@@ -264,7 +265,7 @@ describe('dsh plugin worker TraceStore (#187)', () => {
         const view = await harness.call('trace/view', { traceId })
         expect(view.ok).toBe(true)
         if (view.ok) {
-          const decoded = firstUserText(view.value)
+          const decoded = await firstUserText(view.value)
           expect(decoded).not.toContain(mountHome)
           expect(decoded).toContain('~/token.txt')
         }
@@ -304,9 +305,10 @@ describe('dsh plugin worker TraceStore (#187)', () => {
         const handle = await workerStore.open(traceId)
         try {
           await handle.done
-          const view = await workerStore.view(traceId)
+          const rawView = await workerStore.view(traceId)
+          const view = await decodeWorkerView(rawView)
           expect(view.traceId).toBe(traceId)
-          expect(firstUserText(view)).toContain(`burst message ${index}`)
+          expect(await firstUserText(rawView)).toContain(`burst message ${index}`)
           return view
         } finally {
           handle.release()
@@ -338,10 +340,63 @@ describe('dsh plugin worker TraceStore (#187)', () => {
       const view = await harness.call('trace/view', { traceId })
       expect(view.ok).toBe(true)
       if (view.ok) {
-        expect(firstUserText(view.value)).toBe('from built host')
+        expect(await firstUserText(view.value)).toBe('from built host')
       }
     } finally {
       await harness.dispose()
     }
+  })
+
+  it('rejects a changed evicted file with SnapshotChangedError in the worker before reading or parsing it', async () => {
+    const root = await temps.make('dsh-worker-stale-evict-')
+    const core = createEstelaCore({ redacts: true })
+    const files: string[] = []
+    const sessions = new Map<
+      string,
+      { key: string; target: { path: string }; expect: { size: number; mtimeMs: number } }
+    >()
+    for (let index = 0; index < 4; index += 1) {
+      const dir = join(root, `e-${index}`)
+      await mkdir(dir, { recursive: true })
+      const file = join(dir, 'session.v4.jsonl')
+      await writeFile(file, dshSession(`ev-${index}`, [`msg ${index}`], root))
+      const info = await core.platform.fs.stat(file, { followSymlinks: true })
+      expect(info).toBeDefined()
+      const id = `evict-trace-${index}`
+      sessions.set(id, { key: id, target: { path: file }, expect: { size: info!.size, mtimeMs: info!.mtimeMs } })
+      files.push(file)
+    }
+
+    const workerStore = createWorkerTraceStore({
+      entryUrl: hostEntryUrl,
+      redacts: true,
+      home: root,
+      resolve: id => sessions.get(id),
+    })
+    stores.push(workerStore)
+
+    // Load 4 sessions so evict-trace-0 is evicted from the worker's 3-slot cache.
+    let ev0Id = ''
+    for (let index = 0; index < 4; index += 1) {
+      const id = `evict-trace-${index}`
+      const handle = await workerStore.open(id)
+      await handle.done
+      const decoded = await decodeWorkerView(await workerStore.view(id))
+      if (index === 0) {
+        ev0Id = decoded.trace.events[0]!.id
+      }
+      handle.release()
+    }
+
+    // Overwrite evicted file 0 with unparseable garbage and bump mtime: if the worker reads the file
+    // before checking expect, the adapter throws a format/parse error rather than SnapshotChangedError.
+    await writeFile(files[0]!, 'not valid dsh jsonl at all\n')
+    await bumpMtime(files[0]!, 5000)
+
+    await expect(workerStore.event('evict-trace-0', ev0Id)).rejects.toMatchObject({ name: 'SnapshotChangedError' })
+    const reopen = await workerStore.open('evict-trace-0')
+    await expect(reopen.done).rejects.toMatchObject({ name: 'SnapshotChangedError' })
+    reopen.release()
+    await workerStore.dispose()
   })
 })
