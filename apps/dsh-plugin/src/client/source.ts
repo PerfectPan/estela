@@ -1,5 +1,6 @@
 import { NoLogError, StaleError, type WorkspaceSource } from '@rivus/estela-web/embed'
 import { CHANNEL } from '../contract/channel.ts'
+import { decodeEventDetail, decodeTraceView } from '../contract/view-codec.ts'
 import type { ClientRpc, ClientRpcFailure, ClientRpcResult } from './types.ts'
 
 /** @internal Maps a `/estela` channel refusal to the error class `<estela-workspace>` expects. */
@@ -37,7 +38,7 @@ export function createEstelaSource(rpc: ClientRpc, sessionId: string): Workspace
         const opened = unwrapResult(await rpc.call(CHANNEL, 'session/open', { sessionId }))
         const view = await rpc.call(CHANNEL, 'trace/view', { traceId: opened.traceId })
         if (view.ok) {
-          return view.value
+          return await decodeTraceView(view.value)
         }
         if (view.error.code === 'estela/stale' && attempt < MAX_OPEN_STALE_RETRIES) {
           continue
@@ -46,7 +47,7 @@ export function createEstelaSource(rpc: ClientRpc, sessionId: string): Workspace
       }
     },
     async event(traceId, id) {
-      return unwrapResult(await rpc.call(CHANNEL, 'trace/event', { traceId, id }))
+      return await decodeEventDetail(unwrapResult(await rpc.call(CHANNEL, 'trace/event', { traceId, id })))
     },
   }
 }

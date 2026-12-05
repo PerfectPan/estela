@@ -29,5 +29,6 @@ export interface AppendedTurn {
   addedEvents: number
 }
 
+export function encodeWorkspaceDir(cwd: string): string
 export function seedSession(options: SeedSessionOptions): SeededSession
 export function appendTurnFrame(logPath: string, options: AppendTurnOptions): AppendedTurn

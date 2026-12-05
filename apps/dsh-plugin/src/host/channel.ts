@@ -4,9 +4,10 @@ import * as z from 'zod/mini'
 import { channelInputs, type ChannelErrorCode, type ChannelResult } from '../contract/channel.ts'
 import type { HostPeer, RpcFailureResult, RpcHandler, RpcHandlerResult } from './rpc.ts'
 import { FIXED_FAILURE_MESSAGE, STALE_MESSAGE, type IssuedSession, type SessionRegistry } from './sessions.ts'
+import type { HostTraceStore } from './worker-protocol.ts'
 
 interface ChannelHostDeps {
-  readonly core: EstelaCore
+  readonly core: Pick<EstelaCore, 'redact'> & { readonly store: HostTraceStore }
   readonly sessions: SessionRegistry
 }
 

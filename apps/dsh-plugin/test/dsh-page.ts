@@ -2,10 +2,15 @@ import type { Browser, BrowserContext, Page } from '@playwright/test'
 import { existsSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import process from 'node:process'
 import { expect } from 'vite-plus/test'
 import * as z from 'zod/mini'
 import { CHANNEL } from '../src/contract/channel.ts'
+import { decodeEventDetail, decodeTraceView } from '../src/contract/view-codec.ts'
 import { rpcPost, type HttpResponse } from './dsh-harness.ts'
+import type { SeededLargeSession } from './seed-large-session.mjs'
+
+const VIEW_BUDGET_BYTES = 12 * 1000 * 1000
 
 const rpcEnvelopeSchema = z.object({
   result: z.object({
@@ -15,8 +20,31 @@ const rpcEnvelopeSchema = z.object({
 })
 const openValueSchema = z.object({ traceId: z.string() })
 const traceViewValueSchema = z.object({
+  bytes: z.number(),
   trace: z.object({
-    events: z.array(z.looseObject({ id: z.string(), kind: z.string() })),
+    view: z.optional(
+      z.object({
+        maxString: z.number(),
+        budgetBytes: z.optional(z.number()),
+        withinBudget: z.optional(z.boolean()),
+      }),
+    ),
+    events: z.array(z.looseObject({ id: z.string(), kind: z.string(), payload: z.looseObject({}) })),
+  }),
+})
+const traceEventValueSchema = z.object({
+  id: z.string(),
+  kind: z.string(),
+  payload: z.looseObject({ output: z.optional(z.string()) }),
+  original: z.optional(z.unknown()),
+})
+const rawToolResultOriginalSchema = z.looseObject({
+  type: z.literal('tool/result'),
+  data: z.looseObject({
+    message: z.looseObject({
+      toolCallId: z.string(),
+      content: z.array(z.looseObject({ type: z.string(), text: z.optional(z.string()) })),
+    }),
   }),
 })
 const profilePkgSchema = z.object({
@@ -28,7 +56,7 @@ const profilePkgSchema = z.object({
   }),
 })
 
-export function parseRpcOk(res: HttpResponse): unknown {
+function parseRpcOk(res: HttpResponse): unknown {
   expect(res.status).toBe(200)
   const envelope = z.parse(rpcEnvelopeSchema, JSON.parse(res.text))
   expect(envelope.result.ok).toBe(true)
@@ -39,8 +67,12 @@ export function parseOpenTraceId(res: HttpResponse): string {
   return z.parse(openValueSchema, parseRpcOk(res)).traceId
 }
 
-export function parseTraceViewEvents(res: HttpResponse) {
-  return z.parse(traceViewValueSchema, parseRpcOk(res)).trace.events
+export async function parseTraceView(res: HttpResponse) {
+  return await decodeTraceView(parseRpcOk(res))
+}
+
+export async function parseTraceEvent(res: HttpResponse) {
+  return await decodeEventDetail(parseRpcOk(res))
 }
 
 export async function assertProfileHasNoPlugin(dshHome: string): Promise<void> {
@@ -53,7 +85,7 @@ export async function assertProfileHasNoPlugin(dshHome: string): Promise<void> {
   }
 }
 
-export async function measureColdLargeViewStall(port: number, sessionId: string, cookie: string) {
+async function measureColdLargeViewStall(port: number, sessionId: string, cookie: string) {
   const baselineLatencies: number[] = []
   for (let i = 0; i < 3; i += 1) {
     const res = await rpcPost(port, '/api', 'session/list', { args: { _request: {} } }, { cookie })
@@ -78,17 +110,21 @@ export async function measureColdLargeViewStall(port: number, sessionId: string,
   }
 
   const [viewRes] = await Promise.all([loadPromise, runProbeLoop(), runProbeLoop()])
-  const events = parseTraceViewEvents(viewRes)
-  expect(events.length).toBeGreaterThanOrEqual(5_000)
+  const decoded = await decodeTraceView(parseRpcOk(viewRes))
+  const view = z.parse(traceViewValueSchema, decoded)
+  expect(view.trace.events.length).toBeGreaterThanOrEqual(5_000)
   expect(probeLatencies.length).toBeGreaterThanOrEqual(2)
   const maxConcurrentMs = Math.max(...probeLatencies)
   return {
+    traceId,
+    view,
     baselineMs,
     maxConcurrentMs,
     stallMs: Math.max(0, maxConcurrentMs - baselineMs),
     probes: probeLatencies.length,
     viewLoadMs: viewRes.ms,
-    viewBytes: viewRes.text.length,
+    wireBytes: Buffer.byteLength(viewRes.text, 'utf8'),
+    viewBytes: Buffer.byteLength(JSON.stringify(decoded), 'utf8'),
   }
 }
 
@@ -173,6 +209,7 @@ export interface WorkspaceGeometry {
   readonly hasTopBar: boolean
   readonly hasHeading: boolean
   readonly hasEmbeddedHeader: boolean
+  readonly hasViewNotice: boolean
   readonly hasJumpButton: boolean
   readonly hasTimeline: boolean
   readonly hasLedger: boolean
@@ -230,6 +267,7 @@ export async function readWorkspaceGeometry(page: Page): Promise<WorkspaceGeomet
       hasTopBar: shadow?.querySelector('nav') !== null,
       hasHeading: shadow?.querySelector('h1') !== null,
       hasEmbeddedHeader: shadow?.querySelector('[data-testid="embedded-header"]') !== null,
+      hasViewNotice: shadow?.querySelector('[data-testid="view-notice"]') !== null,
       hasJumpButton: shadow?.querySelector('[data-testid="jump-to"]') !== null,
       hasTimeline: shadow?.querySelector('[data-testid="timeline-plot"]') !== null,
       hasLedger: ledger !== null,
@@ -310,4 +348,81 @@ export async function writeLightZhPatch(dshHome: string): Promise<void> {
 export async function cookieHeaderOf(ctx: BrowserContext): Promise<string> {
   const cookies = await ctx.cookies()
   return cookies.map(cookie => `${cookie.name}=${cookie.value}`).join('; ')
+}
+
+export async function verifyDsh7LargeStall(
+  port: number,
+  page: Page,
+  sessionId: string,
+  cookie: string,
+  stallBudgetMs: number,
+): Promise<{ stallMs: number }> {
+  const measured = await measureColdLargeViewStall(port, sessionId, cookie)
+  process.stdout.write(
+    `DSH-7 stall: baseline=${measured.baselineMs.toFixed(1)}ms maxConcurrent=${measured.maxConcurrentMs.toFixed(1)}ms stall=${measured.stallMs.toFixed(1)}ms probes=${measured.probes} viewLoad=${measured.viewLoadMs.toFixed(1)}ms wireBytes=${measured.wireBytes} viewBytes=${measured.viewBytes} budget=${stallBudgetMs}ms\n`,
+  )
+  await openSidebarSession(page, sessionId, { selectEstela: true })
+  const layout = await readWorkspaceGeometry(page)
+  expect(layout.hasError).toBe(false)
+  expect(layout.renderedRows).toBeGreaterThan(0)
+  expect(layout.renderedRows).toBeLessThan(100)
+  expect(layout.scrollHeight).toBeGreaterThan(layout.clientHeight * 3)
+  assertWorkspaceHeightBounds(layout)
+  return { stallMs: measured.stallMs }
+}
+
+export async function verifyDsh8LargeBudget(
+  port: number,
+  page: Page,
+  seeded: SeededLargeSession,
+  cookie: string,
+  stallBudgetMs: number,
+): Promise<{ stallMs: number; viewBytes: number }> {
+  const measured = await measureColdLargeViewStall(port, seeded.id, cookie)
+  const viewInfo = measured.view.trace.view
+  process.stdout.write(
+    `DSH-8 budget & stall: decompressed=${seeded.decompressedBytes} compressed=${seeded.compressedBytes} events=${measured.view.trace.events.length} wireBytes=${measured.wireBytes} viewBytes=${measured.viewBytes} traceBytes=${measured.view.bytes} maxString=${viewInfo?.maxString} withinBudget=${viewInfo?.withinBudget} stall=${measured.stallMs.toFixed(1)}ms probes=${measured.probes} viewLoad=${measured.viewLoadMs.toFixed(1)}ms budget=${stallBudgetMs}ms\n`,
+  )
+  // Check both the HTTP RPC wire response and the decoded JSON view against the 12 MB budget.
+  expect(measured.wireBytes).toBeLessThanOrEqual(VIEW_BUDGET_BYTES)
+  expect(measured.viewBytes).toBeLessThanOrEqual(VIEW_BUDGET_BYTES)
+  expect(viewInfo?.withinBudget).toBe(true)
+  expect(viewInfo?.maxString).toBeDefined()
+  expect(viewInfo!.maxString).toBeLessThan(4_096)
+  expect(viewInfo!.maxString).toBeGreaterThanOrEqual(256)
+
+  const longestInView = measured.view.trace.events.find(
+    event => event.kind === 'tool_result' && event.payload.callId === seeded.longest.callId,
+  )
+  expect(longestInView).toBeDefined()
+  expect(longestInView!.payload.$truncated).toEqual([['output']])
+  const cappedOutput = z.parse(z.string(), longestInView!.payload.output)
+  expect(cappedOutput.length).toBe(viewInfo!.maxString)
+  expect(cappedOutput).not.toContain(seeded.longest.tailMarker)
+
+  const fullRes = await rpcPost(
+    port,
+    CHANNEL,
+    'trace/event',
+    { traceId: measured.traceId, id: longestInView!.id },
+    { cookie },
+  )
+  const full = z.parse(traceEventValueSchema, await parseTraceEvent(fullRes))
+  expect(full.payload.output?.length).toBe(seeded.longest.length)
+  expect(full.payload.output).toContain(seeded.longest.tailMarker)
+  const rawOriginal = z.parse(rawToolResultOriginalSchema, full.original)
+  expect(rawOriginal.data.message.toolCallId).toBe(seeded.longest.callId)
+  const originalText = rawOriginal.data.message.content[0]?.text ?? ''
+  expect(originalText.length).toBe(seeded.longest.length)
+  expect(originalText).toContain(seeded.longest.tailMarker)
+
+  await openSidebarSession(page, seeded.id, { selectEstela: true })
+  const layout = await readWorkspaceGeometry(page)
+  expect(layout.hasError).toBe(false)
+  expect(layout.hasViewNotice).toBe(true)
+  expect(layout.renderedRows).toBeGreaterThan(0)
+  expect(layout.renderedRows).toBeLessThan(100)
+  expect(layout.scrollHeight).toBeGreaterThan(layout.clientHeight * 3)
+  assertWorkspaceHeightBounds(layout)
+  return { stallMs: measured.stallMs, viewBytes: measured.viewBytes }
 }

@@ -18,8 +18,31 @@ function compressFrame(lines) {
   return zstdCompressSync(Buffer.from(`${lines.map(entry => JSON.stringify(entry)).join('\n')}\n`))
 }
 
-function encodeWorkspaceDir(cwd) {
-  return `--${cwd.slice(1).replaceAll('/', '-')}--`
+/** Matches pinned `@deepseek-ai/dsh-session-persistence-jsonl`'s `projectKey(cwd)` encoding. */
+export function encodeWorkspaceDir(cwd) {
+  if (cwd.length === 0) {
+    throw new Error('cannot encode an empty project path')
+  }
+  let readable = ''
+  let separatorRun = false
+  for (let index = 0; index < cwd.length; index += 1) {
+    const code = cwd.charCodeAt(index)
+    const ch = String.fromCharCode(code)
+    if (ch === '/' || ch === '\\' || ch === ':') {
+      if (!separatorRun) {
+        readable += '-'
+      }
+      separatorRun = true
+    } else if (ch !== '~' && /^[A-Za-z0-9._-]$/.test(ch)) {
+      readable += ch
+      separatorRun = false
+    } else {
+      readable += `~${code.toString(16).toUpperCase().padStart(4, '0')}`
+      separatorRun = false
+    }
+  }
+  const slug = readable.replace(/^-+/, '') || 'root'
+  return `--${slug.slice(0, 251)}--`
 }
 
 function loadPlainFixtureEvents() {
@@ -30,7 +53,7 @@ function loadPlainFixtureEvents() {
     .map(line => JSON.parse(line))
 }
 
-function registerSessionInWorkspace(home, cwd, id, now) {
+export function registerSessionInWorkspace(home, cwd, id, now) {
   const storagePath = join(home, 'storages', 'workspace.json')
   mkdirSync(dirname(storagePath), { recursive: true })
   const nowIso = new Date(now).toISOString()
@@ -91,7 +114,7 @@ function shiftEventTimestamps(event, deltaMs) {
   return event
 }
 
-function writeProjectionCache(home, header, cwd, { lastSeq, titleText, lastPromptAt }) {
+export function writeProjectionCache(home, header, cwd, { lastSeq, titleText, lastPromptAt }) {
   const cachePath = join(home, 'storages', 'session_projcache', 'sessions', `${header.id}.json`)
   mkdirSync(dirname(cachePath), { recursive: true })
   const rows = {

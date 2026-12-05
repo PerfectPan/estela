@@ -25,24 +25,27 @@ import {
   assertWorkspaceHeightBounds,
   cookieHeaderOf,
   dismissNotices,
-  measureColdLargeViewStall,
   openSidebarSession,
   parseOpenTraceId,
-  parseRpcOk,
-  parseTraceViewEvents,
+  parseTraceEvent,
+  parseTraceView,
   readHtmlAttrs,
   readWorkspaceGeometry,
+  verifyDsh7LargeStall,
+  verifyDsh8LargeBudget,
   withDshPage,
   writeLightZhPatch,
 } from './dsh-page.ts'
+import { seedLargeSession } from './seed-large-session.mjs'
 import { appendTurnFrame, seedSession, type SeededSession } from './seed-session.mjs'
 
 const TARGET_DSH_VERSION = process.env.ESTELA_DSH_VERSION || DSH_VERSION
 /**
- * Maximum allowed extra latency (ms) on dsh's own `POST /api/session/list` during a cold load of a
- * 500-repeat session (~200ms cold-load stall on Apple Silicon; 5x headroom for slower CI runners).
+ * Maximum allowed extra latency (ms) on dsh's own `POST /api/session/list` during a cold load
+ * inside the plugin's `worker_threads` worker (single-digit ms on Apple Silicon; generous ceiling
+ * for noisy CI runners).
  */
-const DSH_LOAD_STALL_MS = 1_000
+const DSH_LOAD_STALL_MS = 250
 
 describe('@rivus/dsh-estela smoke on dsh web', () => {
   const tracker = new ProcessTracker()
@@ -219,10 +222,11 @@ describe('@rivus/dsh-estela smoke on dsh web', () => {
       )
       const traceId = parseOpenTraceId(ownerCall)
 
-      // DSH-10 (RPC trace/event): fetch the exact event containing the fake HOME path and verify redaction.
+      // DSH-10 (RPC trace/view & trace/event): verify redaction across the entire decoded view and event.
       const viewRes = await rpcPost(activeDsh!.port, CHANNEL, 'trace/view', { traceId }, { cookie: cookieHeader })
-      expect(viewRes.text).not.toContain(mainFakeHome)
-      const secretEvent = parseTraceViewEvents(viewRes).find(event => JSON.stringify(event).includes('~/projects/app'))
+      const decodedView = await parseTraceView(viewRes)
+      expect(JSON.stringify(decodedView)).not.toContain(mainFakeHome)
+      const secretEvent = decodedView.trace.events.find(event => JSON.stringify(event).includes('~/projects/app'))
       expect(secretEvent).toBeDefined()
       const eventRes = await rpcPost(
         activeDsh!.port,
@@ -231,9 +235,9 @@ describe('@rivus/dsh-estela smoke on dsh web', () => {
         { traceId, id: secretEvent!.id },
         { cookie: cookieHeader },
       )
-      parseRpcOk(eventRes)
-      expect(eventRes.text).toContain('~/projects/app')
-      expect(eventRes.text).not.toContain(mainFakeHome)
+      const decodedEventText = JSON.stringify(await parseTraceEvent(eventRes))
+      expect(decodedEventText).toContain('~/projects/app')
+      expect(decodedEventText).not.toContain(mainFakeHome)
     })
   })
 
@@ -322,8 +326,8 @@ describe('@rivus/dsh-estela smoke on dsh web', () => {
     })
   })
 
-  it('DSH-7: loads a large session cold with virtualized ledger while keeping dsh session/list stall within budget', async () => {
-    // Restart on a fresh `dsh` process after seeding a brand-new large session so `trace/view` is a guaranteed cold load.
+  it('DSH-7, DSH-8: loads large and 25 MB budget-capped sessions off the event loop with virtualized ledger and full event reload', async () => {
+    // Restart on a fresh `dsh` process after seeding brand-new large sessions so both `trace/view` calls are cold loads.
     await activeDsh!.stop()
     activeDsh = undefined
     const largeSession = seedSession({
@@ -333,23 +337,20 @@ describe('@rivus/dsh-estela smoke on dsh web', () => {
       userText: 'large session marker',
       repeats: 500,
     })
+    const budgetSession = seedLargeSession({
+      home: mainDshHome,
+      cwd: mainWorkspace,
+      targetBytes: 25_000_000,
+      title: 'Estela 12 MB budget smoke',
+    })
     activeDsh = await startDshWeb(dshBin, mainEnv, tracker)
 
     await withDshPage(browser!, activeDsh.url, async (page, ctx) => {
       const cookieHeader = await cookieHeaderOf(ctx)
-      const measured = await measureColdLargeViewStall(activeDsh!.port, largeSession.id, cookieHeader)
-      process.stdout.write(
-        `DSH-7 stall: baseline=${measured.baselineMs.toFixed(1)}ms maxConcurrent=${measured.maxConcurrentMs.toFixed(1)}ms stall=${measured.stallMs.toFixed(1)}ms probes=${measured.probes} viewLoad=${measured.viewLoadMs.toFixed(1)}ms viewBytes=${measured.viewBytes} budget=${DSH_LOAD_STALL_MS}ms\n`,
-      )
-      expect(measured.stallMs).toBeLessThan(DSH_LOAD_STALL_MS)
-
-      await openSidebarSession(page, largeSession.id, { selectEstela: true })
-      const layout = await readWorkspaceGeometry(page)
-      expect(layout.hasError).toBe(false)
-      expect(layout.renderedRows).toBeGreaterThan(0)
-      expect(layout.renderedRows).toBeLessThan(100)
-      expect(layout.scrollHeight).toBeGreaterThan(layout.clientHeight * 3)
-      assertWorkspaceHeightBounds(layout)
+      const dsh7 = await verifyDsh7LargeStall(activeDsh!.port, page, largeSession.id, cookieHeader, DSH_LOAD_STALL_MS)
+      expect(dsh7.stallMs).toBeLessThan(DSH_LOAD_STALL_MS)
+      const dsh8 = await verifyDsh8LargeBudget(activeDsh!.port, page, budgetSession, cookieHeader, DSH_LOAD_STALL_MS)
+      expect(dsh8.stallMs).toBeLessThan(DSH_LOAD_STALL_MS)
     })
   })
 

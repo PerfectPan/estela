@@ -62,6 +62,7 @@
     "@perfectpan/lint-config": "catalog:",
     "@playwright/test": "catalog:",
     "@rivus/estela-rpc": "workspace:*",
+    "@rivus/estela-schema": "workspace:*",
     "@rivus/estela-server": "workspace:*",
     "@rivus/estela-web": "workspace:*",
     "@tailwindcss/vite": "catalog:",
