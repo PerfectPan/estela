@@ -362,5 +362,13 @@ describe('createEstelaSource', () => {
     await expect(createEstelaSource(badEventRpc, 'sess-bad-ev').event('t', 'e-bad')).rejects.toThrow(
       'invalid trace event payload',
     )
+
+    // Missing DecompressionStream fails with an explicit capability error instead of a raw ReferenceError.
+    vi.stubGlobal('DecompressionStream', undefined)
+    try {
+      await expect(createEstelaSource(okRpc, 'sess-old-browser').open()).rejects.toThrow('DecompressionStream')
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

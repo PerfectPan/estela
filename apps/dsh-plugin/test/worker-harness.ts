@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto'
 import { mkdtemp, rm, stat, utimes } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -53,6 +54,19 @@ export async function firstUserText(viewValue: unknown): Promise<string> {
     throw new Error('expected at least one user event in trace view')
   }
   return z.parse(userPayloadSchema, userEvent.payload).text
+}
+
+const HIGH_ENTROPY_ALPHABET =
+  "!#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[]^_`abcdefghijklmnopqrstuvwxyz{|}~"
+
+/** Generates unescaped printable ASCII with ~6.5 bits/char so gzip+base64 inflates past raw JSON. */
+export function highEntropyAscii(length: number): string {
+  const bytes = randomBytes(length)
+  let out = ''
+  for (let index = 0; index < length; index += 1) {
+    out += HIGH_ENTROPY_ALPHABET[bytes[index]! % HIGH_ENTROPY_ALPHABET.length]
+  }
+  return out
 }
 
 export function createTempDirs() {

@@ -72,6 +72,9 @@ function decodeBase64(encoded: string): Uint8Array<ArrayBuffer> {
 }
 
 async function gunzipToText(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
+  if (typeof DecompressionStream !== 'function') {
+    throw new Error('this browser does not support DecompressionStream to decode Estela views')
+  }
   const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))
   return new Response(stream).text()
 }

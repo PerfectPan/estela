@@ -68,8 +68,9 @@ function runWorker(bootstrap: WorkerBootstrap): void {
     }
     const raw = Buffer.from(JSON.stringify(view), 'utf8')
     const data = gzipSync(raw, { level: 1 }).toString('base64')
-    // Keep transport encoding strictly within the raw JSON byte budget: incompressible high-entropy
-    // strings can grow under gzip+base64, in which case returning the raw view preserves the 12 MB cap.
+    // Never inflate a view past its raw JSON byte size: incompressible high-entropy strings can grow
+    // under gzip+base64, so fall back to raw JSON (preserving the 12 MB budget whenever fitView fits,
+    // and keeping withinBudget=false floor views at or below raw JSON size).
     const encoded: TraceViewPayload = data.length + 48 <= raw.byteLength ? { encoding: 'gzip-base64', data } : view
     encodedViews.set(view.trace, { traceId: view.traceId, encoded })
     return encoded

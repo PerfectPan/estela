@@ -1,4 +1,3 @@
-import { randomBytes } from 'node:crypto'
 import { appendFile, cp, mkdir, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { zstdCompressSync } from 'node:zlib'
@@ -20,6 +19,7 @@ import {
   decodeWorkerView,
   dshSession,
   firstUserText,
+  highEntropyAscii,
   hostEntryUrl,
   openSchema,
   ownerPeer,
@@ -412,7 +412,7 @@ describe('dsh plugin worker TraceStore (#187)', () => {
       JSON.stringify({ type: 'session', version: 4, id: 'ent', createdAt: 1767225600000, cwd: root }),
     ]
     for (let index = 0; index < 2_750; index += 1) {
-      const text = randomBytes(3_072).toString('base64')
+      const text = highEntropyAscii(4_096)
       entropyLines.push(
         JSON.stringify({
           type: 'user/message',
@@ -468,7 +468,8 @@ describe('dsh plugin worker TraceStore (#187)', () => {
         const viewEnt = await harness.call('trace/view', openEnt.value)
         expect(viewEnt.ok).toBe(true)
         if (viewEnt.ok) {
-          // Envelope must stay <= 12 MB even when gzip+base64 would have inflated high-entropy strings.
+          // High-entropy strings inflate under gzip+base64 -> must take the raw fallback and stay <= 12 MB.
+          expect(z.safeParse(encodedTraceViewSchema, viewEnt.value).success).toBe(false)
           expect(Buffer.byteLength(JSON.stringify(viewEnt), 'utf8')).toBeLessThanOrEqual(12 * 1000 * 1000)
           const decoded = await decodeWorkerView(viewEnt.value)
           expect(decoded.trace.events.length).toBe(2_750)
