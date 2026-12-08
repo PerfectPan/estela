@@ -53,7 +53,7 @@ Audience: someone who writes an MCP client against `estela mcp`, or changes the 
 | `agents` | `[{ id, sessions }]`: every agent the server reads, with its session count |
 | `pricesVersion` | the price snapshot every session item's `costUsd` is priced at |
 
-A session item: `traceId`, `agent`, `title?`, `project?`, `cwd?`, `startedAt?`, `lastActiveAt`, `sizeBytes`, `firstPrompt?`, `summary`, the counts `turns?`, `requests?`, `inputTokens?`, `outputTokens?`, `durationMs?`, `compactions?`, `subagents?`, `failedTools?`, `costUsd?`, `unpricedRequests?`, `error?` (`{ reason, file?, line? }`), and `truncated?`. `summary` is `ready`, `pending` (counts not computed yet), or `failed` (the session could not be read; see `error`). `costUsd` is the list price of the session's priced requests at `pricesVersion`, and is absent when none is priced or the summary is not `ready` (never 0 for unknown); `unpricedRequests` is the number of requests the cost leaves out (no usage, no model, or no price), and is absent while the summary is `pending` or `failed` or when the reader gives no request usage to price (0 when every request is priced or the session has none). `sizeBytes` is the size of the session's file, and 0 for an OpenCode, ZCode, or DimCode session, whose database file holds other sessions too.
+A session item: `traceId`, `agent`, `title?`, `project?`, `cwd?`, `startedAt?`, `lastActiveAt`, `sizeBytes`, `firstPrompt?`, `summary`, the counts `turns?`, `requests?`, `inputTokens?`, `outputTokens?`, `durationMs?`, `compactions?`, `subagents?`, `failedTools?`, `costUsd?`, `unpricedRequests?`, `error?` (`{ reason, file?, line? }`), and `truncated?`. `summary` is `ready`, `pending` (counts not computed yet), or `failed` (the session could not be read; see `error`). `costUsd` is the list price of the session's priced requests at `pricesVersion`, and is absent when none is priced or the summary is not `ready` (never 0 for unknown); `unpricedRequests` is the number of requests the cost leaves out (no usage, no model, or no price), and is absent while the summary is `pending` or `failed` or when the reader gives no request usage to price (0 when every request is priced or the session has none). `sizeBytes` is the size of the session's file, and 0 for a database session (OpenCode, DimCode, Goose, Kilo CLI, or ZCode, whose database file holds other sessions too) or a session whose file could not be read.
 
 ### `estela_session_summary`
 
@@ -79,7 +79,7 @@ A session item: `traceId`, `agent`, `title?`, `project?`, `cwd?`, `startedAt?`, 
 
 ### `estela_list_events`
 
-`{ traceId, total, offset, nextOffset?, events }`. Events in trace order matching every provided filter (`turn`, `request`, `lane`, `kind`). An item: `id`, `seq`, `ts`, `kind`, `lane`, `turn?`, `requestId?`, `shadowedBy?`, plus kind-specific summary fields (`text?` on `user`/`assistant`/`reasoning`/`system`; `redacted?` on `reasoning`; `name?` and `callId?` on `tool_call`/`tool_result`; `isError?` and `exitCode?` on `tool_result`; `model?`, `finishReason?`, `inputTokens?`, `outputTokens?`, `durationMs?` on `request`; `trigger?`, `preTokens?`, `postTokens?` on `compaction`; `subtype?` on `system`/`hook`/`unknown`; `name?` and `exitCode?` on `hook`) and `truncated?`.
+`{ traceId, total, offset, nextOffset?, events }`. Events in trace order matching every provided filter (`turn`, `request`, `lane`, `kind`). An item: `id`, `seq`, `ts`, `kind`, `lane`, `turn?`, `requestId?`, `shadowedBy?`, plus kind-specific summary fields (`text?` on `user`/`assistant`/`reasoning`/`system`; `redacted?` (`true`) on `reasoning`; `name?` and `callId?` on `tool_call`/`tool_result`; `isError?` (`true`) and `exitCode?` on `tool_result`; `model?`, `finishReason?`, `inputTokens?`, `outputTokens?`, `durationMs?` on `request`; `trigger?` (`auto` or `manual`), `preTokens?`, `postTokens?` on `compaction`; `subtype?` on `system`/`hook`/`unknown`; `name?` and `exitCode?` on `hook`) and `truncated?`.
 
 ### `estela_get_event`
 
@@ -109,7 +109,7 @@ A session item: `traceId`, `agent`, `title?`, `project?`, `cwd?`, `startedAt?`, 
 | `entered`, `enteredCount` | events in a slot at `afterId` that were in no slot at `beforeId` |
 | `left`, `leftCount` | events in a slot at `beforeId` that are in no slot at `afterId` |
 | `compacted`, `compactedCount` | events hidden by compactions between `beforeId` and `afterId` |
-| `slots` | per-slot `{ name, change, before, after }`; when `change` is `compared`, adds `added`, `addedCount`, `removed`, `removedCount`, and `unchangedCount` |
+| `slots` | per-slot `{ name, change, before, after }`, where `change` is `unavailable` or `compared` and `before`/`after` are slot statuses (`present`, `empty`, or `unavailable`); when `change` is `compared`, adds `added`, `addedCount`, `removed`, `removedCount`, and `unchangedCount` |
 | `system` | `{ change }` (`unavailable`, `same`, or `changed`) |
 | `tools` | `{ change }` (`unavailable`, `same`, or `changed`, with `added`/`addedCount` and `removed`/`removedCount` when definitions carry names) |
 | `inputTokens` | `{ before?, after?, delta? }` from recorded `request.inputTokens` only |
@@ -121,10 +121,10 @@ A session item: `traceId`, `agent`, `title?`, `project?`, `cwd?`, `startedAt?`, 
 | Field | Meaning |
 |---|---|
 | `pricesVersion` | the bundled LiteLLM price snapshot version |
-| `total` | session list-price summary: `{ requests, priced, unpricedRequests, costUsd?, unpricedByReason?, unpricedModels?, shares?, cacheHitRate? }` (`costUsd` is absent when `priced` is 0; `0` when recorded tokens are 0) |
-| `lanes`, `laneCount` | per-lane `{ id, title?, ...CostSummary }`, at most 50 lanes (filtered to `lane` when given) |
-| `turns`, `turnTotal` | with `groupBy: "turn"`, paginated `{ index, promptEventId?, prompt?, ...CostSummary, truncated? }`; when `lane` is given, only turns with requests on that lane are included and each turn sums only that lane's requests |
-| `requests`, `requestTotal` | with `groupBy: "request"`, paginated `{ id, ts, lane, turn?, model?, status, costUsd?, shares?, unpricedReason?, unpricedModels?, truncated? }` |
+| `total` | session list-price `CostSummary`: `{ requests, priced, unpricedRequests, costUsd?, unpricedByReason?, unpricedModels?, shares?, cacheHitRate? }`; `costUsd` is absent when `priced` is 0 (`0` when recorded tokens are 0); `unpricedByReason` holds non-zero counts keyed by `no-usage`, `incomplete-usage`, `no-model`, or `no-price` (absent when `unpricedRequests` is 0); `unpricedModels` lists up to 20 distinct unlisted model ids (absent when none); `shares` is `{ input, cacheRead, cacheWrite, output }` in USD when every priced request has shares; `cacheHitRate` is cache reads over input tokens across requests recording both |
+| `lanes`, `laneCount` | per-lane `{ id, title?, ...CostSummary }` for lanes with requests (or the requested `lane`, even with 0 requests), at most 50 lanes |
+| `turns`, `turnTotal` | with `groupBy: "turn"`, paginated `{ index, promptEventId?, prompt?, ...CostSummary, truncated? }` (with `offset` and `nextOffset?`); when `lane` is given, only turns with requests on that lane are included and each turn sums only that lane's requests |
+| `requests`, `requestTotal` | with `groupBy: "request"`, paginated `{ id, ts, lane, turn?, model?, status, costUsd?, shares?, unpricedReason?, unpricedModels?, truncated? }` (with `offset` and `nextOffset?`); `status` is `priced` (`costUsd` and optional `shares`) or `unpriced` (`unpricedReason` among `no-usage`, `incomplete-usage`, `no-model`, `no-price`, and optional `unpricedModels`) |
 
 ## Bounds
 
@@ -133,12 +133,12 @@ A session item: `traceId`, `agent`, `title?`, `project?`, `cwd?`, `startedAt?`, 
 | Result size | 40,000 characters of JSON |
 | List pages | `limit` items at most; a page ends early when the next item would pass the size bound, and `nextOffset` is set |
 | Titles and project names in lists and the summary | 200 characters |
-| Prompts, error reasons, paths | 300 characters |
+| Prompts, event list `text`, error reasons, paths | 300 characters |
 | Other recorded strings in lists and the summary | 128 characters |
-| Id lists inside an item | 20 ids |
+| Id lists and `unpricedModels` lists inside an item | 20 entries |
 | Lanes in `estela_session_summary` and `estela_session_cost` | 50 |
 | `estela_get_event` strings | `maxChars`; if the result is still too large, `maxChars` is lowered in steps of 0.75 down to 256, then `original` and then `payload` are left out |
-| `estela_reconstruct` and `estela_diff_context` id lists | the last 100 ids of each list, halved further while the result is over the bound |
+| `estela_reconstruct` and `estela_diff_context` id and tool-name lists | the last 100 entries of each list, halved further while the result is over the bound |
 
 Every recorded string is redacted before a tool cuts it, whatever `ESTELA_REDACT` says, so a tool's own cut never leaves part of a home path behind. A session title and a first prompt reach the tools already cut (a title at 80 characters, a first prompt at 500) before redaction; redaction also replaces a home path such a cut left partial at their end with `~`, in every spelling it knows ([Privacy](../guide/privacy.md)).
 
