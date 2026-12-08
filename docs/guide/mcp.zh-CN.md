@@ -1,6 +1,6 @@
 > 中文阅读版。以英文原文 docs/guide/mcp.md 为准。
 
-<!-- source-blob: 6e17c4c6f2979edb7855659e4863d837f7af4133 -->
+<!-- source-blob: c3fab1aa2eb8cd2dc74520f59bbe490fe55425fe -->
 
 # MCP 工具
 
@@ -26,6 +26,9 @@ claude mcp add --scope user estela -- npx -y @rivus/estela mcp
 
 # Codex
 codex mcp add estela -- npx -y @rivus/estela mcp
+
+# Gemini CLI
+gemini mcp add --scope user estela npx -y @rivus/estela mcp
 ```
 
 Codex 也可以从 `~/.codex/config.toml` 读取配置：
@@ -36,7 +39,7 @@ command = "npx"
 args = ["-y", "@rivus/estela", "mcp"]
 ```
 
-Gemini CLI 从 `~/.gemini/settings.json`（或项目内的 `.gemini/settings.json`）读取配置：
+Gemini CLI 也可以从 `~/.gemini/settings.json`（或项目内的 `.gemini/settings.json`）读取配置：
 
 ```json
 { "mcpServers": { "estela": { "command": "npx", "args": ["-y", "@rivus/estela", "mcp"] } } }
@@ -64,7 +67,7 @@ pnpm approve -g
 
 - Claude Code：复制到 `~/.claude/skills/estela/`（全部项目）或 `.claude/skills/estela/`（单个项目）。
 - Codex：复制到 `~/.codex/skills/estela/`；在不支持技能的版本中，将 `SKILL.md` 正文粘贴到 `AGENTS.md`。
-- Gemini CLI：将 `SKILL.md` 正文粘贴到 `GEMINI.md`。
+- Gemini CLI：复制到 `~/.gemini/skills/estela/`（全部项目）或 `.gemini/skills/estela/`（单个项目）；在不支持技能的版本中，将 `SKILL.md` 正文粘贴到 `GEMINI.md`。
 
 ## 工具列表
 
