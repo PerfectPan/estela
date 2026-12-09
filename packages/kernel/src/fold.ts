@@ -1,7 +1,7 @@
 import type { SessionSummary } from '@rivus/agent-kit/transcript'
 import type { Trace, TraceEvent } from '@rivus/estela-schema'
 import { mainAgentId, promptStarts } from './lanes.ts'
-import { pairedTokensPerSecond } from './tokens-per-second.ts'
+import { pairedTokensPerSecond, usableTokensPerSecond } from './tokens-per-second.ts'
 
 export interface TraceFold extends SessionSummary {
   /** True when any event has `parentId`. */
@@ -30,7 +30,9 @@ export function summaryOf(summary: SessionSummary): SessionSummary {
   if (summary.durationMs !== undefined) {
     out.durationMs = summary.durationMs
   }
-  if (summary.tokensPerSecond !== undefined) {
+  // Why: `summarizeRow` passes `@rivus/agent-kit`'s `summarizeSession` rate straight through `summaryOf`;
+  // guarding here drops non-finite overflow or negative values before the SQLite index or `list-sessions` JSON sees them.
+  if (usableTokensPerSecond(summary.tokensPerSecond)) {
     out.tokensPerSecond = summary.tokensPerSecond
   }
   if (summary.compactions !== undefined) {

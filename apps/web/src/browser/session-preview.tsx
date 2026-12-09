@@ -30,7 +30,9 @@ export function SessionPreview(props: {
   const pair = (left: string, right: string) => (left === dash() && right === dash() ? dash() : `${left} · ${right}`)
   const inOut = () => formatInOut(props.row.inputTokens, props.row.outputTokens, dash())
   const speed = () =>
-    props.row.tokensPerSecond === undefined ? undefined : formatTokensPerSecond(props.row.tokensPerSecond, locale())
+    props.row.tokensPerSecond == null || !Number.isFinite(props.row.tokensPerSecond)
+      ? undefined
+      : formatTokensPerSecond(props.row.tokensPerSecond, locale())
   const shape = () => props.row.shape ?? []
 
   return (

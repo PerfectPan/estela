@@ -36,4 +36,20 @@ describe('SessionPreview', () => {
     expect(unrated.textContent).not.toContain('tok/s')
     expect(unrated.textContent).not.toContain(en.speed.label)
   })
+
+  it('hides the output speed metric when a wire row carries a non-finite or nullish rate', () => {
+    for (const bad of [Number.POSITIVE_INFINITY, Number.NaN, JSON.parse('null')]) {
+      const view = mount(() => (
+        <SessionPreview
+          row={row({ requests: 2, tokensPerSecond: bad })}
+          agents={agents}
+          now={2_000}
+          onOpen={() => {}}
+        />
+      ))
+      expect(view.querySelector('[data-testid="list-speed"]')).toBeNull()
+      expect(view.textContent).not.toContain('tok/s')
+      unmount()
+    }
+  })
 })

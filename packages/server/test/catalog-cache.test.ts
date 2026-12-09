@@ -430,6 +430,41 @@ describe('session catalog cache', () => {
     }
   })
 
+  it('hits the SQLite cache on restart for a session whose extreme tiny duration overflows TPS', async () => {
+    const home = await tempHome()
+    const chats = join(home, '.qwen/projects/demo/chats')
+    await mkdir(chats, { recursive: true })
+    const raw = await readFile(
+      join(repo, 'fixtures/sessions/qwen-code/conformance/projects/demo/chats/sess-1.jsonl'),
+      'utf8',
+    )
+    await writeFile(join(chats, 'sess-1.jsonl'), raw.replaceAll('"duration_ms": 350', '"duration_ms": 1e-308'))
+    const file = join(home, 'index.sqlite')
+    const platform = createNodePlatform({ home, env: {} })
+
+    const first = new SessionCatalog({ platform, index: openSessionIndex({ summaryVersion: 1, file }) })
+    await first.whenIdle()
+    const initial = await first.listSessions()
+    expect(initial.rows).toHaveLength(1)
+    expect(initial.rows[0]?.pending).toBe(false)
+    expect(initial.rows[0]).not.toHaveProperty('tokensPerSecond')
+    first.close()
+
+    const second = new SessionCatalog({
+      platform,
+      index: openSessionIndex({ summaryVersion: 1, file }),
+      deferSummaries: true,
+    })
+    const cached = await second.listSessions()
+    expect(cached.rows).toHaveLength(1)
+    expect(cached.rows[0]?.pending).toBe(false)
+    expect(cached.rows[0]).not.toHaveProperty('tokensPerSecond')
+    await second.discovered()
+    const delta = await second.listSessions({ since: cached.revision })
+    expect(delta.rows).toEqual([])
+    second.close()
+  })
+
   it('keeps picker labels on one line without format characters', () => {
     expect(oneLine('Fix\u202E txt.exe\u200B the\nbug\t now')).toBe('Fix txt.exe the bug now')
   })

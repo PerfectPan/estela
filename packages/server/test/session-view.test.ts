@@ -1,3 +1,5 @@
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createNodePlatform } from '@rivus/agent-kit/node'
@@ -102,6 +104,31 @@ describe('catalog summary equals the workspace header summary', () => {
     expect(await rates(['kilo', 'kilo.db', 's1'])).toEqual({ listed: 10 / 3, folded: 10 / 3 })
     // DimCode records a duration per run, a turn's, which no request pairs.
     expect(await rates(['dim', 'dimcode.sqlite', 's1'])).toEqual({ listed: undefined, folded: undefined })
+  })
+
+  it('omits tokensPerSecond in both summarizeRow and fold when an extreme tiny duration overflows to Infinity', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'estela-tps-overflow-'))
+    try {
+      const raw = await readFile(fixture('qwen-code', 'projects/demo/chats/sess-1.jsonl'), 'utf8')
+      const path = join(dir, 'sess-1.jsonl')
+      await writeFile(path, raw.replaceAll('"duration_ms": 350', '"duration_ms": 1e-308'))
+      const target = { agent: 'qwen-code', path }
+      const loaded = await loadTranscript(platform, target)
+      const listed = await summarizeRow(platform, undefined, target)
+      if (!loaded.ok || !('summary' in listed)) {
+        throw new Error(path)
+      }
+      const { cost, ...numbers } = listed.summary
+      const folded = summaryOf(fold(transcriptToTrace(loaded.value)))
+      expect(cost?.prices).toBe(snapshotPricing().version)
+      expect(numbers).not.toHaveProperty('tokensPerSecond')
+      expect(folded).not.toHaveProperty('tokensPerSecond')
+      expect(numbers).toEqual(folded)
+      expect(JSON.stringify(listed.summary)).not.toContain('"tokensPerSecond":null')
+      expect(JSON.stringify(listed.summary)).not.toContain('tokensPerSecond')
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
   })
 })
 
