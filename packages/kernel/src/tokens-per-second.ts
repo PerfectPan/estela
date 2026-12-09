@@ -20,15 +20,20 @@ function usableDurationMs(durationMs: number | undefined): durationMs is number 
 
 /**
  * Output tokens per second of one model request: `outputTokens * 1000 / durationMs`, the output tokens
- * including reasoning. `undefined` unless the count is finite and not negative and the duration finite and
- * above 0, so a figure the log lacks or that is unusable never turns into 0, NaN or Infinity. The duration
- * must be the request's own model time; a turn's or a session's wall clock, tool time included, is not one.
+ * including reasoning. `undefined` unless the count is finite and not negative, the duration is finite and
+ * above 0, and the resulting rate is finite, so a figure the log lacks or that overflows never turns into 0,
+ * NaN or Infinity. The duration must be the request's own model time; a turn's or a session's wall clock,
+ * tool time included, is not one.
  * @internal Exported for unit tests; production callers use `requestTokensPerSecond` and `pairedTokensPerSecond`.
  */
 export function tokensPerSecond(outputTokens: number | undefined, durationMs: number | undefined): number | undefined {
-  return usableOutputTokens(outputTokens) && usableDurationMs(durationMs)
-    ? (outputTokens * 1000) / durationMs
-    : undefined
+  if (!usableOutputTokens(outputTokens) || !usableDurationMs(durationMs)) {
+    return undefined
+  }
+  const rate = (outputTokens * 1000) / durationMs
+  // Why: extreme sub-millisecond durations (e.g. 1e-308) or huge counts pass input checks yet overflow to
+  // Infinity, which JSON.stringify turns into null and causes report.ts's summary schema to reject the report.
+  return Number.isFinite(rate) ? rate : undefined
 }
 
 /** Whether a `request` event is one whole model request; a `turn` or `session` aggregate is no request, and its duration never pairs. */

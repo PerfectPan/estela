@@ -19,6 +19,7 @@ describe('tokensPerSecond', () => {
     expect(tokensPerSecond(-1, 1000)).toBeUndefined()
     expect(tokensPerSecond(Number.NaN, 1000)).toBeUndefined()
     expect(tokensPerSecond(Number.POSITIVE_INFINITY, 1000)).toBeUndefined()
+    expect(tokensPerSecond(Number.NEGATIVE_INFINITY, 1000)).toBeUndefined()
   })
 
   it('is undefined for a duration that is missing, not above 0 or not finite', () => {
@@ -27,6 +28,15 @@ describe('tokensPerSecond', () => {
     expect(tokensPerSecond(100, -5)).toBeUndefined()
     expect(tokensPerSecond(100, Number.NaN)).toBeUndefined()
     expect(tokensPerSecond(100, Number.POSITIVE_INFINITY)).toBeUndefined()
+    expect(tokensPerSecond(100, Number.NEGATIVE_INFINITY)).toBeUndefined()
+  })
+
+  it('is undefined when finite inputs overflow the computed rate to a non-finite value', () => {
+    expect(tokensPerSecond(1, 1e-308)).toBeUndefined()
+    expect(tokensPerSecond(10, Number.MIN_VALUE)).toBeUndefined()
+    expect(tokensPerSecond(Number.MAX_VALUE, 1)).toBeUndefined()
+    expect(tokensPerSecond(Number.MAX_VALUE, 1000)).toBeUndefined()
+    expect(tokensPerSecond(0, 1e-308)).toBe(0)
   })
 })
 
@@ -37,6 +47,7 @@ describe('requestTokensPerSecond', () => {
     )
     expect(requestTokensPerSecond(request({ durationMs: 1000 }))).toBeUndefined()
     expect(requestTokensPerSecond(request({ usage: { outputTokens: 42 }, durationMs: 0 }))).toBeUndefined()
+    expect(requestTokensPerSecond(request({ usage: { outputTokens: 42 }, durationMs: 1e-308 }))).toBeUndefined()
   })
 
   it('is undefined for a turn or session aggregate', () => {
@@ -78,5 +89,24 @@ describe('pairedTokensPerSecond', () => {
     expect(pairedTokensPerSecond([])).toBeUndefined()
     expect(pairedTokensPerSecond([request({ usage: { outputTokens: 1 } })])).toBeUndefined()
     expect(pairedTokensPerSecond([request({ usage: { outputTokens: 0 }, durationMs: 500 })])).toBe(0)
+  })
+
+  it('is undefined when paired totals or the combined rate overflow to Infinity', () => {
+    expect(pairedTokensPerSecond([request({ usage: { outputTokens: 10 }, durationMs: 1e-308 })])).toBeUndefined()
+    expect(
+      pairedTokensPerSecond([request({ usage: { outputTokens: 1 }, durationMs: Number.MIN_VALUE })]),
+    ).toBeUndefined()
+    expect(
+      pairedTokensPerSecond([
+        request({ usage: { outputTokens: Number.MAX_VALUE }, durationMs: 1000 }, 'a'),
+        request({ usage: { outputTokens: Number.MAX_VALUE }, durationMs: 1000 }, 'b'),
+      ]),
+    ).toBeUndefined()
+    expect(
+      pairedTokensPerSecond([
+        request({ usage: { outputTokens: 100 }, durationMs: Number.MAX_VALUE }, 'a'),
+        request({ usage: { outputTokens: 100 }, durationMs: Number.MAX_VALUE }, 'b'),
+      ]),
+    ).toBeUndefined()
   })
 })

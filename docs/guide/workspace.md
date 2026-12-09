@@ -88,7 +88,7 @@ A report shows the same costs. The ATIF export carries them in ATIF's own cost f
 For agents that record per-request duration alongside output tokens (OpenCode, ZCode, Kilo CLI, GitHub Copilot CLI, DeepSeek Harness, and Qwen Code), Estela shows output speed in `tok/s` as a Beta metric:
 
 - **Per request** (in the inspector): `outputTokens * 1000 / durationMs`, where `outputTokens` includes reasoning tokens when the model reports them.
-- **Per turn and per session** (in the turn header, the session header, and the session browser's preview): the sum of `outputTokens` divided by the sum of `durationMs` over the request-level records that carry both a valid output count and a positive duration. Requests missing either value, turn- or session-level usage records, and turn-duration markers (which include tool time) are excluded.
+- **Per turn and per session** (in the turn header, the session header, and the session browser's preview): `sum(outputTokens) * 1000 / sum(durationMs)` over the request-level records that carry both a valid output count and a positive duration. Requests missing either value, turn- or session-level usage records, and turn-duration markers (which include tool time) are excluded.
 
 When no request in a turn or session pairs output tokens with its own duration, output speed is omitted rather than shown as 0 or estimated.
 

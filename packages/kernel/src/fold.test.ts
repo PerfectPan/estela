@@ -173,6 +173,18 @@ describe('fold tokensPerSecond', () => {
     expect(summary.tokensPerSecond).toBe(0)
   })
 
+  it('omits tokensPerSecond when an extreme tiny duration would overflow the rate to Infinity', () => {
+    const summary = fold(
+      trace({
+        capabilities: ['usage', 'durations'],
+        events: [request('r1', { usage: { outputTokens: 10 }, durationMs: 1e-308 })],
+      }),
+    )
+    expect(summary.tokensPerSecond).toBeUndefined()
+    expect(summaryOf(summary)).not.toHaveProperty('tokensPerSecond')
+    expect(JSON.parse(JSON.stringify(summaryOf(summary)))).not.toHaveProperty('tokensPerSecond')
+  })
+
   it('summaryOf copies tokensPerSecond and leaves it out when absent', () => {
     const summary = fold(trace({ capabilities: ['usage', 'durations'], events: paired }))
     expect(summaryOf(summary).tokensPerSecond).toBe(50)
