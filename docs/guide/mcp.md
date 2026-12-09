@@ -22,6 +22,9 @@ claude mcp add --scope user estela -- npx -y @rivus/estela mcp
 
 # Codex
 codex mcp add estela -- npx -y @rivus/estela mcp
+
+# Gemini CLI
+gemini mcp add --scope user estela npx -y @rivus/estela mcp
 ```
 
 Codex can also read it from `~/.codex/config.toml`:
@@ -32,7 +35,7 @@ command = "npx"
 args = ["-y", "@rivus/estela", "mcp"]
 ```
 
-Gemini CLI reads it from `~/.gemini/settings.json` (or a project's `.gemini/settings.json`):
+Gemini CLI can also read it from `~/.gemini/settings.json` (or a project's `.gemini/settings.json`):
 
 ```json
 { "mcpServers": { "estela": { "command": "npx", "args": ["-y", "@rivus/estela", "mcp"] } } }
@@ -60,7 +63,7 @@ Without pnpm, or on an older pnpm version, copy the `skills/estela` folder from 
 
 - Claude Code: to `~/.claude/skills/estela/` (every project) or `.claude/skills/estela/` (one project).
 - Codex: to `~/.codex/skills/estela/`; on a version without skills, paste the body of `SKILL.md` into `AGENTS.md`.
-- Gemini CLI: paste the body of `SKILL.md` into `GEMINI.md`.
+- Gemini CLI: to `~/.gemini/skills/estela/` (every project) or `.gemini/skills/estela/` (one project); on a version without skills, paste the body of `SKILL.md` into `GEMINI.md`.
 
 ## The tools
 

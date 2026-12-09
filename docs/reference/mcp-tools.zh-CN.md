@@ -1,6 +1,6 @@
 > 中文阅读版。以英文原文 docs/reference/mcp-tools.md 为准。
 
-<!-- source-blob: f747fc79e1d2d47bef4e893c6a32523dee601a66 -->
+<!-- source-blob: c9f3e188d5414fa46bad2169cd1a0d9fc027a060 -->
 
 # MCP 工具参考
 
@@ -57,7 +57,7 @@
 | `agents` | `[{ id, sessions }]`：服务器读取的每个代理及其会话数 |
 | `pricesVersion` | 每个会话条目的 `costUsd` 所依据的价格快照 |
 
-单个会话条目：`traceId`、`agent`、`title?`、`project?`、`cwd?`、`startedAt?`、`lastActiveAt`、`sizeBytes`、`firstPrompt?`、`summary`、各项计数 `turns?`、`requests?`、`inputTokens?`、`outputTokens?`、`durationMs?`、`compactions?`、`subagents?`、`failedTools?`、`costUsd?`、`unpricedRequests?`、`error?`（`{ reason, file?, line? }`）以及 `truncated?`。`summary` 为 `ready`、`pending`（计数尚未计算完成）或 `failed`（无法读取该会话；见 `error`）。`costUsd` 为该会话已计价请求在 `pricesVersion` 下的目录价费用，没有已计价请求或摘要不是 `ready` 时缺失（未知时从不为 0）；`unpricedRequests` 为费用未包含的请求数（缺少用量、模型或价格），摘要处于 `pending` 或 `failed` 状态，或读取器未提供请求用量数据时缺失（所有请求均已计价或会话没有请求时为 0）。`sizeBytes` 是会话文件的大小；OpenCode、ZCode 或 DimCode 会话为 0，因为其数据库文件还包含其他会话。
+单个会话条目：`traceId`、`agent`、`title?`、`project?`、`cwd?`、`startedAt?`、`lastActiveAt`、`sizeBytes`、`firstPrompt?`、`summary`、各项计数 `turns?`、`requests?`、`inputTokens?`、`outputTokens?`、`durationMs?`、`compactions?`、`subagents?`、`failedTools?`、`costUsd?`、`unpricedRequests?`、`error?`（`{ reason, file?, line? }`）以及 `truncated?`。`summary` 为 `ready`、`pending`（计数尚未计算完成）或 `failed`（无法读取该会话；见 `error`）。`costUsd` 为该会话已计价请求在 `pricesVersion` 下的目录价费用，没有已计价请求或摘要不是 `ready` 时缺失（未知时从不为 0）；`unpricedRequests` 为费用未包含的请求数（缺少用量、模型或价格），摘要处于 `pending` 或 `failed` 状态，或读取器未提供请求用量数据时缺失（所有请求均已计价或会话没有请求时为 0）。`sizeBytes` 是会话文件的大小；数据库会话（OpenCode、DimCode、Goose、Kilo CLI 或 ZCode，因为其数据库文件还包含其他会话）以及文件无法读取的会话为 0。
 
 ### `estela_session_summary`
 
@@ -83,7 +83,7 @@
 
 ### `estela_list_events`
 
-`{ traceId, total, offset, nextOffset?, events }`。按 trace 顺序返回满足全部过滤条件（`turn`、`request`、`lane`、`kind`）的事件。单个条目：`id`、`seq`、`ts`、`kind`、`lane`、`turn?`、`requestId?`、`shadowedBy?`，以及按事件类型区分的摘要字段（`user`/`assistant`/`reasoning`/`system` 上的 `text?`；`reasoning` 上的 `redacted?`；`tool_call`/`tool_result` 上的 `name?` 与 `callId?`；`tool_result` 上的 `isError?` 与 `exitCode?`；`request` 上的 `model?`、`finishReason?`、`inputTokens?`、`outputTokens?`、`durationMs?`；`compaction` 上的 `trigger?`、`preTokens?`、`postTokens?`；`system`/`hook`/`unknown` 上的 `subtype?`；`hook` 上的 `name?` 与 `exitCode?`）以及 `truncated?`。
+`{ traceId, total, offset, nextOffset?, events }`。按 trace 顺序返回满足全部过滤条件（`turn`、`request`、`lane`、`kind`）的事件。单个条目：`id`、`seq`、`ts`、`kind`、`lane`、`turn?`、`requestId?`、`shadowedBy?`，以及按事件类型区分的摘要字段（`user`/`assistant`/`reasoning`/`system` 上的 `text?`；`reasoning` 上的 `redacted?`（`true`）；`tool_call`/`tool_result` 上的 `name?` 与 `callId?`；`tool_result` 上的 `isError?`（`true`）与 `exitCode?`；`request` 上的 `model?`、`finishReason?`、`inputTokens?`、`outputTokens?`、`durationMs?`；`compaction` 上的 `trigger?`（`auto` 或 `manual`）、`preTokens?`、`postTokens?`；`system`/`hook`/`unknown` 上的 `subtype?`；`hook` 上的 `name?` 与 `exitCode?`）以及 `truncated?`。
 
 ### `estela_get_event`
 
@@ -113,7 +113,7 @@
 | `entered`、`enteredCount` | 在 `afterId` 处于某个槽位、但在 `beforeId` 不在任何槽位的事件 |
 | `left`、`leftCount` | 在 `beforeId` 处于某个槽位、但在 `afterId` 不在任何槽位的事件 |
 | `compacted`、`compactedCount` | 在 `beforeId` 与 `afterId` 之间被上下文压缩隐藏的事件 |
-| `slots` | 每个槽位的 `{ name, change, before, after }`；当 `change` 为 `compared` 时附带 `added`、`addedCount`、`removed`、`removedCount` 和 `unchangedCount` |
+| `slots` | 每个槽位的 `{ name, change, before, after }`，其中 `change` 为 `unavailable` 或 `compared`，`before`/`after` 为槽位状态（`present`、`empty` 或 `unavailable`）；当 `change` 为 `compared` 时附带 `added`、`addedCount`、`removed`、`removedCount` 和 `unchangedCount` |
 | `system` | `{ change }`（`unavailable`、`same` 或 `changed`） |
 | `tools` | `{ change }`（`unavailable`、`same` 或 `changed`；当工具定义带有名称时附带 `added`/`addedCount` 与 `removed`/`removedCount`） |
 | `inputTokens` | `{ before?, after?, delta? }`，仅来自已记录的 `request.inputTokens` |
@@ -125,10 +125,10 @@
 | 字段 | 含义 |
 |---|---|
 | `pricesVersion` | 内置的 LiteLLM 价格快照版本 |
-| `total` | 会话目录价费用汇总：`{ requests, priced, unpricedRequests, costUsd?, unpricedByReason?, unpricedModels?, shares?, cacheHitRate? }`（`priced` 为 0 时省略 `costUsd`；已记录 Token 为 0 时为 `0`） |
-| `lanes`、`laneCount` | 每条泳道的 `{ id, title?, ...CostSummary }`，最多 50 条泳道（传入 `lane` 时按该泳道筛选） |
-| `turns`、`turnTotal` | 当 `groupBy: "turn"` 时，分页返回 `{ index, promptEventId?, prompt?, ...CostSummary, truncated? }`；传入 `lane` 时仅包含在该泳道上有请求的轮次，且每个轮次只统计该泳道的请求 |
-| `requests`、`requestTotal` | 当 `groupBy: "request"` 时，分页返回 `{ id, ts, lane, turn?, model?, status, costUsd?, shares?, unpricedReason?, unpricedModels?, truncated? }` |
+| `total` | 会话目录价费用汇总 `CostSummary`：`{ requests, priced, unpricedRequests, costUsd?, unpricedByReason?, unpricedModels?, shares?, cacheHitRate? }`；`priced` 为 0 时省略 `costUsd`（已记录 Token 为 0 时为 `0`）；`unpricedByReason` 记录按 `no-usage`、`incomplete-usage`、`no-model` 或 `no-price` 分组的非零计数（`unpricedRequests` 为 0 时省略）；`unpricedModels` 列出最多 20 个不重复的未收录模型 id（无则省略）；当每个已计价请求都有分项时，`shares` 为按美元计价的 `{ input, cacheRead, cacheWrite, output }`；`cacheHitRate` 为同时记录了两项的请求中缓存读取占输入 Token 的比例 |
+| `lanes`、`laneCount` | 每条有请求的泳道（或指定的单条 `lane`，即使为 0 次请求）的 `{ id, title?, ...CostSummary }`，最多 50 条泳道 |
+| `turns`、`turnTotal` | 当 `groupBy: "turn"` 时，分页返回 `{ index, promptEventId?, prompt?, ...CostSummary, truncated? }`（带 `offset` 与 `nextOffset?`）；传入 `lane` 时仅包含在该泳道上有请求的轮次，且每个轮次只统计该泳道的请求 |
+| `requests`、`requestTotal` | 当 `groupBy: "request"` 时，分页返回 `{ id, ts, lane, turn?, model?, status, costUsd?, shares?, unpricedReason?, unpricedModels?, truncated? }`（带 `offset` 与 `nextOffset?`）；`status` 为 `priced`（含 `costUsd` 及可选 `shares`）或 `unpriced`（含取自 `no-usage`、`incomplete-usage`、`no-model`、`no-price` 的 `unpricedReason` 及可选 `unpricedModels`） |
 
 ## 大小上限
 
@@ -137,12 +137,12 @@
 | 结果大小 | 40,000 个 JSON 字符 |
 | 列表分页 | 最多 `limit` 项；若下一项将超出大小上限则提前结束当前页，并设置 `nextOffset` |
 | 列表和摘要中的标题与项目名 | 200 个字符 |
-| 提示词、错误原因、路径 | 300 个字符 |
+| 提示词、事件列表 `text`、错误原因、路径 | 300 个字符 |
 | 列表和摘要中其他已记录的字符串 | 128 个字符 |
-| 条目内部的 id 列表 | 20 个 id |
+| 条目内部的 id 列表与 `unpricedModels` 列表 | 20 项 |
 | `estela_session_summary` 和 `estela_session_cost` 中的泳道数 | 50 |
 | `estela_get_event` 中的字符串 | `maxChars`；若结果仍过大，`maxChars` 按 0.75 的比例逐级下调至 256，之后依次省略 `original` 和 `payload` |
-| `estela_reconstruct` 和 `estela_diff_context` 的 id 列表 | 每个列表保留最后 100 个 id，若结果仍超过上限则继续减半 |
+| `estela_reconstruct` 和 `estela_diff_context` 的 id 与工具名称列表 | 每个列表保留最后 100 项，若结果仍超过上限则继续减半 |
 
 无论 `ESTELA_REDACT` 的取值如何，每个已记录的字符串都会先脱敏再由工具截断，因此工具自身的截断绝不会遗留主目录路径的一部分。会话标题和首条提示词到达工具时已经在脱敏前被截断（标题为 80 个字符，首条提示词为 500 个字符）；脱敏会把这种截断在末尾留下的残缺主目录路径也替换为 `~`，覆盖它识别的所有拼写形式（见[隐私与脱敏](../guide/privacy.zh-CN.md)）。
 

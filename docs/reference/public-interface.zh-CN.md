@@ -1,6 +1,6 @@
 > 中文阅读版。以英文原文 docs/reference/public-interface.md 为准。
 
-<!-- source-blob: ed945a328d925582b2e7c9aa17b8d6c64abb4ce3 -->
+<!-- source-blob: 67bf7b74fbb50ffd8b201bc7becac1ba187ca4eb -->
 
 # 公共接口与兼容性
 
@@ -64,9 +64,9 @@
 
 ### MCP 工具
 
-覆盖范围：十个工具名称及其输入 schema（属性名、类型、范围、默认值以及拒绝未知属性），详见 [MCP 工具参考](mcp-tools.zh-CN.md#输入)；40,000 字符的上限；`@e<n>` / `@l<n>` 形式的 id；以及结果和错误始终脱敏。测试：`packages/server/src/agent-tools/inputs.test.ts`（schema 与错误文本）、`packages/server/test/agent-tools.test.ts`（工具列表、schema、遍历流程、恶意会话）、`apps/e2e/src/mcp.smoke.ts`（S17、S18、S19，以及在已安装 tarball 上测试 `--mcp` HTTP 路由）、`apps/cli/test/cli-smoke.test.ts`（S10、`mcp --no-index`）。
+覆盖范围：十个工具名称、它们的输入 schema（属性名、类型、范围、默认值以及拒绝未知属性）以及它们的结果字段（属性名、类型和字面量取值），详见 [MCP 工具参考](mcp-tools.zh-CN.md#输入) 与[结果](mcp-tools.zh-CN.md#结果)；40,000 字符的上限；`@e<n>` / `@l<n>` 形式的 id；以及结果和错误始终脱敏。测试：`packages/server/src/agent-tools/inputs.test.ts`（schema 与错误文本）、`packages/server/src/agent-tools/*.test.ts`（结果结构、大小上限与截断）、`packages/server/test/agent-tools.test.ts`（工具列表、schema、遍历流程、恶意会话）、`apps/e2e/src/mcp.smoke.ts`（S17、S18、S19，以及在已安装 tarball 上测试 `--mcp` HTTP 路由）、`apps/cli/test/cli-smoke.test.ts`（S10、`mcp --no-index`）。
 
-结果字段已记录在[参考文档](mcp-tools.zh-CN.md#结果)中，并将在与代理用户评审字段结构后，从 1.0 起纳入覆盖范围；在此之前它们可能在 minor 版本中变更。错误文本面向人工阅读：输入无效时 Estela 部分以 `estela_<tool>: <field>:` 开头，DevFrame 会添加其自身前缀。
+在 `estela_get_event` 中，`event.original` 以及 `event.payload` 中特定代理附带的额外属性直接来自代理日志，不在覆盖范围内。错误文本面向人工阅读：输入无效时 Estela 部分以 `estela_<tool>: <field>:` 开头，DevFrame 会添加其自身前缀。
 
 HTTP 路由 `/__estela/__mcp` 仅在使用 `--mcp` 时存在（`--mcp` 要求回环地址的 `--host`），并作为提供相同十个工具的路由纳入覆盖范围。请求需要 `Authorization: Bearer <token>`，令牌来自 `ESTELA_MCP_TOKEN` 或启动时打印的那个，`Host` 为回环地址，并且不带 `Origin` 请求头或带回环地址的 `Origin`（否则 HTTP 401）；该路由不响应 CORS 预检，一次性验证码也不保护该路由。启动时打印的 `MCP: <url>` 和 `MCP header: Authorization: Bearer <token>` 两行（用户自己设置的令牌显示为 `$ESTELA_MCP_TOKEN`）纳入覆盖范围。测试：`apps/e2e/src/mcp.smoke.ts`。
 
