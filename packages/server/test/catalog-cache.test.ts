@@ -430,7 +430,7 @@ describe('session catalog cache', () => {
     }
   })
 
-  it('hits the SQLite cache on restart for a session whose extreme tiny duration overflows TPS', async () => {
+  it('recovers a legacy Infinity TPS row to NULL and hits the SQLite cache on subsequent restarts', async () => {
     const home = await tempHome()
     const chats = join(home, '.qwen/projects/demo/chats')
     await mkdir(chats, { recursive: true })
@@ -439,30 +439,54 @@ describe('session catalog cache', () => {
       'utf8',
     )
     await writeFile(join(chats, 'sess-1.jsonl'), raw.replaceAll('"duration_ms": 350', '"duration_ms": 1e-308'))
-    const file = join(home, 'index.sqlite')
     const platform = createNodePlatform({ home, env: {} })
+    const openIndex = () => openSessionIndex({ summaryVersion: 1, file: join(home, 'index.sqlite') })
+    const open = (deferSummaries = false) => new SessionCatalog({ platform, index: openIndex(), deferSummaries })
 
-    const first = new SessionCatalog({ platform, index: openSessionIndex({ summaryVersion: 1, file }) })
+    const first = open()
     await first.whenIdle()
-    const initial = await first.listSessions()
-    expect(initial.rows).toHaveLength(1)
-    expect(initial.rows[0]?.pending).toBe(false)
-    expect(initial.rows[0]).not.toHaveProperty('tokensPerSecond')
+    const [initial] = (await first.listSessions()).rows
+    expect(initial?.pending).toBe(false)
+    expect(initial).not.toHaveProperty('tokensPerSecond')
     first.close()
 
-    const second = new SessionCatalog({
-      platform,
-      index: openSessionIndex({ summaryVersion: 1, file }),
-      deferSummaries: true,
-    })
-    const cached = await second.listSessions()
+    // As a pre-fix Estela left it: the same cached row with a non-finite Infinity rate stored in SQLite.
+    const index = openIndex()
+    const seeded = index.rows()
+    expect(seeded[0]?.summary).toBeDefined()
+    expect(seeded[0]?.summary).not.toHaveProperty('tokensPerSecond')
+    const overflow = { tokensPerSecond: Number.POSITIVE_INFINITY }
+    index.putSummaries(seeded.map(row => ({ ...row, summary: { ...row.summary, ...overflow }, prompts: [] })))
+    expect(index.rows()[0]?.summary).toBeUndefined()
+    index.close()
+
+    const recovered = open(true)
+    const [stale] = (await recovered.listSessions()).rows
+    expect(recovered.startedFromIndex).toBe(true)
+    expect(stale?.pending).toBe(true)
+    expect(stale).not.toHaveProperty('tokensPerSecond')
+    await recovered.discovered()
+    expect((await recovered.listSessions()).rows[0]?.pending).toBe(true)
+    recovered.resumeSummaries()
+    await recovered.whenIdle()
+    const [repaired] = (await recovered.listSessions()).rows
+    expect(repaired?.pending).toBe(false)
+    expect(repaired).not.toHaveProperty('tokensPerSecond')
+    recovered.close()
+
+    const check = openIndex()
+    expect(check.rows()[0]?.summary).toBeDefined()
+    expect(check.rows()[0]?.summary).not.toHaveProperty('tokensPerSecond')
+    check.close()
+
+    const third = open(true)
+    const cached = await third.listSessions()
     expect(cached.rows).toHaveLength(1)
     expect(cached.rows[0]?.pending).toBe(false)
     expect(cached.rows[0]).not.toHaveProperty('tokensPerSecond')
-    await second.discovered()
-    const delta = await second.listSessions({ since: cached.revision })
-    expect(delta.rows).toEqual([])
-    second.close()
+    await third.discovered()
+    expect((await third.listSessions({ since: cached.revision })).rows).toEqual([])
+    third.close()
   })
 
   it('keeps picker labels on one line without format characters', () => {

@@ -1,12 +1,16 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createNodePlatform } from '@rivus/agent-kit/node'
 import { loadTranscript } from '@rivus/agent-kit/transcript'
 import { fold, priceTrace, projectLanes, reconstruct, snapshotPricing, summaryOf, toView } from '@rivus/estela-kernel'
+import { NAMESPACE } from '@rivus/estela-rpc'
+import { createHostContext } from 'devframe/node'
 import { describe, expect, it } from 'vite-plus/test'
+import * as z from 'zod/mini'
 import { summarizeRow } from '../src/catalog/rows.ts'
+import { createEstelaServer, type EstelaServer } from '../src/index.ts'
 import { loadSession } from '../src/sessions/load-session.ts'
 import { transcriptToTrace } from '../src/sessions/transcript-trace.ts'
 
@@ -106,11 +110,14 @@ describe('catalog summary equals the workspace header summary', () => {
     expect(await rates(['dim', 'dimcode.sqlite', 's1'])).toEqual({ listed: undefined, folded: undefined })
   })
 
-  it('omits tokensPerSecond in both summarizeRow and fold when an extreme tiny duration overflows to Infinity', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'estela-tps-overflow-'))
+  it('omits tokensPerSecond in summarizeRow, fold, and list-sessions JSON when an extreme tiny duration overflows to Infinity', async () => {
+    const home = await mkdtemp(join(tmpdir(), 'estela-tps-overflow-'))
+    let server: EstelaServer | undefined
     try {
+      const chats = join(home, '.qwen/projects/demo/chats')
+      await mkdir(chats, { recursive: true })
       const raw = await readFile(fixture('qwen-code', 'projects/demo/chats/sess-1.jsonl'), 'utf8')
-      const path = join(dir, 'sess-1.jsonl')
+      const path = join(chats, 'sess-1.jsonl')
       await writeFile(path, raw.replaceAll('"duration_ms": 350', '"duration_ms": 1e-308'))
       const target = { agent: 'qwen-code', path }
       const loaded = await loadTranscript(platform, target)
@@ -124,10 +131,46 @@ describe('catalog summary equals the workspace header summary', () => {
       expect(numbers).not.toHaveProperty('tokensPerSecond')
       expect(folded).not.toHaveProperty('tokensPerSecond')
       expect(numbers).toEqual(folded)
-      expect(JSON.stringify(listed.summary)).not.toContain('"tokensPerSecond":null')
-      expect(JSON.stringify(listed.summary)).not.toContain('tokensPerSecond')
+
+      const ctx = await createHostContext({
+        cwd: home,
+        mode: 'dev',
+        host: {
+          mountStatic: () => {},
+          resolveOrigin: () => 'http://localhost',
+          getStorageDir: () => join(home, '.devframe'),
+        },
+        importMetaUrl: import.meta.url,
+      })
+      server = createEstelaServer({
+        app: {
+          packageName: '@rivus/estela',
+          version: '0.0.0-test',
+          homepage: 'https://example.invalid',
+          description: 'test',
+          clientAssets: home,
+        },
+        platform: createNodePlatform({ home, env: {} }),
+        catalog: { index: false },
+        launch: undefined,
+        redacts: true,
+      })
+      await server.definition.setup(ctx, { flags: {} })
+      await server.catalog!.whenIdle()
+      const wire = JSON.stringify(await ctx.rpc.invokeLocal(`${NAMESPACE}:list-sessions`, {}))
+      expect(wire).not.toContain('"tokensPerSecond":null')
+      expect(wire).not.toContain('tokensPerSecond')
+      const parsed = z.parse(
+        z.object({ rows: z.array(z.looseObject({ pending: z.boolean(), requests: z.optional(z.number()) })) }),
+        JSON.parse(wire),
+      )
+      expect(parsed.rows).toHaveLength(1)
+      expect(parsed.rows[0]?.pending).toBe(false)
+      expect(parsed.rows[0]?.requests).toBe(2)
+      expect(parsed.rows[0]).not.toHaveProperty('tokensPerSecond')
     } finally {
-      await rm(dir, { recursive: true, force: true })
+      server?.close()
+      await rm(home, { recursive: true, force: true })
     }
   })
 })

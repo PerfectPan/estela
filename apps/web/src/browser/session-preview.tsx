@@ -29,10 +29,10 @@ export function SessionPreview(props: {
   const when = () => (props.row.lastActiveAt ? formatWhen(props.row.lastActiveAt, locale(), props.now) : '')
   const pair = (left: string, right: string) => (left === dash() && right === dash() ? dash() : `${left} · ${right}`)
   const inOut = () => formatInOut(props.row.inputTokens, props.row.outputTokens, dash())
-  const speed = () =>
-    props.row.tokensPerSecond == null || !Number.isFinite(props.row.tokensPerSecond)
-      ? undefined
-      : formatTokensPerSecond(props.row.tokensPerSecond, locale())
+  const speed = () => {
+    const rate = props.row.tokensPerSecond
+    return rate != null && Number.isFinite(rate) && rate >= 0 ? formatTokensPerSecond(rate, locale()) : undefined
+  }
   const shape = () => props.row.shape ?? []
 
   return (
