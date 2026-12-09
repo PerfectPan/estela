@@ -2,6 +2,36 @@
 
 Versions up to 0.1.0 were published as `@rivus/agent-trace`.
 
+## 0.7.0
+
+### Minor Changes
+
+- [#203](https://github.com/PerfectPan/estela/pull/203) [`0e3d37a`](https://github.com/PerfectPan/estela/commit/0e3d37af8ce08f0be66c37b4d5873b7eba5b6447) Thanks [@renovate](https://github.com/apps/renovate)! - Upgrade `@rivus/agent-kit` to 0.28.0: add GitHub Copilot CLI session reading (`copilot`, `COPILOT_HOME`), Antigravity CLI subagent lanes, DimCode compaction and subagents, Pi system prompts and tool definitions, and Qoder CLI compaction tokens and hooks.
+
+- [#217](https://github.com/PerfectPan/estela/pull/217) [`516f5de`](https://github.com/PerfectPan/estela/commit/516f5de2854127e4d0f4899ae3bcb000ff8e9f0c) Thanks [@PerfectPan](https://github.com/PerfectPan)! - Add three read-only MCP tools (`estela_list_events`, `estela_diff_context`, and `estela_session_cost`), bringing `estela mcp` and `estela --mcp` to ten tools (eight in single-session mode): paginate events by turn, request, lane, or kind; compare model-visible context between two events on the same lane; and inspect list-price USD cost by session, lane, turn, or request with unpriced reasons and price snapshot version.
+
+- [#211](https://github.com/PerfectPan/estela/pull/211) [`c066bdf`](https://github.com/PerfectPan/estela/commit/c066bdf2f740a6c71277c3164bbcec470ba97b3f) Thanks [@PerfectPan](https://github.com/PerfectPan)! - `estela mcp` takes `--index` / `--no-index` (default on), with the dev server's rules: `--no-index` runs the session catalog without reading or writing the session index, and has no effect with a session. The `@rivus/estela` package now ships `skills/estela/SKILL.md` at its root, where pnpm finds Agent Skills (`pnpm add -D @rivus/estela` then `pnpm approve` on pnpm 12.11+, or `pnpm add -g @rivus/estela` then `pnpm approve -g` on pnpm 12.24+).
+
+- [#209](https://github.com/PerfectPan/estela/pull/209) [`7086902`](https://github.com/PerfectPan/estela/commit/708690290ad019335b5673b7d5a74388b3df5ad0) Thanks [@PerfectPan](https://github.com/PerfectPan)! - Show output speed (tokens per second, Beta) for agents that record per-request durations, in the session header, request inspector, turn header, and session browser preview, and upgrade `@rivus/agent-kit` to 0.30.0 (adding Auggie CLI, Cline CLI, Goose, Kilo CLI, and Qwen Code session reading, and renaming Grok to Grok Build).
+
+### Patch Changes
+
+- [#222](https://github.com/PerfectPan/estela/pull/222) [`1797254`](https://github.com/PerfectPan/estela/commit/179725435025fad79af4bd1d97ae264ee4edc06b) Thanks [@PerfectPan](https://github.com/PerfectPan)! - Freeze the ten MCP tools' result fields under semantic versioning in the public interface reference and complete the MCP tools reference with `estela_session_cost` breakdown shapes, `estela_list_events` literal flags, and database-agent `sizeBytes` coverage. No returned field changes.
+
+- [#214](https://github.com/PerfectPan/estela/pull/214) [`a9b11d9`](https://github.com/PerfectPan/estela/commit/a9b11d99b24954fd0d4bb6962590596f254a9ef1) Thanks [@PerfectPan](https://github.com/PerfectPan)! - Tighten the MCP tool result types to what the tools return: `estela_reconstruct` reports `completeness` as `full` or `partial`, `estela_list_requests` reports `granularity` as `turn` or `session`, and every `truncated` list is typed as arrays of keys and indexes. No returned field changes.
+
+- [#223](https://github.com/PerfectPan/estela/pull/223) [`7c7518a`](https://github.com/PerfectPan/estela/commit/7c7518a5e9e27207fb930d768f83e8d342220d96) Thanks [@PerfectPan](https://github.com/PerfectPan)! - Record `truncated` paths when `estela_list_sessions` / `estela_search_sessions` clips `error.reason` or `error.file`, `estela_session_summary` clips `agentVersion`, or `estela_list_requests` clips `model` or `finishReason`, matching `estela_list_events` and `estela_session_cost`, and narrow `estela_reconstruct` slot name and status TypeScript types.
+
+- [#216](https://github.com/PerfectPan/estela/pull/216) [`9fa8329`](https://github.com/PerfectPan/estela/commit/9fa83296497008bf4a8f5d70a77fece1b5025d7a) Thanks [@PerfectPan](https://github.com/PerfectPan)! - `estela export-otlp` writes the OTLP file piece by piece, each object redacted and serialized as it is written, instead of building one document-sized string: sessions whose aggregate OTLP document exceeds V8's string limit (as long as each serialized leaf/attribute stays within V8's limit) no longer fail with `Invalid string length`, and a 100 MB session exports with substantially lower peak memory. The output is unchanged byte for byte. Both `export-atif` and `export-otlp` now stage writes to a private temporary file in the destination folder and publish only after write and close succeed, so a failure leaves an existing `--out` file intact and creates no file at a new `--out` or default path (removing the staging file best-effort), and `--out` refuses non-regular files in addition to symlinks and directories.
+
+- [#217](https://github.com/PerfectPan/estela/pull/217) [`516f5de`](https://github.com/PerfectPan/estela/commit/516f5de2854127e4d0f4899ae3bcb000ff8e9f0c) Thanks [@PerfectPan](https://github.com/PerfectPan)! - Reconcile session cost totals with per-lane totals when a log repeats a request event id.
+
+- [#224](https://github.com/PerfectPan/estela/pull/224) [`33a8516`](https://github.com/PerfectPan/estela/commit/33a851670a1cec63634fb1d8e0d5396940ec1a10) Thanks [@PerfectPan](https://github.com/PerfectPan)! - Omit output speed (`tokensPerSecond`) when extreme durations or token counts overflow the rate to a non-finite value, preventing offline reports from serializing `null` and failing report schema validation.
+
+- [#205](https://github.com/PerfectPan/estela/pull/205) [`9804c17`](https://github.com/PerfectPan/estela/commit/9804c173dfb0a375b28978d1119d1788ea681b5d) Thanks [@renovate](https://github.com/apps/renovate)! - Upgrade the Vite+ build toolchain to 1.7.0 (`@voidzero-dev/vite-plus-core@8.3.8000` and `rolldown@1.2.19`).
+
+- [#220](https://github.com/PerfectPan/estela/pull/220) [`2f4c813`](https://github.com/PerfectPan/estela/commit/2f4c813193ba11bb66f40b72ed5670b0a372bcad) Thanks [@renovate](https://github.com/apps/renovate)! - Upgrade the Vite+ build toolchain to 1.8.0 (`@voidzero-dev/vite-plus-core@8.3.8001` and `rolldown@1.2.19`).
+
 ## 0.6.2
 
 ### Patch Changes
