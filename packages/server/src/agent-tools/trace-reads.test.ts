@@ -177,4 +177,38 @@ describe('trace reads', () => {
     )
     expect(cut.title).toBe(`${'x'.repeat(70)} ~`)
   })
+
+  it('records truncated paths when agentVersion, model, or finishReason exceeds FIELD_CHARS', () => {
+    const longTrace: Trace = {
+      ...trace,
+      agentVersion: 'v'.repeat(160),
+      session: { id: 's', title: 'short' },
+      events: [
+        { id: 'u1', seq: 0, ts: 1, kind: 'user', payload: { text: 'go' }, source: source(1) },
+        {
+          ...request('r1', 1),
+          payload: { model: 'm'.repeat(150), finishReason: 'f'.repeat(150), usage: { inputTokens: 10 } },
+        },
+        ...Array.from({ length: 21 }, (_, index) => ({
+          id: `a${index}`,
+          seq: index + 2,
+          ts: index + 3,
+          kind: 'assistant' as const,
+          requestId: 'r1',
+          payload: { text: 'ok' },
+          source: source(index + 3),
+        })),
+      ],
+    }
+    const longIds = new TraceIds(longTrace, () => true)
+    const summary = sessionSummary(longTrace, 't1', longIds, plain)
+    expect(summary.agentVersion).toBe('v'.repeat(128))
+    expect(summary.truncated).toEqual([['agentVersion']])
+
+    const req = listRequests(longTrace, 't1', longIds, {}, plain).requests[0]!
+    expect(req.model).toBe('m'.repeat(128))
+    expect(req.finishReason).toBe('f'.repeat(128))
+    expect(req.eventIds).toHaveLength(20)
+    expect(req.truncated).toEqual([['model'], ['finishReason'], ['eventIds']])
+  })
 })

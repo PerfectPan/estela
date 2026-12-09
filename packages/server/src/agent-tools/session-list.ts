@@ -9,6 +9,7 @@ import {
   PATH_CHARS,
   PROMPT_CHARS,
   put,
+  putShown,
   shown,
   TITLE_CHARS,
   type CutPath,
@@ -139,16 +140,6 @@ function verdict(row: SessionListRow, filters: SessionFilters): Verdict {
 
 function itemOf(row: SessionListRow, redaction: Redaction): SessionItem {
   const truncated: CutPath[] = []
-  const text = (field: 'title' | 'project' | 'cwd' | 'firstPrompt', value: string | undefined, max: number) => {
-    if (value === undefined) {
-      return undefined
-    }
-    const cut = shown(value, max, redaction)
-    if (cut.cut) {
-      truncated.push([field])
-    }
-    return cut.text
-  }
   const item: SessionItem = {
     traceId: row.traceId,
     agent: row.agent,
@@ -156,18 +147,22 @@ function itemOf(row: SessionListRow, redaction: Redaction): SessionItem {
     sizeBytes: row.sizeBytes,
     summary: row.error ? 'failed' : row.pending ? 'pending' : 'ready',
   }
-  put(item, 'title', text('title', row.title, TITLE_CHARS))
-  put(item, 'project', text('project', row.project, TITLE_CHARS))
-  put(item, 'cwd', text('cwd', row.cwd, PATH_CHARS))
+  putShown(item, 'title', row.title, TITLE_CHARS, ['title'], truncated, redaction)
+  putShown(item, 'project', row.project, TITLE_CHARS, ['project'], truncated, redaction)
+  putShown(item, 'cwd', row.cwd, PATH_CHARS, ['cwd'], truncated, redaction)
   put(item, 'startedAt', row.startedAt === undefined ? undefined : iso(row.startedAt))
   // The catalog shortens the prompt for its preview after redacting it; it is cut further here.
-  put(item, 'firstPrompt', text('firstPrompt', row.firstPrompt, PROMPT_CHARS))
+  putShown(item, 'firstPrompt', row.firstPrompt, PROMPT_CHARS, ['firstPrompt'], truncated, redaction)
   for (const key of COUNTS) {
     put(item, key, row[key])
   }
   if (row.error) {
-    const error: SessionItem['error'] = { reason: shown(row.error.reason, PROMPT_CHARS, redaction).text }
-    put(error, 'file', row.error.file === undefined ? undefined : shown(row.error.file, PATH_CHARS, redaction).text)
+    const reason = shown(row.error.reason, PROMPT_CHARS, redaction)
+    if (reason.cut) {
+      truncated.push(['error', 'reason'])
+    }
+    const error: NonNullable<SessionItem['error']> = { reason: reason.text }
+    putShown(error, 'file', row.error.file, PATH_CHARS, ['error', 'file'], truncated, redaction)
     put(error, 'line', row.error.line)
     item.error = error
   }
