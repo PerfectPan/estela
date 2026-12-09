@@ -11,7 +11,6 @@ import {
   PROMPT_CHARS,
   put,
   putShown,
-  shown,
   shrinkToFit,
   SUMMARY_LANES,
   TITLE_CHARS,
@@ -128,9 +127,7 @@ export function sessionSummary(
       }),
       laneCount: lanes.length,
     }
-    if (trace.agentVersion !== undefined) {
-      result.agentVersion = shown(trace.agentVersion, FIELD_CHARS, redaction).text
-    }
+    putShown(result, 'agentVersion', trace.agentVersion, FIELD_CHARS, ['agentVersion'], truncated, redaction)
     putShown(result, 'title', trace.session.title, TITLE_CHARS, ['title'], truncated, redaction)
     putShown(result, 'cwd', trace.session.cwd, PATH_CHARS, ['cwd'], truncated, redaction)
     put(result, 'startedAt', trace.session.startedAt === undefined ? undefined : iso(trace.session.startedAt))
@@ -341,6 +338,7 @@ export function listRequests(
   const base = { traceId, total: all.length, offset }
   const render = ({ request, pos }: (typeof all)[number]): RequestItem => {
     const members = someIds(request.eventIds, ids)
+    const truncated: CutPath[] = []
     const item: RequestItem = {
       id: ids.event(request.id),
       ts: iso(request.ts),
@@ -349,22 +347,21 @@ export function listRequests(
       eventCount: request.eventIds.length,
     }
     put(item, 'turn', turnOf[pos])
-    put(item, 'model', request.model === undefined ? undefined : shown(request.model, FIELD_CHARS, redaction).text)
+    putShown(item, 'model', request.model, FIELD_CHARS, ['model'], truncated, redaction)
     put(item, 'inputTokens', request.inputTokens)
     put(item, 'outputTokens', request.outputTokens)
     put(item, 'durationMs', request.durationMs)
     const event = trace.events[pos]
     if (event?.kind === 'request') {
       const { finishReason, granularity } = event.payload
-      put(
-        item,
-        'finishReason',
-        finishReason === undefined ? undefined : shown(finishReason, FIELD_CHARS, redaction).text,
-      )
+      putShown(item, 'finishReason', finishReason, FIELD_CHARS, ['finishReason'], truncated, redaction)
       put(item, 'granularity', granularity === 'request' ? undefined : granularity)
     }
     if (members.cut) {
-      item.truncated = [['eventIds']]
+      truncated.push(['eventIds'])
+    }
+    if (truncated.length > 0) {
+      item.truncated = truncated
     }
     return item
   }

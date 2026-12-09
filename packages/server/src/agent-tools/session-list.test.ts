@@ -179,4 +179,19 @@ describe('listSessionPage', () => {
     expect(byId.get('pending')).not.toHaveProperty('costUsd')
     expect(byId.get('pending')).not.toHaveProperty('unpricedRequests')
   })
+
+  it('records truncated paths when error.reason or error.file exceeds its bound', async () => {
+    const failed = row('err', {
+      error: { reason: 'r'.repeat(350), file: `${LIST_HOME}/${'f'.repeat(350)}`, line: 7 },
+    })
+    const page = await listSessionPage(sourceOf([failed]), {}, redaction)
+    expect(page.sessions[0]).toMatchObject({
+      summary: 'failed',
+      error: { reason: 'r'.repeat(300), file: `~/${'f'.repeat(298)}`, line: 7 },
+      truncated: [
+        ['error', 'reason'],
+        ['error', 'file'],
+      ],
+    })
+  })
 })

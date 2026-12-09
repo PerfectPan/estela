@@ -1,5 +1,5 @@
 import type { EventDetail, TraceIds } from '@rivus/estela-rpc'
-import type { ContextTokens, ReconstructResult } from '@rivus/estela-schema'
+import type { ContextSlot, ContextTokens, ReconstructResult } from '@rivus/estela-schema'
 import { capStrings } from '@rivus/estela-kernel'
 import {
   FIELD_CHARS,
@@ -140,8 +140,8 @@ export function eventResult(
 }
 
 interface SurfaceSlot {
-  name: string
-  status: string
+  name: ContextSlot['name']
+  status: ContextSlot['status']
   /** The last `SURFACE_IDS` (or fewer) event ids in this slot. */
   eventIds: string[]
   eventCount: number

@@ -1,4 +1,4 @@
-import type { ReconstructResult, Trace, TraceEvent } from '@rivus/estela-schema'
+import type { ContextSlot, ContextSlotName, ReconstructResult, Trace, TraceEvent } from '@rivus/estela-schema'
 import { describe, expect, expectTypeOf, it } from 'vite-plus/test'
 import { type CutPath, jsonChars, RESULT_CHARS } from './bounds.ts'
 import { eventResult, type EventResult, surfaceResult, type SurfaceResult } from './event-read.ts'
@@ -143,8 +143,10 @@ describe('surfaceResult', () => {
     expect(() => surfaceResult('t', surface, new TraceIds(trace, () => true), plain)).toThrow('no event gone in t')
   })
 
-  it('types `completeness` and every `truncated` list as the tools return them', () => {
+  it('types `completeness`, slot names/statuses, and every `truncated` list as the tools return them', () => {
     expectTypeOf<SurfaceResult['completeness']>().toEqualTypeOf<'full' | 'partial'>()
+    expectTypeOf<SurfaceResult['slots'][number]['name']>().toEqualTypeOf<ContextSlotName>()
+    expectTypeOf<SurfaceResult['slots'][number]['status']>().toEqualTypeOf<ContextSlot['status']>()
     expectTypeOf<SurfaceResult['truncated']>().toEqualTypeOf<CutPath[] | undefined>()
     expectTypeOf<EventResult['event']['truncated']>().toEqualTypeOf<CutPath[] | undefined>()
   })
