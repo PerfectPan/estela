@@ -1,6 +1,6 @@
 > 中文阅读版。以英文原文 docs/guide/workspace.md 为准。
 
-<!-- source-blob: c7ec9bf879f5a9612f65fff3f14dc57e70ce83e9 -->
+<!-- source-blob: 6e6066b11f225df5cc6ae6bc873b9737e395078e -->
 
 # 工作区
 
@@ -92,7 +92,7 @@ Estela 按 CLI 内置的 [LiteLLM](https://github.com/BerriAI/litellm) 模型价
 对于同时记录单次请求耗时和输出 Token 的代理（OpenCode、ZCode、Kilo CLI、GitHub Copilot CLI、DeepSeek Harness、Qwen Code），Estela 以 `tok/s` 展示输出速度（标注为 Beta）：
 
 - **单次请求**（检查器中）：`outputTokens * 1000 / durationMs`，其中 `outputTokens` 在模型有上报时包含推理 Token。
-- **轮次与会话汇总**（轮次标题、会话页头、会话浏览器预览中）：只汇总同时具备有效输出 Token 数和正耗时的请求级记录，按总输出 Token 除以总耗时计算。缺少任一字段的请求、轮次/会话级用量记录以及包含工具耗时的轮次时长标记均不计入。
+- **轮次与会话汇总**（轮次标题、会话页头、会话浏览器预览中）：只汇总同时具备有效输出 Token 数和正耗时的请求级记录，按 `sum(outputTokens) * 1000 / sum(durationMs)` 计算。缺少任一字段的请求、轮次/会话级用量记录以及包含工具耗时的轮次时长标记均不计入。
 
 当某个轮次或会话中没有任何请求同时记录输出 Token 和单次请求耗时时，输出速度项不显示，不展示为 0，也不做估算。
 

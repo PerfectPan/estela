@@ -189,6 +189,5 @@ Not supported:
 - search over session content beyond titles and the user's prompts;
 - amounts an agent logs itself ([Cost](#cost));
 - a per-slot token composition over time ([Workspace](#workspace));
-- an MCP tool for the context diff or for cost;
 - UI languages other than English and Simplified Chinese;
 - accounts, upload, or a hosted service.
