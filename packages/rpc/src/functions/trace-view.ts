@@ -19,15 +19,20 @@ interface LoadProgressChannel {
   start: RpcStreamingChannel<LoadProgress>['start']
 }
 
+export interface RpcSessionContext {
+  rpc: {
+    getCurrentRpcSession: () => { meta: { subscribedStreams?: Set<string> } } | undefined
+  }
+}
+
 /**
  * The context slice the trace functions read: the calling connection and the `load-progress`
  * channel.
  */
-export interface TraceRpcContext {
-  rpc: {
+export interface TraceRpcContext extends RpcSessionContext {
+  rpc: RpcSessionContext['rpc'] & {
     /** `create` opens the `load-progress` channel. */
     streaming: { create: (name: string, opts?: RpcStreamingChannelOptions) => LoadProgressChannel }
-    getCurrentRpcSession: () => { meta: { subscribedStreams?: Set<string> } } | undefined
   }
 }
 
@@ -67,12 +72,34 @@ function subscribed(meta: { subscribedStreams?: Set<string> } | undefined, id: s
  * The calling browser connection, or `undefined` outside a WebSocket/SSE call
  * (MCP and in-process calls, where DevFrame throws DF0007 instead).
  */
-function ownerOf(ctx: TraceRpcContext): { subscribedStreams?: Set<string> } | undefined {
+export function ownerOf(ctx: RpcSessionContext): { subscribedStreams?: Set<string> } | undefined {
   try {
     return ctx.rpc.getCurrentRpcSession()?.meta
   } catch {
     return undefined
   }
+}
+
+/** Abort a streaming sink if unsubscribed within `SUBSCRIBE_GRACE_MS` and run `onAbort` once it aborts. */
+export function bindStreamLifecycle(
+  owner: { subscribedStreams?: Set<string> } | undefined,
+  sink: { id: string; signal: AbortSignal; abort: (reason?: string) => void },
+  onAbort: () => void,
+): void {
+  const grace = setTimeout(() => {
+    if (!subscribed(owner, sink.id)) {
+      sink.abort('not subscribed')
+    }
+  }, SUBSCRIBE_GRACE_MS)
+  grace.unref()
+  sink.signal.addEventListener(
+    'abort',
+    () => {
+      clearTimeout(grace)
+      onAbort()
+    },
+    { once: true },
+  )
 }
 
 const LOAD_TRACE_ID = 'load-trace needs a trace id'
@@ -142,21 +169,10 @@ export function createTraceFunctions(store: TraceStore) {
             last = now
             sink.write(progress)
           })
-          const grace = setTimeout(() => {
-            if (!subscribed(owner, sink.id)) {
-              sink.abort('not subscribed')
-            }
-          }, SUBSCRIBE_GRACE_MS)
-          grace.unref()
-          sink.signal.addEventListener(
-            'abort',
-            () => {
-              clearTimeout(grace)
-              off()
-              handle.release()
-            },
-            { once: true },
-          )
+          bindStreamLifecycle(owner, sink, () => {
+            off()
+            handle.release()
+          })
           handle.done.then(
             () => {
               off()

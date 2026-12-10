@@ -1,0 +1,195 @@
+import type { SessionSummary } from '@rivus/agent-kit/transcript'
+import type { FittedView } from '@rivus/estela-kernel'
+import type { Trace, TraceEvent } from '@rivus/estela-schema'
+import { isPlainObject } from 'es-toolkit/predicate'
+import type { TraceViewResult } from './trace-store-types.ts'
+
+/** Maximum UTF-8 byte size of an `append` delta pushed over `trace-follow`; larger bursts downgrade to `reset`. */
+const MAX_DELTA_BYTES = 512 * 1024
+
+/** Incremental tail-append delta against a prior view snapshot (`baseRevision`). */
+export interface TraceViewAppend {
+  traceId: string
+  /** Revision this delta applies to; a client at another revision falls back to `get-trace-view`. */
+  baseRevision: number
+  /** New revision after applying this delta. */
+  revision: number
+  /** Newly appended view events (already redacted, aliased, capped, and `sourceFiles`-indexed). */
+  events: TraceEvent[]
+  /** Updated trace-level metadata (small compared to `events`). */
+  session: Trace['session']
+  agents: Trace['agents']
+  skipped: Trace['skipped']
+  sourceFiles: string[]
+  view: Trace['view']
+  summary: SessionSummary
+  /** Serialized byte size of the full view trace at `revision`. */
+  bytes: number
+}
+
+/** Result of comparing a reloaded trace against the previously cached view. */
+export type TraceRefreshUpdate =
+  | { kind: 'unchanged'; revision: number }
+  | { kind: 'append'; revision: number; delta: TraceViewAppend }
+  | { kind: 'reset'; revision: number }
+
+export interface TraceRefreshResult {
+  update: TraceRefreshUpdate
+  /** Wall-clock milliseconds spent loading, stamping, and projecting the refreshed trace. */
+  readMs: number
+  /** Every source file path observed for the refreshed session (main target + subagents). */
+  watchedFiles: readonly string[]
+}
+
+export interface DiffViewSnapshot {
+  view: FittedView
+  prints: Uint32Array
+}
+
+export interface DiffTraceViewOptions {
+  traceId: string
+  baseRevision: number
+  nextRevision: number
+  summary: SessionSummary
+  maxDeltaBytes?: number
+}
+
+/** Deep equality for view JSON values (primitives, arrays, plain objects); avoids pulling full `isEqual` into bundles. */
+function sameJson(left: unknown, right: unknown): boolean {
+  if (Object.is(left, right)) {
+    return true
+  }
+  if (Array.isArray(left) && Array.isArray(right)) {
+    return left.length === right.length && left.every((item, index) => sameJson(item, right[index]))
+  }
+  if (!isPlainObject(left) || !isPlainObject(right)) {
+    return false
+  }
+  const keys = Object.keys(left)
+  if (keys.length !== Object.keys(right).length) {
+    return false
+  }
+  return keys.every(key => Object.hasOwn(right, key) && sameJson(left[key], right[key]))
+}
+
+function sameHeader(prev: Trace, next: Trace): boolean {
+  return (
+    prev.agent === next.agent
+    && prev.agentVersion === next.agentVersion
+    && prev.view?.maxString === next.view?.maxString
+    && prev.view?.withinBudget === next.view?.withinBudget
+    && sameJson(prev.capabilities, next.capabilities)
+  )
+}
+
+function isSourceFilesPrefix(prevFiles: readonly string[], nextFiles: readonly string[]): boolean {
+  if (nextFiles.length < prevFiles.length) {
+    return false
+  }
+  for (let i = 0; i < prevFiles.length; i++) {
+    if (prevFiles[i] !== nextFiles[i]) {
+      return false
+    }
+  }
+  return true
+}
+
+function sameEventPrefix(prev: DiffViewSnapshot, next: DiffViewSnapshot): boolean {
+  const prevEvents = prev.view.trace.events
+  const nextEvents = next.view.trace.events
+  if (nextEvents.length < prevEvents.length) {
+    return false
+  }
+  for (let i = 0; i < prevEvents.length; i++) {
+    if (prev.prints[i] !== next.prints[i]) {
+      return false
+    }
+    const left = prevEvents[i]!
+    const right = nextEvents[i]!
+    if (left.id !== right.id || left.shadowedBy !== right.shadowedBy || !sameJson(left, right)) {
+      return false
+    }
+  }
+  return true
+}
+
+function jsonBytes(value: unknown): number {
+  return new TextEncoder().encode(JSON.stringify(value)).byteLength
+}
+
+/**
+ * Compares two view snapshots and produces an exact `unchanged`, `append`, or `reset` update.
+ * Any change to earlier events (compaction `shadowedBy`, rewrite, duplicate-id re-aliasing),
+ * `maxString` budget step-down, `capabilities`, or `sourceFiles` prefix falls back to `reset`.
+ */
+export function diffTraceView(
+  prev: DiffViewSnapshot | undefined,
+  next: DiffViewSnapshot,
+  opts: DiffTraceViewOptions,
+): TraceRefreshUpdate {
+  if (!prev) {
+    return { kind: 'reset', revision: opts.nextRevision }
+  }
+  const prevTrace = prev.view.trace
+  const nextTrace = next.view.trace
+  const prevFiles = prevTrace.sourceFiles ?? []
+  const nextFiles = nextTrace.sourceFiles ?? []
+
+  if (!sameHeader(prevTrace, nextTrace) || !isSourceFilesPrefix(prevFiles, nextFiles) || !sameEventPrefix(prev, next)) {
+    return { kind: 'reset', revision: opts.nextRevision }
+  }
+
+  const prevLen = prevTrace.events.length
+  const nextLen = nextTrace.events.length
+  if (nextLen === prevLen) {
+    const metadataSame =
+      prevFiles.length === nextFiles.length
+      && sameJson(prevTrace.session, nextTrace.session)
+      && sameJson(prevTrace.agents, nextTrace.agents)
+      && sameJson(prevTrace.skipped, nextTrace.skipped)
+    return metadataSame
+      ? { kind: 'unchanged', revision: opts.baseRevision }
+      : { kind: 'reset', revision: opts.nextRevision }
+  }
+
+  const delta: TraceViewAppend = {
+    traceId: opts.traceId,
+    baseRevision: opts.baseRevision,
+    revision: opts.nextRevision,
+    events: nextTrace.events.slice(prevLen),
+    session: nextTrace.session,
+    agents: nextTrace.agents,
+    skipped: nextTrace.skipped,
+    sourceFiles: nextFiles,
+    view: nextTrace.view,
+    summary: opts.summary,
+    bytes: next.view.bytes,
+  }
+  const limit = opts.maxDeltaBytes ?? MAX_DELTA_BYTES
+  if (jsonBytes(delta) > limit) {
+    return { kind: 'reset', revision: opts.nextRevision }
+  }
+  return { kind: 'append', revision: opts.nextRevision, delta }
+}
+
+/**
+ * Pure reference application of a `TraceViewAppend` delta onto a prior `TraceViewResult`.
+ * @internal
+ */
+export function applyTraceDelta(current: TraceViewResult, delta: TraceViewAppend): TraceViewResult {
+  return {
+    traceId: delta.traceId,
+    trace: {
+      ...current.trace,
+      session: delta.session,
+      agents: delta.agents,
+      skipped: delta.skipped,
+      sourceFiles: delta.sourceFiles,
+      view: delta.view,
+      events: [...current.trace.events, ...delta.events],
+    },
+    summary: delta.summary,
+    bytes: delta.bytes,
+    revision: delta.revision,
+  }
+}

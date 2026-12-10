@@ -12,6 +12,7 @@ import { SessionCatalog } from '../catalog/session-catalog.ts'
 import { registerAgentTools } from '../agent-tools/register.ts'
 import { createReportQueue, exportReport, writeReport } from '../report/report.ts'
 import { loadSession, type ShellPlatform } from '../sessions/load-session.ts'
+import { createSessionWatcher } from '../sessions/session-watcher.ts'
 import { serverRedaction } from '../sessions/redaction.ts'
 import { createShellPlatform, hardenPlatform } from '../sessions/node-platform.ts'
 import { sessionTargetLabel } from '../sessions/session-target.ts'
@@ -104,6 +105,7 @@ export function createEstelaServer(options: EstelaServerOptions): EstelaServer {
     resolve: catalog ? traceId => catalog.resolve(traceId) : undefined,
     log: options.log,
   })
+  const watcher = createSessionWatcher(core.store)
   // The redaction that is always on: reports, MCP tool results, and what names a path.
   const redact = serverRedaction(core.platform.home)
 
@@ -146,6 +148,7 @@ export function createEstelaServer(options: EstelaServerOptions): EstelaServer {
             redact,
           })
       : undefined,
+    followTrace: watcher,
     reportSource,
   }
   const serverFunctions = createServerFunctions(services)
@@ -171,6 +174,9 @@ export function createEstelaServer(options: EstelaServerOptions): EstelaServer {
     openLaunch,
     open,
     writeReport: (outDir, report) => writeReport(definition, reportSource, reportQueue, outDir, report),
-    close: () => catalog?.close(),
+    close: () => {
+      watcher.close()
+      catalog?.close()
+    },
   }
 }

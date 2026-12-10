@@ -19,7 +19,11 @@ export interface TraceEntry extends Reloadable {
   prints: Uint32Array
   /** The view, built on first ask and kept. */
   view?: FittedView
-  /** Aborts the reload when the entry is evicted. */
+  /** Monotonic revision of this snapshot within its store key. */
+  revision: number
+  /** True once replaced or evicted while `pinned > 0`; `withEvents` aborts `evicted` on last unpin. */
+  detached: boolean
+  /** Aborts the reload when the entry is evicted (once unpinned). */
   evicted: AbortController
 }
 
@@ -50,20 +54,36 @@ export class TraceCache {
     return entry
   }
 
+  /** The cached entry for `key` without changing LRU order; `undefined` when it is not cached. */
+  peek(key: string): TraceEntry | undefined {
+    return this.entries.get(key)
+  }
+
+  private retire(entry: TraceEntry): void {
+    if (entry.pinned > 0) {
+      entry.detached = true
+    } else {
+      entry.evicted.abort()
+    }
+  }
+
   /** Keep `entry` in place of the one its key already has, and drop the least recently used beyond the capacity. */
   add(entry: TraceEntry): void {
-    this.entries.get(entry.session.key)?.evicted.abort()
+    const previous = this.entries.get(entry.session.key)
+    if (previous && previous !== entry) {
+      this.retire(previous)
+    }
     this.entries.delete(entry.session.key)
     this.entries.set(entry.session.key, entry)
     while (this.entries.size > CAPACITY) {
       const [key, oldest] = this.entries.entries().next().value!
-      oldest.evicted.abort()
+      this.retire(oldest)
       this.entries.delete(key)
     }
   }
 
   /** The cache entry of a loaded trace: no originals, event ids indexed, and source files stamped. */
-  async of(session: ResolvedSession, loaded: LoadedTrace): Promise<TraceEntry> {
+  async of(session: ResolvedSession, loaded: LoadedTrace, revision = 1): Promise<TraceEntry> {
     const prints = fingerprints(loaded.trace)
     const trace = withoutOriginals(loaded.trace)
     const byId = new Map<string, number>()
@@ -80,8 +100,18 @@ export class TraceCache {
       byId,
       stamps,
       prints,
+      revision,
       pinned: 0,
+      detached: false,
       evicted: new AbortController(),
     }
   }
+}
+
+/** Unique source file paths observed for one session: its target path plus every stamped event source file. */
+export function watchedFilesOf(targetPath: string, entry?: TraceEntry): string[] {
+  if (!entry) {
+    return [targetPath]
+  }
+  return [...new Set([targetPath, ...entry.stamps.keys()])]
 }

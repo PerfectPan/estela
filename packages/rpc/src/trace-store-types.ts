@@ -87,6 +87,17 @@ export interface TraceViewResult {
   summary: SessionSummary
   /** Serialized size of `trace` in bytes. */
   bytes: number
+  /** Monotonic store revision of this snapshot; present on views served by `TraceStore`. */
+  revision?: number
+}
+
+/** Resolved session paths for a live file watcher. */
+export interface WatchedTarget {
+  key: string
+  targetPath: string
+  agent?: string
+  files: readonly string[]
+  revision: number
 }
 
 /** `get-event` result: the full event, or the reason its original cannot be read back. */

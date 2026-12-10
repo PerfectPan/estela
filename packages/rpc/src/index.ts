@@ -2,6 +2,7 @@ import type { RpcDefinitionsToFunctionsWithNamespace } from 'devframe/rpc'
 import type { ServerServices } from './functions/service.ts'
 import { createListSessions } from './functions/list-sessions.ts'
 import { createExportReport, createReportTrace } from './functions/report.ts'
+import { createFollowTrace } from './functions/trace-follow.ts'
 import { createTraceFunctions } from './functions/trace-view.ts'
 
 export const NAMESPACE = 'estela'
@@ -15,6 +16,7 @@ export function createServerFunctions(services: ServerServices) {
     getEvent,
     reconstructAt,
     createExportReport(services.exportReport),
+    createFollowTrace(services.followTrace),
   ] as const
 }
 
@@ -34,6 +36,13 @@ export {
 } from './functions/report.ts'
 export type { ServerServices } from './functions/service.ts'
 export { LOAD_PROGRESS_CHANNEL, SUBSCRIBE_GRACE_MS, type LoadTraceResult } from './functions/trace-view.ts'
+export {
+  TRACE_FOLLOW_CHANNEL,
+  type FollowTraceResult,
+  type TraceFollowEvent,
+  type TraceFollowHandle,
+  type TraceFollowSource,
+} from './functions/trace-follow.ts'
 export {
   emptySessionsSignal,
   SESSIONS_STATE,
@@ -61,8 +70,12 @@ export {
   type LoadProgress,
   type ResolvedSession,
   type TraceRedaction,
+  type TraceRefreshResult,
+  type TraceRefreshUpdate,
   type TraceStoreDeps,
+  type TraceViewAppend,
   type TraceViewResult,
+  type WatchedTarget,
 } from './trace-store.ts'
 export { TraceIds } from './trace-ids.ts'
 
