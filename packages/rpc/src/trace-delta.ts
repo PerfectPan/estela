@@ -38,11 +38,17 @@ export interface TraceRefreshResult {
   readMs: number
   /** Every source file path observed for the refreshed session (main target + subagents). */
   watchedFiles: readonly string[]
+  /** Recorded ids of subagent lanes whose log was unavailable on the refreshed trace. */
+  unavailableLanes: readonly string[]
 }
 
 export interface DiffViewSnapshot {
   view: FittedView
   prints: Uint32Array
+  /** Uncapped full events (without originals) used to detect same-length rewrites beyond the view string cap. */
+  fullEvents?: readonly TraceEvent[]
+  /** Uncapped session metadata used when `view.trace.session.$truncated` is set. */
+  fullSession?: Trace['session']
 }
 
 export interface DiffTraceViewOptions {
@@ -108,6 +114,19 @@ function sameEventPrefix(prev: DiffViewSnapshot, next: DiffViewSnapshot): boolea
     if (left.id !== right.id || left.shadowedBy !== right.shadowedBy || !sameJson(left, right)) {
       return false
     }
+    if (prev.fullEvents && next.fullEvents) {
+      const prevFull = prev.fullEvents[i]
+      const nextFull = next.fullEvents[i]
+      if (!prevFull || !nextFull || prevFull.id !== nextFull.id) {
+        return false
+      }
+      if (
+        (left.payload.$truncated !== undefined || right.payload.$truncated !== undefined || left.kind === 'system')
+        && !sameJson(prevFull, nextFull)
+      ) {
+        return false
+      }
+    }
   }
   return true
 }
@@ -141,8 +160,14 @@ export function diffTraceView(
   const prevLen = prevTrace.events.length
   const nextLen = nextTrace.events.length
   if (nextLen === prevLen) {
+    const fullSessionSame =
+      (prevTrace.session.$truncated === undefined && nextTrace.session.$truncated === undefined)
+      || prev.fullSession === undefined
+      || next.fullSession === undefined
+      || sameJson(prev.fullSession, next.fullSession)
     const metadataSame =
       prevFiles.length === nextFiles.length
+      && fullSessionSame
       && sameJson(prevTrace.session, nextTrace.session)
       && sameJson(prevTrace.agents, nextTrace.agents)
       && sameJson(prevTrace.skipped, nextTrace.skipped)
@@ -179,14 +204,14 @@ export function diffTraceView(
 export function viewAppendSince(
   prev: DiffViewSnapshot | undefined,
   next: DiffViewSnapshot,
-  opts: Omit<DiffTraceViewOptions, 'maxDeltaBytes'>,
+  opts: DiffTraceViewOptions,
 ): TraceViewAppend | undefined {
   const update = diffTraceView(prev, next, opts)
   if (update.kind === 'append') {
     return update.delta
   }
   if (update.kind === 'unchanged') {
-    return {
+    const delta: TraceViewAppend = {
       traceId: opts.traceId,
       baseRevision: opts.baseRevision,
       revision: opts.nextRevision,
@@ -199,6 +224,8 @@ export function viewAppendSince(
       summary: opts.summary,
       bytes: next.view.bytes,
     }
+    const limit = opts.maxDeltaBytes ?? MAX_DELTA_BYTES
+    return jsonBytes(delta) > limit ? undefined : delta
   }
   return undefined
 }

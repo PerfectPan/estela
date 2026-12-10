@@ -26,6 +26,8 @@ export interface LoadedSession {
   /** The view trace: strings capped, no originals. */
   trace: Trace
   summary: SessionSummary
+  /** Incremented on initial load and full resets; preserved across verified tail-append deltas. */
+  resetGen?: number
   /** One event in full with its original record: `get-event`, or the report's included events. */
   event: (id: string) => Promise<SessionEvent>
 }
@@ -84,8 +86,8 @@ export interface LoadClient {
   traceView: (traceId: string) => Promise<TraceViewResult>
   /** Optional incremental pull used by embedded hosts (`WorkspaceSource.refresh`). */
   refreshView?: (current: TraceViewResult) => Promise<TraceViewResult | TraceViewAppend | undefined>
-  /** `get-event` */
-  event: (traceId: string, id: string) => Promise<EventDetail>
+  /** `get-event`, optionally bound to the displayed snapshot revision so paused tabs cannot cross-read aliases. */
+  event: (traceId: string, id: string, revision?: number) => Promise<EventDetail>
   subscribe: (channel: string, id: string) => AsyncIterable<LoadProgress> & { cancel: () => void }
   /** `follow-trace` (omitted by snapshot-only hosts and unit fakes that do not test follow). */
   followTrace?: (traceId: string) => Promise<FollowTraceResult>
@@ -119,6 +121,8 @@ export function createSessionLoad(
   const [state, setState] = createSignal<LoadState>({ status: 'loading', bytesRead: 0, totalBytes: 0 })
   let reader: { cancel: () => void } | undefined
   let attempt = 0
+  let snapshotSeq = 0
+  let resetGen = 0
   /** Aborted by `onCleanup`: no state update or subscription may outlive the route. */
   const lifetime = new AbortController()
   let offStatus: (() => void) | undefined
@@ -126,6 +130,8 @@ export function createSessionLoad(
   let resetFollowRef: () => void = () => {}
 
   const isAborted = (): boolean => lifetime.signal.aborted
+  const isCurrentSnapshot = (mine: number, seq: number): boolean =>
+    mine === attempt && seq === snapshotSeq && !isAborted()
 
   function stopReader(): void {
     reader?.cancel()
@@ -133,22 +139,27 @@ export function createSessionLoad(
   }
 
   function fail(failure: LoadFailure): void {
+    snapshotSeq += 1
     stopReader()
     resetFollowRef()
     setState({ status: 'error', failure })
   }
 
-  function makeSession(live: LoadClient, mine: number, view: TraceViewResult): LoadedSession {
+  function makeSession(live: LoadClient, mine: number, view: TraceViewResult, currentResetGen: number): LoadedSession {
+    const mySnapshot = ++snapshotSeq
     const resolvedTraceId = view.traceId || traceId
+    // Standalone dev server binds `get-event` to the displayed revision; embedded hosts rotate `traceId` per stamp.
+    const revision = live.refreshView === undefined ? view.revision : undefined
     return {
       traceId: resolvedTraceId,
       trace: view.trace,
       summary: view.summary,
+      resetGen: currentResetGen,
       event: async id => {
         try {
-          return await live.event(resolvedTraceId, id)
+          return await live.event(resolvedTraceId, id, revision)
         } catch (error) {
-          if (mine === attempt && !isAborted()) {
+          if (isCurrentSnapshot(mine, mySnapshot)) {
             if (error instanceof StaleError) {
               reloadRef()
             } else if (options.failOnEventError) {
@@ -164,8 +175,11 @@ export function createSessionLoad(
   const follow = createSessionFollow({
     traceId,
     isAlive: mine => mine === attempt && !isAborted(),
-    onView: (live, mine, view) => {
-      setState({ status: 'ready', session: makeSession(live, mine, view) })
+    onView: (live, mine, view, isReset) => {
+      if (isReset) {
+        resetGen += 1
+      }
+      setState({ status: 'ready', session: makeSession(live, mine, view, resetGen) })
     },
     onFatal: error => {
       fail(parseFailure(messageOf(error)))
@@ -175,6 +189,7 @@ export function createSessionLoad(
 
   async function run(): Promise<void> {
     const mine = ++attempt
+    snapshotSeq += 1
     stopReader()
     follow.reset()
     setState({ status: 'loading', bytesRead: 0, totalBytes: 0 })
@@ -224,7 +239,8 @@ export function createSessionLoad(
       if (mine !== attempt || state().status === 'error') {
         return
       }
-      setState({ status: 'ready', session: makeSession(client, mine, view) })
+      resetGen += 1
+      setState({ status: 'ready', session: makeSession(client, mine, view, resetGen) })
       follow.attachReady(client, mine, view)
     } catch (error) {
       if (mine !== attempt || isAborted() || isCancelled(error) || state().status === 'error') {

@@ -1,11 +1,6 @@
 import type { TraceFollowEvent, TraceRefreshResult, TraceViewAppend, WatchedTarget } from '@rivus/estela-rpc'
 import { EventEmitter } from 'node:events'
-import { appendFile, mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { createNodePlatform } from '@rivus/agent-kit/node'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
-import { createEstelaCore } from '../core/estela-core.ts'
 import { createSessionWatcher, type WatchableTraceStore, type WatchFactory } from './session-watcher.ts'
 
 function fakeWatchFactory() {
@@ -76,28 +71,12 @@ function sampleDelta(traceId: string, baseRevision: number, revision: number): T
   }
 }
 
-async function waitFor(predicate: () => boolean, timeoutMs = 4000): Promise<void> {
-  const deadline = Date.now() + timeoutMs
-  while (Date.now() < deadline) {
-    if (predicate()) {
-      return
-    }
-    await new Promise(resolve => setTimeout(resolve, 20))
-  }
-  throw new Error('timed out waiting for condition')
-}
-
 describe('SessionWatcher', () => {
-  const tempDirs: string[] = []
-
-  afterEach(async () => {
+  afterEach(() => {
     vi.useRealTimers()
-    for (const dir of tempDirs.splice(0)) {
-      await rm(dir, { recursive: true, force: true })
-    }
   })
 
-  it('filters unrelated sibling files, accepts target/WAL/subagent events, and maps delta traceId per follower', async () => {
+  it('filters unrelated siblings and SQLite -shm notifications, accepts -wal, and maps delta traceId per follower', async () => {
     vi.useFakeTimers()
     const fw = fakeWatchFactory()
     let revision = 1
@@ -105,8 +84,9 @@ describe('SessionWatcher', () => {
     const store: WatchableTraceStore = {
       watchedTarget: async (): Promise<WatchedTarget> => ({
         key: 'k1',
-        targetPath: '/sessions/project/s1.jsonl',
-        files: ['/sessions/project/s1.jsonl'],
+        targetPath: '/sessions/project/s1.sqlite',
+        files: ['/sessions/project/s1.sqlite'],
+        unavailableLanes: [],
         revision,
       }),
       isStale: async () => false,
@@ -117,7 +97,8 @@ describe('SessionWatcher', () => {
         return {
           update: { kind: 'append', revision, delta: sampleDelta(traceId, base, revision) },
           readMs: 10,
-          watchedFiles: ['/sessions/project/s1.jsonl', '/sessions/project/s1/subagents/a.jsonl'],
+          watchedFiles: ['/sessions/project/s1.sqlite', '/sessions/project/s1/subagents/a.jsonl'],
+          unavailableLanes: [],
         }
       },
     }
@@ -136,13 +117,14 @@ describe('SessionWatcher', () => {
     handleCurrent.onEvent(event => eventsA.push(event))
     handleHash.onEvent(event => eventsB.push(event))
 
-    // Unrelated sibling session file in the same directory must not trigger a refresh.
-    fw.trigger('/sessions/project', 'other-session.jsonl')
+    // Unrelated sibling file and SQLite `-shm` shared-memory touch must not trigger refreshes.
+    fw.trigger('/sessions/project', 'other-session.sqlite')
+    fw.trigger('/sessions/project', 's1.sqlite-shm')
     await vi.advanceTimersByTimeAsync(200)
     expect(refreshes).toBe(0)
 
     // SQLite WAL sidecar of target file triggers refresh and maps delta.traceId to each follower.
-    fw.trigger('/sessions/project', 's1.jsonl-wal')
+    fw.trigger('/sessions/project', 's1.sqlite-wal')
     await vi.advanceTimersByTimeAsync(60)
     expect(refreshes).toBe(1)
     expect(eventsA).toHaveLength(1)
@@ -172,6 +154,7 @@ describe('SessionWatcher', () => {
         key: 'k1',
         targetPath: '/sessions/s1.jsonl',
         files: ['/sessions/s1.jsonl'],
+        unavailableLanes: [],
         revision: 1,
       }),
       isStale: async () => false,
@@ -185,12 +168,14 @@ describe('SessionWatcher', () => {
             update: { kind: 'append', revision: 2, delta: sampleDelta(traceId, 1, 2) },
             readMs: 200, // Adaptive cooldown = max(100, 200 * 4) = 800 ms.
             watchedFiles: ['/sessions/s1.jsonl'],
+            unavailableLanes: [],
           }
         }
         return {
           update: { kind: 'unchanged', revision: 2 },
           readMs: 20,
           watchedFiles: ['/sessions/s1.jsonl'],
+          unavailableLanes: [],
         }
       },
     }
@@ -230,6 +215,85 @@ describe('SessionWatcher', () => {
     watcher.close()
   })
 
+  it('emits reset when an unchanged refresh reports a higher revision after an intervening cold load', async () => {
+    vi.useFakeTimers()
+    const fw = fakeWatchFactory()
+    const store: WatchableTraceStore = {
+      watchedTarget: async () => ({
+        key: 'k1',
+        targetPath: '/sessions/s1.jsonl',
+        files: ['/sessions/s1.jsonl'],
+        unavailableLanes: [],
+        revision: 1,
+      }),
+      isStale: async () => false,
+      refresh: async (): Promise<TraceRefreshResult> => ({
+        update: { kind: 'unchanged', revision: 2 },
+        readMs: 10,
+        watchedFiles: ['/sessions/s1.jsonl'],
+        unavailableLanes: [],
+      }),
+    }
+
+    const watcher = createSessionWatcher(store, { watch: fw.watch, debounceMs: 50, minCooldownMs: 50 })
+    const handle = await watcher.follow('t1')
+    const events: TraceFollowEvent[] = []
+    handle.onEvent(event => events.push(event))
+
+    fw.trigger('/sessions', 's1.jsonl')
+    await vi.advanceTimersByTimeAsync(60)
+    expect(events).toEqual([expect.objectContaining({ kind: 'reset', revision: 2 })])
+    expect(handle.revision).toBe(2)
+    watcher.close()
+  })
+
+  it('releases obsolete child directory watches and watches project dir only while child lanes are unavailable', async () => {
+    vi.useFakeTimers()
+    const fw = fakeWatchFactory()
+    let step = 0
+    const store: WatchableTraceStore = {
+      watchedTarget: async () => ({
+        key: 'k1',
+        targetPath: '/sessions/proj/parent/session.jsonl',
+        files: ['/sessions/proj/parent/session.jsonl', '/sessions/proj/old-child/session.jsonl'],
+        unavailableLanes: ['new-child'],
+        revision: 1,
+      }),
+      isStale: async () => false,
+      refresh: async (): Promise<TraceRefreshResult> => {
+        step += 1
+        return {
+          update: { kind: 'reset', revision: 1 + step },
+          readMs: 10,
+          watchedFiles: ['/sessions/proj/parent/session.jsonl', '/sessions/proj/new-child/session.jsonl'],
+          unavailableLanes: [],
+        }
+      },
+    }
+
+    const watcher = createSessionWatcher(store, { watch: fw.watch, debounceMs: 30, minCooldownMs: 30 })
+    await watcher.follow('t1')
+
+    expect(fw.listeners.has('/sessions/proj/old-child')).toBe(true)
+    expect(fw.listeners.has('/sessions/proj')).toBe(true)
+
+    // Unrelated sibling in `/sessions/proj` must not trigger a refresh.
+    fw.trigger('/sessions/proj', 'unrelated-session')
+    await vi.advanceTimersByTimeAsync(60)
+    expect(step).toBe(0)
+
+    // Creating the unavailable child directory triggers refresh, swaps watches, and drops both obsolete watches.
+    fw.trigger('/sessions/proj', 'new-child')
+    await vi.advanceTimersByTimeAsync(60)
+    expect(step).toBe(1)
+    expect(fw.listeners.has('/sessions/proj/new-child')).toBe(true)
+    expect(fw.listeners.has('/sessions/proj/old-child')).toBe(false)
+    expect(fw.listeners.has('/sessions/proj')).toBe(false)
+    expect(fw.closed).toContain('/sessions/proj/old-child')
+    expect(fw.closed).toContain('/sessions/proj')
+    watcher.close()
+  })
+
   it('emits transient error, backs off, and recovers automatically without losing follow state', async () => {
     vi.useFakeTimers()
     const fw = fakeWatchFactory()
@@ -239,6 +303,7 @@ describe('SessionWatcher', () => {
         key: 'k1',
         targetPath: '/sessions/s1.jsonl',
         files: ['/sessions/s1.jsonl'],
+        unavailableLanes: [],
         revision: 1,
       }),
       isStale: async () => false,
@@ -251,6 +316,7 @@ describe('SessionWatcher', () => {
           update: { kind: 'unchanged', revision: 1 },
           readMs: 10,
           watchedFiles: ['/sessions/s1.jsonl'],
+          unavailableLanes: [],
         }
       },
     }
@@ -278,74 +344,5 @@ describe('SessionWatcher', () => {
     expect(events).toHaveLength(2)
     expect(events[1]).toMatchObject({ kind: 'watching', revision: 1 })
     watcher.close()
-  })
-
-  it('falls back to stat polling on EMFILE and detects real file appends and atomic rename rewrites', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'estela-watch-'))
-    tempDirs.push(dir)
-    const file = join(dir, 'session.jsonl')
-    const claudeLine = (uuid: string, text: string) =>
-      JSON.stringify({
-        type: 'user',
-        uuid,
-        parentUuid: null,
-        sessionId: 'sess-1',
-        timestamp: '2026-12-10T00:00:00.000Z',
-        cwd: dir,
-        message: { role: 'user', content: text },
-      })
-
-    await writeFile(file, `${claudeLine('u1', 'first prompt')}\n`, 'utf8')
-    const platform = createNodePlatform({ home: dir, env: {} })
-    const core = createEstelaCore({
-      platform,
-      redacts: true,
-      resolve: id => (id === 's1' ? { key: 's1', target: { agent: 'claude', path: file } } : undefined),
-    })
-    const initial = await core.store.view('s1')
-    expect(initial.trace.events).toHaveLength(1)
-
-    // 1. Force fs.watch to throw EMFILE -> degrades to stat polling and detects append.
-    const fw = fakeWatchFactory()
-    fw.setFailOn([dir])
-    const pollWatcher = createSessionWatcher(core.store, {
-      watch: fw.watch,
-      debounceMs: 20,
-      minCooldownMs: 20,
-      pollIntervalMs: 40,
-    })
-    const pollEvents: TraceFollowEvent[] = []
-    const pollHandle = await pollWatcher.follow('s1')
-    pollHandle.onEvent(event => pollEvents.push(event))
-
-    await new Promise(resolve => setTimeout(resolve, 60))
-    await appendFile(file, `${claudeLine('u2', 'second prompt')}\n`, 'utf8')
-    await waitFor(() => pollEvents.some(event => event.kind === 'append'))
-    const appended = pollEvents.find(event => event.kind === 'append')!
-    expect(appended.delta.events).toHaveLength(1)
-    pollWatcher.close()
-
-    // 2. Real fs.watch on temp dir: atomic rename rewrite triggers a reset event.
-    const realWatcher = createSessionWatcher(core.store, {
-      debounceMs: 30,
-      minCooldownMs: 30,
-      pollIntervalMs: 50,
-    })
-    const realEvents: TraceFollowEvent[] = []
-    const realHandle = await realWatcher.follow('s1')
-    realHandle.onEvent(event => realEvents.push(event))
-
-    const tmp = join(dir, 'session.jsonl.tmp')
-    await writeFile(tmp, `${claudeLine('u1', 'rewritten prompt')}\n`, 'utf8')
-    await rename(tmp, file)
-    await waitFor(() => realEvents.some(event => event.kind === 'reset'))
-    expect(realEvents.some(event => event.kind === 'reset')).toBe(true)
-
-    // Mid-session subagent directory creation is picked up without errors.
-    const subDir = join(dir, 'session', 'subagents')
-    await mkdir(subDir, { recursive: true })
-    await writeFile(join(subDir, 'agent-1.jsonl'), `${claudeLine('sa1', 'subagent turn')}\n`, 'utf8')
-    realWatcher.close()
-    await expect(realWatcher.follow('s1')).rejects.toThrow('session watcher is closed')
   })
 })

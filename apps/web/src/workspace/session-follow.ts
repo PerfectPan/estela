@@ -42,8 +42,15 @@ export function canFollow(client: LoadClient): boolean {
 export interface SessionFollowHost {
   traceId: string
   isAlive: (attempt: number) => boolean
-  onView: (client: LoadClient, attempt: number, view: TraceViewResult) => void
+  onView: (client: LoadClient, attempt: number, view: TraceViewResult, isReset: boolean) => void
   onFatal: (error: unknown) => void
+}
+
+interface PendingPull {
+  client: LoadClient
+  attempt: number
+  gen: number
+  targetRevision: number
 }
 
 /**
@@ -64,10 +71,9 @@ export function createSessionFollow(host: SessionFollowHost) {
   let currentView: TraceViewResult | undefined
   let currentRevision = 0
   let pullInFlight = false
-  let pendingPull = false
-  let pendingRevision = 0
+  let pendingPull: PendingPull | undefined
 
-  const hasPendingPull = (): boolean => pendingPull
+  const readPendingPull = (): PendingPull | undefined => pendingPull
 
   function stopStream(): void {
     stream?.cancel()
@@ -77,7 +83,7 @@ export function createSessionFollow(host: SessionFollowHost) {
   function stop(): void {
     gen += 1
     stopStream()
-    pendingPull = false
+    pendingPull = undefined
     setError(undefined)
   }
 
@@ -92,11 +98,17 @@ export function createSessionFollow(host: SessionFollowHost) {
     }
   }
 
-  function commit(client: LoadClient, attempt: number, view: TraceViewResult, fallbackRevision = 0): void {
+  function commit(
+    client: LoadClient,
+    attempt: number,
+    view: TraceViewResult,
+    isReset: boolean,
+    fallbackRevision = 0,
+  ): void {
     currentView = view
     currentRevision = Math.max(currentRevision, view.revision ?? fallbackRevision)
     setError(undefined)
-    host.onView(client, attempt, view)
+    host.onView(client, attempt, view, isReset)
   }
 
   function isActive(attempt: number, myGen: number): boolean {
@@ -115,39 +127,62 @@ export function createSessionFollow(host: SessionFollowHost) {
 
   async function pullView(client: LoadClient, attempt: number, myGen: number, targetRevision: number): Promise<void> {
     if (pullInFlight) {
-      pendingPull = true
-      pendingRevision = Math.max(pendingRevision, targetRevision)
+      const existing = readPendingPull()
+      pendingPull = {
+        client,
+        attempt,
+        gen: myGen,
+        targetRevision:
+          existing && existing.gen === myGen && existing.attempt === attempt
+            ? Math.max(existing.targetRevision, targetRevision)
+            : targetRevision,
+      }
       return
     }
     pullInFlight = true
+    let activeClient = client
+    let activeAtt = attempt
+    let activeGen = myGen
     let wanted = targetRevision
     try {
       while (true) {
-        pendingPull = false
+        pendingPull = undefined
         const base = currentView
-        if (!base) {
+        if (!base || !isActive(activeAtt, activeGen)) {
           return
         }
         const targetId = base.traceId || host.traceId
-        const result = client.refreshView ? await client.refreshView(base) : await client.traceView(targetId)
-        if (!isActive(attempt, myGen)) {
-          return
+        try {
+          const result = activeClient.refreshView
+            ? await activeClient.refreshView(base)
+            : await activeClient.traceView(targetId)
+          if (isActive(activeAtt, activeGen)) {
+            if (result === undefined) {
+              currentRevision = Math.max(currentRevision, wanted)
+              setError(undefined)
+            } else if (isAppendDelta(result)) {
+              commit(activeClient, activeAtt, applyTraceAppend(base, result), false, wanted)
+            } else {
+              commit(activeClient, activeAtt, result, true, wanted)
+            }
+          }
+        } catch (caught) {
+          recordTransientError(activeClient, activeAtt, activeGen, caught)
         }
-        if (result === undefined) {
-          currentRevision = Math.max(currentRevision, wanted)
-          setError(undefined)
-        } else {
-          const next = isAppendDelta(result) ? applyTraceAppend(base, result) : result
-          commit(client, attempt, next, wanted)
-        }
-        if (!hasPendingPull() || (client.refreshView === undefined && pendingRevision <= currentRevision)) {
+        const next = readPendingPull()
+        if (!next || !isActive(next.attempt, next.gen)) {
+          pendingPull = undefined
           break
         }
-        wanted = pendingRevision
+        if (next.client.refreshView === undefined && next.gen === activeGen && next.targetRevision <= currentRevision) {
+          pendingPull = undefined
+          break
+        }
+        activeClient = next.client
+        activeAtt = next.attempt
+        activeGen = next.gen
+        wanted = next.targetRevision
       }
-    } catch (caught) {
-      pendingPull = false
-      recordTransientError(client, attempt, myGen, caught)
     } finally {
       pullInFlight = false
     }
@@ -164,7 +199,7 @@ export function createSessionFollow(host: SessionFollowHost) {
       case 'append':
         setError(undefined)
         if (!pullInFlight && currentView && event.delta.baseRevision === currentRevision) {
-          commit(client, attempt, applyTraceAppend(currentView, event.delta), event.revision)
+          commit(client, attempt, applyTraceAppend(currentView, event.delta), false, event.revision)
         } else if (event.revision > currentRevision) {
           void pullView(client, attempt, myGen, event.revision)
         }
@@ -187,7 +222,7 @@ export function createSessionFollow(host: SessionFollowHost) {
     }
     const myGen = ++gen
     stopStream()
-    pendingPull = false
+    pendingPull = undefined
     const targetId = currentView?.traceId || host.traceId
     try {
       const started = await client.followTrace(targetId)
@@ -218,7 +253,8 @@ export function createSessionFollow(host: SessionFollowHost) {
     currentRevision = view.revision ?? 0
     setError(undefined)
     if (canFollow(client) && following()) {
-      void start(client, attempt, { catchUp: false })
+      // Embedded hosts (`refreshView`) reconcile once after subscribing to catch writes during initial `open()`.
+      void start(client, attempt, { catchUp: client.refreshView !== undefined })
     }
   }
 
@@ -251,9 +287,9 @@ export function createSessionFollow(host: SessionFollowHost) {
             }
             stopStream()
             currentRevision = view.revision ?? 0
-            commit(client, attempt, view, currentRevision)
+            commit(client, attempt, view, true, currentRevision)
             if (following()) {
-              void start(client, attempt, { catchUp: false })
+              void start(client, attempt, { catchUp: client.refreshView !== undefined })
             }
             return
           } catch (caught) {
@@ -282,6 +318,8 @@ export function createSessionFollow(host: SessionFollowHost) {
       }
       const nextStream = client.subscribeFollow(TRACE_FOLLOW_CHANNEL, started.followId)
       stream = nextStream
+      // Reconcile once after installing the subscription in case the first log landed during the gap.
+      void probe()
       for await (const event of nextStream) {
         if (myGen !== gen || !host.isAlive(attempt)) {
           break

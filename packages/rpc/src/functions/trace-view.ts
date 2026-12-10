@@ -106,6 +106,7 @@ const LOAD_TRACE_ID = 'load-trace needs a trace id'
 const VIEW_TRACE_ID = 'get-trace-view needs a trace id'
 const EVENT_TRACE_ID = 'get-event needs a trace id'
 const EVENT_ID = 'get-event needs an event id'
+const EVENT_REVISION = 'get-event: revision must be a positive integer'
 const RECONSTRUCT_TRACE_ID = 'reconstruct: traceId must be a string; leave it out for the current session'
 const RECONSTRUCT_ID = 'reconstruct needs an event id'
 
@@ -113,7 +114,11 @@ const RECONSTRUCT_ID = 'reconstruct needs an event id'
 const loadTraceInput = z.object({ traceId: z.string({ error: LOAD_TRACE_ID }) }, { error: LOAD_TRACE_ID })
 const traceViewInput = z.object({ traceId: z.string({ error: VIEW_TRACE_ID }) }, { error: VIEW_TRACE_ID })
 const eventInput = z.object(
-  { traceId: z.string({ error: EVENT_TRACE_ID }), id: z.string({ error: EVENT_ID }) },
+  {
+    traceId: z.string({ error: EVENT_TRACE_ID }),
+    id: z.string({ error: EVENT_ID }),
+    revision: z.optional(z.int({ error: EVENT_REVISION }).check(z.minimum(1, { error: EVENT_REVISION }))),
+  },
   { error: `${EVENT_TRACE_ID} and an event id` },
 )
 /** Without a `traceId` (left out or null), reconstruct reads the launch session. */
@@ -207,9 +212,12 @@ export function createTraceFunctions(store: TraceStore) {
     type: 'query',
     jsonSerializable: true,
     setup: (ctx: TraceRpcContext) => ({
-      handler: async (input: { traceId: string; id: string }): Promise<EventDetail> => {
-        const { traceId, id } = parseInput(eventInput, input)
-        return store.event(traceId, id, { owner: ownerOf(ctx) })
+      handler: async (input: { traceId: string; id: string; revision?: number }): Promise<EventDetail> => {
+        const { traceId, id, revision } = parseInput(eventInput, input)
+        return store.event(traceId, id, {
+          owner: ownerOf(ctx),
+          ...(revision === undefined ? {} : { revision }),
+        })
       },
     }),
   })

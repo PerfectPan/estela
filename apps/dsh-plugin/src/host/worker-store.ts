@@ -6,6 +6,7 @@ import {
   cloneResolvedSession,
   WORKER_MARKER,
   workerResponseSchema,
+  type ClonedResolvedSession,
   type HostTraceStore,
   type WorkerBootstrap,
   type WorkerRequest,
@@ -71,20 +72,27 @@ export function createWorkerTraceStore(options: WorkerTraceStoreOptions): Worker
     number,
     { readonly traceId: string; readonly sinceTraceId?: string; readonly view: TraceViewPayload }
   >()
-  const watchedFilesByTrace = new Map<string, readonly string[]>()
+  const watchedInfoByTrace = new Map<
+    string,
+    { readonly files?: readonly string[]; readonly unavailableLanes?: readonly string[] }
+  >()
 
-  function rememberWatchedFiles(traceId: string, files: readonly string[] | undefined): void {
-    if (!files) {
+  function rememberWatchedInfo(
+    traceId: string,
+    files: readonly string[] | undefined,
+    unavailableLanes: readonly string[] | undefined,
+  ): void {
+    if (!files && !unavailableLanes) {
       return
     }
-    watchedFilesByTrace.delete(traceId)
-    watchedFilesByTrace.set(traceId, files)
-    while (watchedFilesByTrace.size > 32) {
-      const oldest = watchedFilesByTrace.keys().next().value
+    watchedInfoByTrace.delete(traceId)
+    watchedInfoByTrace.set(traceId, { files, unavailableLanes })
+    while (watchedInfoByTrace.size > 32) {
+      const oldest = watchedInfoByTrace.keys().next().value
       if (oldest === undefined) {
         break
       }
-      watchedFilesByTrace.delete(oldest)
+      watchedInfoByTrace.delete(oldest)
     }
   }
 
@@ -104,7 +112,7 @@ export function createWorkerTraceStore(options: WorkerTraceStoreOptions): Worker
     pending.clear()
     openHolds.clear()
     prefetchedViews.clear()
-    watchedFilesByTrace.clear()
+    watchedInfoByTrace.clear()
     cachedKeys = []
     for (const entry of entries) {
       entry.reject(error)
@@ -146,7 +154,7 @@ export function createWorkerTraceStore(options: WorkerTraceStoreOptions): Worker
     }
     syncRef()
     if (message.type === 'open-done' && call.kind === 'open') {
-      rememberWatchedFiles(call.traceId, message.watchedFiles)
+      rememberWatchedInfo(call.traceId, message.watchedFiles, message.unavailableLanes)
       if (message.view !== undefined && openHolds.has(message.reqId)) {
         prefetchedViews.set(message.reqId, {
           traceId: call.traceId,
@@ -158,7 +166,7 @@ export function createWorkerTraceStore(options: WorkerTraceStoreOptions): Worker
       return
     }
     if (message.type === 'view-ok' && call.kind === 'view') {
-      rememberWatchedFiles(call.traceId, message.watchedFiles)
+      rememberWatchedInfo(call.traceId, message.watchedFiles, message.unavailableLanes)
       call.resolve(message.value)
       return
     }
@@ -227,7 +235,7 @@ export function createWorkerTraceStore(options: WorkerTraceStoreOptions): Worker
     syncRef()
   }
 
-  function requireSession(traceId: string): ResolvedSession {
+  function requireSession(traceId: string): ClonedResolvedSession {
     const found = options.resolve(traceId)
     if (!found) {
       throw new Error(`unknown trace id: ${traceId}`)
@@ -303,7 +311,11 @@ export function createWorkerTraceStore(options: WorkerTraceStoreOptions): Worker
     },
 
     watchedFiles(traceId: string): readonly string[] | undefined {
-      return watchedFilesByTrace.get(traceId)
+      return watchedInfoByTrace.get(traceId)?.files
+    },
+
+    unavailableLanes(traceId: string): readonly string[] | undefined {
+      return watchedInfoByTrace.get(traceId)?.unavailableLanes
     },
 
     async isCached(key: string): Promise<boolean> {

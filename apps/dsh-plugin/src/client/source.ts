@@ -45,32 +45,47 @@ export function createEstelaSource(
     decode: (payload: unknown) => Promise<T>,
   ): Promise<T | undefined> {
     const startedAt = Date.now()
-    for (let attempt = 0; ; attempt += 1) {
-      const openedRes = await rpc.call(CHANNEL, 'session/open', { sessionId })
-      if (!openedRes.ok) {
-        if (openedRes.error.code === 'estela/no-log') {
-          follower?.noteRefresh(Date.now() - startedAt, false)
+    follower?.beginRefresh()
+    let noted = false
+    const isNoted = (): boolean => noted
+    const note = (changed: boolean): void => {
+      if (!isNoted()) {
+        noted = true
+        follower?.noteRefresh(Date.now() - startedAt, changed)
+      }
+    }
+    try {
+      for (let attempt = 0; ; attempt += 1) {
+        const openedRes = await rpc.call(CHANNEL, 'session/open', { sessionId })
+        if (!openedRes.ok) {
+          if (openedRes.error.code === 'estela/no-log') {
+            note(false)
+          }
+          throw mapChannelFailure(openedRes.error)
         }
-        throw mapChannelFailure(openedRes.error)
+        const traceId = openedRes.value.traceId
+        if (sinceTraceId !== undefined && traceId === sinceTraceId) {
+          note(false)
+          return undefined
+        }
+        const view = await rpc.call(CHANNEL, 'trace/view', {
+          traceId,
+          ...(sinceTraceId === undefined ? {} : { sinceTraceId }),
+        })
+        if (view.ok) {
+          const decoded = await decode(view.value)
+          note(true)
+          return decoded
+        }
+        if (view.error.code === 'estela/stale' && attempt < MAX_OPEN_STALE_RETRIES) {
+          continue
+        }
+        throw mapChannelFailure(view.error)
       }
-      const traceId = openedRes.value.traceId
-      if (sinceTraceId !== undefined && traceId === sinceTraceId) {
-        follower?.noteRefresh(Date.now() - startedAt, false)
-        return undefined
+    } finally {
+      if (!isNoted()) {
+        follower?.cancelRefresh()
       }
-      const view = await rpc.call(CHANNEL, 'trace/view', {
-        traceId,
-        ...(sinceTraceId === undefined ? {} : { sinceTraceId }),
-      })
-      if (view.ok) {
-        const decoded = await decode(view.value)
-        follower?.noteRefresh(Date.now() - startedAt, true)
-        return decoded
-      }
-      if (view.error.code === 'estela/stale' && attempt < MAX_OPEN_STALE_RETRIES) {
-        continue
-      }
-      throw mapChannelFailure(view.error)
     }
   }
 

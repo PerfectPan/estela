@@ -15,7 +15,8 @@ async function connectDevframeClient(): Promise<LoadClient> {
     onStatus: listener => base.events.on('connection:status', status => listener(status)),
     loadTrace: traceId => ctx.rpc.call('load-trace', { traceId }),
     traceView: traceId => ctx.rpc.call('get-trace-view', { traceId }),
-    event: (traceId, id) => ctx.rpc.call('get-event', { traceId, id }),
+    event: (traceId, id, revision) =>
+      ctx.rpc.call('get-event', revision === undefined ? { traceId, id } : { traceId, id, revision }),
     subscribe: (channel, id) => ctx.rpc.streaming.subscribe<LoadProgress>(channel, id),
     followTrace: traceId => ctx.rpc.call('follow-trace', { traceId }),
     subscribeFollow: (channel, id) => ctx.rpc.streaming.subscribe<TraceFollowEvent>(channel, id),

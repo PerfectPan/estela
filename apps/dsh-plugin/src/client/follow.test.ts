@@ -186,6 +186,67 @@ describe('createSessionFollower', () => {
     expect(count).toBe(1)
     off()
   })
+
+  it('covers a second durable notification arriving near the end of the settle window even when the first check saw a change', () => {
+    vi.useFakeTimers()
+    const fake = fakeBinding(false)
+    const follower = createSessionFollower(fake.sessions, 'sess-1')!
+    let updates = 0
+    const off = follower.subscribe(() => {
+      updates += 1
+    })
+
+    // First durable notification at t=0, second at t=250 ms.
+    fake.emitEvents({ kind: 'append', entries: [{ type: 'event' }] })
+    vi.advanceTimersByTime(DSH_FLUSH_SETTLE_MS - 10)
+    fake.emitEvents({ kind: 'append', entries: [{ type: 'event' }] })
+
+    // First check fires at t=260 ms; even though write #1 changed the stamp, write #2 has not settled yet.
+    vi.advanceTimersByTime(10)
+    expect(updates).toBe(1)
+    follower.beginRefresh()
+    vi.advanceTimersByTime(5)
+    follower.noteRefresh(5, true)
+
+    // Follow-up fires after the post-refresh cooldown / settle window (500 ms min cooldown).
+    vi.advanceTimersByTime(499)
+    expect(updates).toBe(1)
+    vi.advanceTimersByTime(1)
+    expect(updates).toBe(2)
+
+    // Once the follow-up completes past the second settle window, no further timers run.
+    follower.beginRefresh()
+    follower.noteRefresh(5, true)
+    vi.advanceTimersByTime(SUBAGENT_TICK_MS * 3)
+    expect(updates).toBe(2)
+    off()
+  })
+
+  it('enforces adaptive cooldown after a slow in-flight refresh finishes when active-run ticks arrived during it', () => {
+    vi.useFakeTimers()
+    const fake = fakeBinding(true)
+    const follower = createSessionFollower(fake.sessions, 'sess-1')!
+    let updates = 0
+    const off = follower.subscribe(() => {
+      updates += 1
+    })
+
+    // Start a slow 3,000 ms refresh while active-run subagent ticks fire at 2,500 ms.
+    follower.beginRefresh()
+    vi.advanceTimersByTime(SUBAGENT_TICK_MS)
+    expect(updates).toBe(0)
+    vi.advanceTimersByTime(500)
+    // Refresh finishes taking 3,000 ms -> adaptive cooldown is 12,000 ms.
+    follower.noteRefresh(3000, true)
+    expect(updates).toBe(0)
+
+    // Queued tick must wait the full 12,000 ms cooldown after completion, never firing back-to-back.
+    vi.advanceTimersByTime(11_999)
+    expect(updates).toBe(0)
+    vi.advanceTimersByTime(1)
+    expect(updates).toBe(1)
+    off()
+  })
 })
 
 describe('createEstelaSource live refresh', () => {

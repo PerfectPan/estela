@@ -1,5 +1,12 @@
 import type { EventDetail, TraceViewAppend, TraceViewResult } from '@rivus/estela-rpc/trace-store'
-import { isTrace, traceEventSchema } from '@rivus/estela-schema'
+import {
+  isTrace,
+  laneSchema,
+  skippedEntrySchema,
+  traceEventSchema,
+  traceSessionSchema,
+  viewInfoSchema,
+} from '@rivus/estela-schema'
 import * as z from 'zod/mini'
 
 /**
@@ -49,11 +56,11 @@ const traceViewAppendSchema = z.object({
   baseRevision: z.number(),
   revision: z.number(),
   events: z.array(traceEventSchema),
-  session: z.looseObject({ id: z.string() }),
-  agents: z.array(z.looseObject({ id: z.string() })),
-  skipped: z.array(z.looseObject({})),
+  session: traceSessionSchema,
+  agents: z.array(laneSchema),
+  skipped: z.array(skippedEntrySchema),
   sourceFiles: z.array(z.string()),
-  view: z.optional(z.looseObject({ maxString: z.number(), withinBudget: z.boolean() })),
+  view: z.optional(viewInfoSchema),
   summary: z.looseObject({}),
   bytes: z.number(),
 })

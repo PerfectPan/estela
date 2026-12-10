@@ -1,7 +1,7 @@
 import type { SessionFs } from '@rivus/estela-kernel'
 import type { TraceCache, TraceEntry } from './trace-cache.ts'
 import type { LoadedTrace, LoadHandle, LoadOpts, LoadProgress, ResolvedSession } from './trace-store-types.ts'
-import { stampMatches } from './source-check.ts'
+import { stampsMatch } from './source-check.ts'
 
 /** What a hold needs. It does not reach the loaded trace, so an evicted trace can be collected. */
 interface HoldState {
@@ -25,8 +25,8 @@ export class LoadCancelledError extends Error {
 }
 
 export class SnapshotChangedError extends Error {
-  constructor(traceId: string) {
-    super(`snapshot of ${traceId} changed`)
+  constructor(traceId: string, message?: string) {
+    super(message ?? `snapshot of ${traceId} changed`)
     this.name = 'SnapshotChangedError'
   }
 }
@@ -35,7 +35,7 @@ interface TraceLoadsDeps {
   fs: SessionFs
   cache: TraceCache
   load: (session: ResolvedSession, opts: LoadOpts) => Promise<LoadedTrace>
-  bumpRevision: (key: string) => number
+  commit: (entry: TraceEntry) => number
   scrub: (error: unknown) => Error
 }
 
@@ -139,13 +139,16 @@ export class TraceLoads {
       try {
         const loaded = await this.deps.load(session, { signal: state.controller.signal, onProgress })
         state.controller.signal.throwIfAborted()
-        const entry = await this.deps.cache.of(session, loaded, this.deps.bumpRevision(session.key))
+        const entry = await this.deps.cache.of(session, loaded, 0)
         state.controller.signal.throwIfAborted()
-        if (session.expect && !(await stampMatches(this.deps.fs, session.target.path, session.expect))) {
+        if (
+          session.expect
+          && !(await stampsMatch(this.deps.fs, session.target.path, session.expect, session.expectFiles))
+        ) {
           throw new SnapshotChangedError(traceId)
         }
         state.controller.signal.throwIfAborted()
-        this.deps.cache.add(entry)
+        this.deps.commit(entry)
         onProgress(totalBytes)
         return entry
       } catch (error) {
@@ -155,7 +158,7 @@ export class TraceLoads {
         if (
           !(error instanceof SnapshotChangedError)
           && session.expect
-          && !(await stampMatches(this.deps.fs, session.target.path, session.expect))
+          && !(await stampsMatch(this.deps.fs, session.target.path, session.expect, session.expectFiles))
         ) {
           throw new SnapshotChangedError(traceId)
         }

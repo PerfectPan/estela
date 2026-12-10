@@ -281,7 +281,7 @@ describe('@rivus/dsh-estela smoke on dsh web', () => {
     })
   })
 
-  it('DSH-9: binds ctx.sessions live follow without idle polling, catches up via worker delta without reload, and persists across reload', async () => {
+  it('DSH-9: updates automatically from ctx.sessions durable notifications without idle polling, catches up via worker delta, and persists across reload', async () => {
     const appendedMarker = 'DSH9_APPENDED_MARKER_TEXT'
     await withDshPage(browser!, activeDsh!.url, async (page, ctx) => {
       await verifyDsh9LiveFollow(
@@ -289,9 +289,9 @@ describe('@rivus/dsh-estela smoke on dsh web', () => {
         page,
         ctx,
         primarySession!,
-        () =>
+        startSeq =>
           appendTurnFrame(primarySession!.logPath, {
-            startSeq: primarySession!.lastSeq + 1,
+            startSeq,
             turn: primarySession!.lastTurn + 1,
             userText: appendedMarker,
           }),

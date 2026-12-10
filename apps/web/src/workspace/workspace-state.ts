@@ -1,3 +1,4 @@
+import type { Trace, TraceEvent } from '@rivus/estela-schema'
 import type { LedgerFilter, LedgerLayout, LedgerModel } from '@/lib/ledger-model.ts'
 import type { TimeRange } from '@/lib/timeline-scale.ts'
 import type { InspectorTab } from './inspector/inspector-tab.ts'
@@ -25,6 +26,49 @@ function toggled(set: ReadonlySet<string>, id: string): Set<string> {
   return next
 }
 
+const EVENT_ALIAS_RE = /^@e\d+$/
+const LANE_ALIAS_RE = /^@l\d+$/
+
+function resolvedSourceFile(trace: Trace, file: string): string {
+  return trace.sourceFiles?.[Number(file)] ?? file
+}
+
+function sameEventRecord(prevTrace: Trace, prev: TraceEvent, nextTrace: Trace, next: TraceEvent): boolean {
+  return (
+    prev.kind === next.kind
+    && prev.ts === next.ts
+    && prev.source.length === next.source.length
+    && resolvedSourceFile(prevTrace, prev.source.file) === resolvedSourceFile(nextTrace, next.source.file)
+    && JSON.stringify(prev.payload) === JSON.stringify(next.payload)
+  )
+}
+
+/**
+ * Resolves a positional event alias (`@e<n>`) across a full reset: keeps it when the same event still
+ * sits at that alias (e.g. compaction only set `shadowedBy`), remaps when uniquely matched elsewhere,
+ * and returns `undefined` when rewritten or ambiguous so selection never silently jumps to another record.
+ */
+function remapEventAlias(prevModel: LedgerModel, nextModel: LedgerModel, aliasId: string): string | undefined {
+  const prevEvent = prevModel.byId.get(aliasId)
+  if (!prevEvent) {
+    return undefined
+  }
+  const sameSlot = nextModel.byId.get(aliasId)
+  if (sameSlot && sameEventRecord(prevModel.trace, prevEvent, nextModel.trace, sameSlot)) {
+    return aliasId
+  }
+  let match: string | undefined
+  for (const candidate of nextModel.trace.events) {
+    if (sameEventRecord(prevModel.trace, prevEvent, nextModel.trace, candidate)) {
+      if (match !== undefined) {
+        return undefined
+      }
+      match = candidate.id
+    }
+  }
+  return match
+}
+
 function keyExistsInModel(model: LedgerModel, key: string): boolean {
   if (model.entries.has(key)) {
     return true
@@ -33,6 +77,36 @@ function keyExistsInModel(model: LedgerModel, key: string): boolean {
     return true
   }
   return model.lanes.some(lane => `l:${lane.id}` === key)
+}
+
+function reconcileKeyOnReset(prevModel: LedgerModel, nextModel: LedgerModel, key: string): string | undefined {
+  if (key.startsWith('e:') || key.startsWith('c:') || key.startsWith('h:')) {
+    const id = key.slice(2)
+    if (EVENT_ALIAS_RE.test(id)) {
+      const mapped = remapEventAlias(prevModel, nextModel, id)
+      const nextKey = mapped ? `${key.slice(0, 2)}${mapped}` : undefined
+      return nextKey && keyExistsInModel(nextModel, nextKey) ? nextKey : undefined
+    }
+  } else if (key.startsWith('l:') || key.startsWith('s:')) {
+    const laneId = key.slice(2)
+    if (LANE_ALIAS_RE.test(laneId)) {
+      const prevLane = prevModel.lanes.find(lane => lane.id === laneId)
+      const nextLane = nextModel.lanes.find(lane => lane.id === laneId)
+      if (!prevLane || !nextLane || prevLane.title !== nextLane.title) {
+        return undefined
+      }
+      if (prevLane.spawnEventId) {
+        const mappedSpawn = EVENT_ALIAS_RE.test(prevLane.spawnEventId)
+          ? remapEventAlias(prevModel, nextModel, prevLane.spawnEventId)
+          : prevLane.spawnEventId
+        if (!mappedSpawn || nextLane.spawnEventId !== mappedSpawn) {
+          return undefined
+        }
+      }
+      return keyExistsInModel(nextModel, key) ? key : undefined
+    }
+  }
+  return keyExistsInModel(nextModel, key) ? key : undefined
 }
 
 function deriveSession(current: LoadedSession) {
@@ -79,14 +153,37 @@ export function createWorkspaceState(session: () => LoadedSession) {
   /** The request the user picked to compare the selected one with; used while it stays on the selected lane. */
   const [comparePick, setComparePick] = createSignal<string>()
 
-  // Clear selection synchronously only if a live reset or rewrite removes the previously selected key completely.
+  // Clear or remap selection synchronously when a live update removes a key or reassigns a positional alias on reset.
+  let previousSnapshot: { model: LedgerModel; resetGen: number | undefined } = {
+    model: initialDerived.model,
+    resetGen: initialSession.resetGen,
+  }
   createComputed(
     on(
-      model,
-      current => {
+      derived,
+      next => {
+        const current = next.model
+        const currentResetGen = untrack(session).resetGen
+        const prev = previousSnapshot
+        previousSnapshot = { model: current, resetGen: currentResetGen }
+        const isAppend = currentResetGen !== undefined && currentResetGen === prev.resetGen
         const key = untrack(selectedKey)
-        if (key !== undefined && !keyExistsInModel(current, key)) {
-          setSelectedKey(undefined)
+        if (key !== undefined) {
+          const resolved = isAppend
+            ? keyExistsInModel(current, key)
+              ? key
+              : undefined
+            : reconcileKeyOnReset(prev.model, current, key)
+          if (resolved !== key) {
+            setSelectedKey(resolved)
+          }
+        }
+        const pick = untrack(comparePick)
+        if (pick !== undefined && !isAppend && EVENT_ALIAS_RE.test(pick)) {
+          const resolvedPick = remapEventAlias(prev.model, current, pick)
+          if (resolvedPick !== pick) {
+            setComparePick(resolvedPick)
+          }
         }
       },
       { defer: true },

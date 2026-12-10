@@ -2,7 +2,7 @@ import type { SessionSummary, SessionTarget } from '@rivus/agent-kit/transcript'
 import { VIEW_BUDGET_BYTES } from '@rivus/estela-kernel'
 import type { SessionFs } from '@rivus/estela-kernel'
 import type { Trace, TraceEvent } from '@rivus/estela-schema'
-import type { FileStamp, ReadOriginal } from './source-check.ts'
+import type { ExpectedFileStamp, FileStamp, ReadOriginal } from './source-check.ts'
 
 /** What a `traceId` resolves to. The shell's resolver (its session catalog) supplies it. */
 export interface ResolvedSession {
@@ -12,6 +12,8 @@ export interface ResolvedSession {
   target: SessionTarget
   /** Expected file stamp for `target.path`: a load whose file no longer matches throws `SnapshotChangedError` without caching. */
   expect?: FileStamp
+  /** Additional expected file stamps (e.g. discovered subagent logs) validated alongside `expect`. */
+  expectFiles?: readonly ExpectedFileStamp[]
 }
 
 export interface TraceStoreDeps {
@@ -48,6 +50,11 @@ export interface EventRead {
    * the server shows the browser unredacted. The ids of the result are shown already; the caller shows nothing more.
    */
   redact?: TraceRedaction
+  /**
+   * When set, binds the lookup to this snapshot revision: refuses with `SnapshotChangedError` if the trace
+   * is no longer cached at that revision so positional aliases (`@e0`) cannot resolve against a rewritten trace.
+   */
+  revision?: number
 }
 
 /** What a view may take of the 12 MB budget, leaving the rest for `summary` and the envelope. */
@@ -97,6 +104,8 @@ export interface WatchedTarget {
   targetPath: string
   agent?: string
   files: readonly string[]
+  /** Recorded ids of subagent lanes whose log was missing/unreadable on the last load. */
+  unavailableLanes: readonly string[]
   revision: number
 }
 

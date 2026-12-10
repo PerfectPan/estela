@@ -1,3 +1,4 @@
+import type { Trace } from '@rivus/estela-schema'
 import type { LoadedSession } from './load-session.ts'
 import { createRoot, createSignal } from 'solid-js'
 import { describe, expect, it } from 'vite-plus/test'
@@ -105,6 +106,53 @@ describe('reactive session updates', () => {
       const base = sample()
       setSession(sessionOf({ ...base, events: base.events.filter(event => event.id !== 'r2') }))
       expect(state.selectedKey()).toBeUndefined()
+    })
+  })
+
+  it('remaps or clears a positional @e alias when a reset inserts or rewrites events ahead of it', () => {
+    const aliasedEvent = (id: string, seq: number, ts: number, offset: number, text: string) => ({
+      id,
+      seq,
+      ts,
+      kind: 'user' as const,
+      payload: { text },
+      source: { file: '0', offset, length: 20, line: seq + 1 },
+    })
+    const traceV1: Trace = {
+      schema: 'estela',
+      agent: 'claude',
+      session: { id: 's1' },
+      capabilities: [],
+      agents: [],
+      sourceFiles: ['s.jsonl'],
+      events: [aliasedEvent('@e0', 0, 1000, 0, 'original')],
+      skipped: [],
+    }
+    const traceShifted: Trace = {
+      ...traceV1,
+      events: [aliasedEvent('@e0', 0, 500, 100, 'inserted-ahead'), aliasedEvent('@e1', 1, 1000, 0, 'original')],
+    }
+    const traceRewritten: Trace = {
+      ...traceV1,
+      events: [aliasedEvent('@e0', 0, 500, 100, 'different-record')],
+    }
+
+    createRoot(dispose => {
+      try {
+        const [session, setSession] = createSignal<LoadedSession>({ ...sessionOf(traceV1), resetGen: 1 })
+        const state = createWorkspaceState(session)
+        state.setSelectedKey('e:@e0')
+
+        // Inserting a new unsafe-ID event ahead of `@e0` shifts the original to `@e1` -> remaps cleanly.
+        setSession({ ...sessionOf(traceShifted), resetGen: 2 })
+        expect(state.selectedKey()).toBe('e:@e1')
+
+        // Replacing the record entirely clears the alias selection instead of jumping to another event.
+        setSession({ ...sessionOf(traceRewritten), resetGen: 3 })
+        expect(state.selectedKey()).toBeUndefined()
+      } finally {
+        dispose()
+      }
     })
   })
 })

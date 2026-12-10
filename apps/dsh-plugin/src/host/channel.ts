@@ -160,12 +160,13 @@ export function createChannelHost(deps: ChannelHostDeps): ChannelHost {
         if (isAborted(signal)) {
           return refusal('estela/failed', FIXED_FAILURE_MESSAGE)
         }
-        const files =
-          deps.core.store.watchedFiles?.(traceId)
-          ?? (deps.core.store.watchedTarget
-            ? (await deps.core.store.watchedTarget(traceId).catch(() => undefined))?.files
-            : undefined)
-        deps.sessions.rememberSourceFiles(session, files)
+        const watchedTarget =
+          deps.core.store.watchedFiles === undefined && deps.core.store.watchedTarget
+            ? await deps.core.store.watchedTarget(traceId).catch(() => undefined)
+            : undefined
+        const files = deps.core.store.watchedFiles?.(traceId) ?? watchedTarget?.files
+        const unavailableLanes = deps.core.store.unavailableLanes?.(traceId) ?? watchedTarget?.unavailableLanes
+        deps.sessions.rememberSourceFiles(session, files, unavailableLanes)
         return { ok: true, value: view }
       } catch (error) {
         return storeFailure(error, traceId, signal)

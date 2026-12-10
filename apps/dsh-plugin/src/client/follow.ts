@@ -33,8 +33,12 @@ export interface SessionFollowerOptions {
 
 export interface SessionFollower {
   subscribe(onUpdate: () => void): () => void
+  /** Marks a host refresh as in flight so ticks coalesce behind it and respect its post-refresh cooldown. */
+  beginRefresh(): void
   /** Records the elapsed refresh duration and whether `session/open` observed a new stamp. */
   noteRefresh(durationMs: number, changed: boolean): void
+  /** Balances `beginRefresh()` when a refresh exits with a non-no-log error. */
+  cancelRefresh(): void
 }
 
 function safeCall<T>(fn: () => T): T | undefined {
@@ -93,8 +97,12 @@ export function createSessionFollower(
   let retryTimer: ReturnType<typeof setTimeout> | undefined
   let subagentTimer: ReturnType<typeof setInterval> | undefined
   let lastRefreshMs = 0
-  let lastFinishedAt = 0
-  let hadDurableEvent = false
+  let lastFinishedAt: number | undefined
+  let lastDurableAt: number | undefined
+  let lastEmitAt: number | undefined
+  let inFlightRefreshes = 0
+  let pendingAfterRefresh = false
+  let pendingMinDelay = Number.POSITIVE_INFINITY
   let retryArmed = false
 
   function clearSettleTimer(): void {
@@ -128,6 +136,7 @@ export function createSessionFollower(
   function emitNow(): void {
     const listener = activeListener
     if (listener) {
+      lastEmitAt = now()
       safeCall(listener)
     }
   }
@@ -136,9 +145,18 @@ export function createSessionFollower(
     if (!activeListener) {
       return
     }
+    if (inFlightRefreshes > 0) {
+      pendingAfterRefresh = true
+      pendingMinDelay = Math.min(pendingMinDelay, Math.max(0, minDelay))
+      return
+    }
     clearRetryTimer()
     const cooldown = adaptiveCooldown()
-    const remaining = lastFinishedAt === 0 ? 0 : Math.max(0, lastFinishedAt + cooldown - now())
+    const anchor =
+      lastFinishedAt !== undefined && lastEmitAt !== undefined
+        ? Math.max(lastFinishedAt, lastEmitAt)
+        : (lastFinishedAt ?? lastEmitAt)
+    const remaining = anchor === undefined ? 0 : Math.max(0, anchor + cooldown - now())
     const delay = Math.max(minDelay, remaining)
     if (settleTimer !== undefined) {
       return
@@ -151,6 +169,17 @@ export function createSessionFollower(
       settleTimer = undefined
       emitNow()
     }, delay)
+  }
+
+  function drainPending(): boolean {
+    if (!pendingAfterRefresh) {
+      return false
+    }
+    const minDelay = Number.isFinite(pendingMinDelay) ? pendingMinDelay : 0
+    pendingAfterRefresh = false
+    pendingMinDelay = Number.POSITIVE_INFINITY
+    schedule(minDelay)
+    return true
   }
 
   function syncRunningTick(running: boolean): void {
@@ -168,7 +197,10 @@ export function createSessionFollower(
   return {
     subscribe(onUpdate) {
       activeListener = onUpdate
-      hadDurableEvent = false
+      lastDurableAt = undefined
+      lastEmitAt = undefined
+      pendingAfterRefresh = false
+      pendingMinDelay = Number.POSITIVE_INFINITY
       retryArmed = false
 
       const initialEvents = safeCall(() => binding.eventSource.getSnapshot())
@@ -187,7 +219,7 @@ export function createSessionFollower(
           }
           lastEventRev = window.revision
           if (isDurableWindowChange(window)) {
-            hadDurableEvent = true
+            lastDurableAt = now()
             retryArmed = false
             schedule(settleMs)
           }
@@ -206,7 +238,7 @@ export function createSessionFollower(
             lastRunning = snap.running
             if (wasRunning && !snap.running) {
               // Run ended and `session/flush` drained buffered writes to disk.
-              hadDurableEvent = true
+              lastDurableAt = now()
               retryArmed = false
               schedule(settleMs)
             }
@@ -229,6 +261,8 @@ export function createSessionFollower(
         if (activeListener === onUpdate) {
           activeListener = undefined
         }
+        pendingAfterRefresh = false
+        pendingMinDelay = Number.POSITIVE_INFINITY
         clearSettleTimer()
         clearRetryTimer()
         clearSubagentTimer()
@@ -241,23 +275,63 @@ export function createSessionFollower(
       }
     },
 
+    beginRefresh() {
+      inFlightRefreshes += 1
+      clearSettleTimer()
+      clearRetryTimer()
+    },
+
     noteRefresh(durationMs, changed) {
-      lastRefreshMs = Math.max(0, durationMs)
-      lastFinishedAt = now()
+      if (inFlightRefreshes > 0) {
+        inFlightRefreshes -= 1
+      }
+      const finishedAt = now()
+      lastFinishedAt = finishedAt
       if (changed) {
-        hadDurableEvent = false
-        retryArmed = false
-        clearRetryTimer()
+        lastRefreshMs = Math.max(0, durationMs)
+      }
+      if (inFlightRefreshes > 0) {
         return
       }
-      if (hadDurableEvent && !retryArmed && activeListener) {
-        hadDurableEvent = false
+      // If a durable notification landed within the settle window before the check started, its
+      // 200 ms flush batch may still be pending even when an earlier write changed the stamp.
+      const unsettled =
+        lastDurableAt !== undefined && (lastEmitAt === undefined || lastEmitAt < lastDurableAt + settleMs)
+      if (unsettled) {
+        const remainingSettle = Math.max(0, lastDurableAt! + settleMs - finishedAt)
+        pendingAfterRefresh = false
+        pendingMinDelay = Number.POSITIVE_INFINITY
+        schedule(remainingSettle)
+        return
+      }
+      if (changed) {
+        lastDurableAt = undefined
+        retryArmed = false
+        clearRetryTimer()
+        drainPending()
+        return
+      }
+      if (drainPending()) {
+        return
+      }
+      if (lastDurableAt !== undefined && !retryArmed && activeListener) {
+        lastDurableAt = undefined
         retryArmed = true
         clearRetryTimer()
+        const delay = Math.max(trailingRetryMs, adaptiveCooldown())
         retryTimer = setTimeout(() => {
           retryTimer = undefined
           emitNow()
-        }, trailingRetryMs)
+        }, delay)
+      }
+    },
+
+    cancelRefresh() {
+      if (inFlightRefreshes > 0) {
+        inFlightRefreshes -= 1
+      }
+      if (inFlightRefreshes === 0) {
+        drainPending()
       }
     },
   }

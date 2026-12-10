@@ -39,6 +39,21 @@ function entryOrdinal(entry: Entry): number | undefined {
 const tabId = (id: InspectorTab) => `inspector-tab-${id}`
 const panelId = (id: InspectorTab) => `inspector-panel-${id}`
 
+interface FetchSpec {
+  readonly id: string
+  readonly key: string
+}
+
+function sameSpecs(left: readonly FetchSpec[] | undefined, right: readonly FetchSpec[] | undefined): boolean {
+  if (left === right) {
+    return true
+  }
+  if (!left || !right || left.length !== right.length) {
+    return false
+  }
+  return left.every((item, index) => item.key === right[index]!.key)
+}
+
 /**
  * Inspector (470 px): Input, Output, Model saw, Compare, Raw. A shortened event (S12) loads its full
  * text through `get-event` on selection; "Raw" shows the pretty-printed original record.
@@ -57,31 +72,45 @@ export function Inspector(props: { state: WorkspaceState; start: number; embedde
     }
   })
   let cacheTraceId = state.session().traceId
-  let cache = createEventCache<SessionEvent>(key => state.session().event(key.slice(0, key.indexOf('\x1f'))))
-  const fetchEvent = (key: string): Promise<SessionEvent> => {
-    const currentTraceId = state.session().traceId
-    if (currentTraceId !== cacheTraceId) {
-      cacheTraceId = currentTraceId
-      cache = createEventCache<SessionEvent>(item => state.session().event(item.slice(0, item.indexOf('\x1f'))))
-    }
-    return cache(key)
-  }
-  const eventFetchKey = (id: string): string => {
+  let cacheResetGen = state.session().resetGen ?? 0
+  const makeCache = () =>
+    createEventCache<SessionEvent, FetchSpec>(
+      spec => state.session().event(spec.id),
+      undefined,
+      spec => spec.key,
+    )
+  let cache = makeCache()
+  const fetchEvent = (spec: FetchSpec): Promise<SessionEvent> => {
     const session = state.session()
+    const resetGen = session.resetGen ?? 0
+    if (session.traceId !== cacheTraceId || resetGen !== cacheResetGen) {
+      cacheTraceId = session.traceId
+      cacheResetGen = resetGen
+      cache = makeCache()
+    }
+    return cache(spec)
+  }
+  const eventFetchSpec = (id: string): FetchSpec => {
+    const session = state.session()
+    const resetGen = session.resetGen ?? 0
     const current = state.model().byId.get(id)
     if (!current) {
-      return `${id}\x1f${session.traceId}`
+      return { id, key: JSON.stringify([id, session.traceId, resetGen]) }
     }
     const sourceFile = session.trace.sourceFiles?.[Number(current.source.file)] ?? current.source.file
-    return [
+    return {
       id,
-      session.traceId,
-      sourceFile,
-      current.source.line,
-      current.source.offset,
-      current.source.length,
-      isShortened(current) ? '1' : '0',
-    ].join('\x1f')
+      key: JSON.stringify([
+        id,
+        session.traceId,
+        resetGen,
+        sourceFile,
+        current.source.line,
+        current.source.offset,
+        current.source.length,
+        isShortened(current) ? 1 : 0,
+      ]),
+    }
   }
   let tablist: HTMLDivElement | undefined
   function choose(next: InspectorTab): void {
@@ -116,14 +145,32 @@ export function Inspector(props: { state: WorkspaceState; start: number; embedde
   }
   const ids = createMemo(() => [primaryId(), resultId()].filter((id): id is string => id !== undefined))
   const shortenedIds = createMemo(() => ids().filter(id => isShortened(state.model().byId.get(id))))
+  const fullSource = createMemo(
+    () => (shortenedIds().length > 0 ? shortenedIds().map(eventFetchSpec) : undefined),
+    undefined,
+    { equals: sameSpecs },
+  )
   const [full] = createResource(
-    () => (shortenedIds().length > 0 ? shortenedIds().map(eventFetchKey).join('\0') : undefined),
-    async key => new Map((await Promise.all(key.split('\0').map(fetchEvent))).map(event => [event.id, event])),
+    fullSource,
+    async specs => new Map((await Promise.all(specs.map(fetchEvent))).map(event => [event.id, event])),
+  )
+  const rawSource = createMemo(
+    () => {
+      const specs = ids().map(eventFetchSpec)
+      return rawFetchKey(
+        tab(),
+        specs.map(spec => spec.key),
+      )
+        ? specs
+        : undefined
+    },
+    undefined,
+    { equals: sameSpecs },
   )
   const [raw] = createResource(
     // Only while Raw is open; a hidden Raw panel keeps its last result and fetches nothing.
-    () => rawFetchKey(tab(), ids().map(eventFetchKey)),
-    key => Promise.all(key.split('\0').map(fetchEvent)),
+    rawSource,
+    specs => Promise.all(specs.map(fetchEvent)),
   )
   const lookup = (id: string) => (full.state === 'ready' ? full().get(id) : undefined) ?? state.model().byId.get(id)
   const primary = () => (primaryId() ? lookup(primaryId()!) : undefined)

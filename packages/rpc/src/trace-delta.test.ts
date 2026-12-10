@@ -3,7 +3,7 @@ import type { Trace, TraceEvent } from '@rivus/estela-schema'
 import { fitView, fold, summaryOf } from '@rivus/estela-kernel'
 import { describe, expect, it } from 'vite-plus/test'
 import { fingerprints } from './source-check.ts'
-import { diffTraceView, type DiffViewSnapshot, type TraceViewAppend } from './trace-delta.ts'
+import { diffTraceView, viewAppendSince, type DiffViewSnapshot, type TraceViewAppend } from './trace-delta.ts'
 import type { TraceViewResult } from './trace-store-types.ts'
 
 export function applyTraceDelta(current: TraceViewResult, delta: TraceViewAppend): TraceViewResult {
@@ -213,5 +213,18 @@ describe('diffTraceView and applyTraceDelta', () => {
         summary: next.summary,
       }),
     ).toEqual({ kind: 'reset', revision: 1 })
+  })
+
+  it('enforces the delta byte ceiling on zero-event stamp rotations in viewAppendSince', () => {
+    const trace = makeTrace([userEvent('u1', 0, 'hello')])
+    trace.session.tools = Array.from({ length: 200 }, (_, i) => `tool-${i}-${'x'.repeat(3000)}`)
+    const snap = snapshotOf(trace)
+    const delta = viewAppendSince(snap.snap, snap.snap, {
+      traceId: 'stamp-2',
+      baseRevision: 1,
+      nextRevision: 2,
+      summary: snap.summary,
+    })
+    expect(delta).toBeUndefined()
   })
 })

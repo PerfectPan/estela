@@ -63,6 +63,7 @@ export {
   SnapshotChangedError,
   TraceStore,
   type EventDetail,
+  type ExpectedFileStamp,
   type FileStamp,
   type LoadedTrace,
   type LoadHandle,

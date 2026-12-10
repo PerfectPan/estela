@@ -2,7 +2,7 @@ import type { FittedView, SessionFs } from '@rivus/estela-kernel'
 import type { Trace } from '@rivus/estela-schema'
 import type { ResolvedSession, LoadedTrace } from './trace-store-types.ts'
 import type { FileStamp } from './source-check.ts'
-import { fingerprints, stampFiles } from './source-check.ts'
+import { fingerprints, stampFiles, stampWatchFiles } from './source-check.ts'
 import { withoutOriginals, type Reloadable } from './original-reload.ts'
 
 const CAPACITY = 3 // Loaded traces kept in memory, without originals.
@@ -16,6 +16,8 @@ export interface TraceEntry extends Reloadable {
   compressed: boolean
   byId: Map<string, number>
   stamps: Map<string, FileStamp>
+  /** Primary, subagent, and SQLite `-wal` stamps checked by `isStale` when a watcher attaches. */
+  watchStamps: Map<string, FileStamp | null>
   prints: Uint32Array
   /** The view, built on first ask and kept. */
   view?: FittedView
@@ -89,6 +91,7 @@ export class TraceCache {
     const byId = new Map<string, number>()
     trace.events.forEach((event, index) => byId.set(event.id, index))
     const stamps = loaded.canonical ? new Map<string, FileStamp>() : await stampFiles(trace, this.fs)
+    const watchStamps = await stampWatchFiles(session.target.path, trace, this.fs)
     // A compressed file's source pointer carries `codec`; the reader decompresses the whole file for one
     // record, so a batch of reads shares one reload instead of one decompression per event.
     const compressed = !loaded.canonical && trace.events.some(event => event.source.codec !== undefined)
@@ -99,6 +102,7 @@ export class TraceCache {
       compressed,
       byId,
       stamps,
+      watchStamps,
       prints,
       revision,
       pinned: 0,
@@ -114,4 +118,21 @@ export function watchedFilesOf(targetPath: string, entry?: TraceEntry): string[]
     return [targetPath]
   }
   return [...new Set([targetPath, ...entry.stamps.keys()])]
+}
+
+/** Recorded safe lane ids whose subagent log was unavailable on the cached snapshot. */
+export function unavailableLanesOf(entry?: TraceEntry): string[] {
+  if (!entry) {
+    return []
+  }
+  return entry.trace.agents
+    .filter(
+      lane =>
+        lane.unavailable === true
+        && lane.id.length > 0
+        && lane.id !== '.'
+        && lane.id !== '..'
+        && !/[/\\\0]/.test(lane.id),
+    )
+    .map(lane => lane.id)
 }

@@ -182,4 +182,51 @@ describe('<estela-workspace> live follow', () => {
     expect(shadow.querySelector('[data-testid="ledger"]')).not.toBeNull()
     expect(shadow.querySelector('[data-testid="follow-toggle"]')?.getAttribute('data-state')).toBe('live')
   })
+
+  it('reconciles writes that landed during initial open() or NoLogError subscription setup', async () => {
+    let stage: 'initial' | 'caught-up' = 'initial'
+    const source: WorkspaceSource = {
+      open: async () => {
+        const result = viewResult(sample(), 't-1')
+        stage = 'caught-up'
+        return result
+      },
+      refresh: async current => {
+        if (stage === 'caught-up' && current.traceId === 't-1') {
+          return {
+            traceId: 't-2',
+            baseRevision: 1,
+            revision: 2,
+            events: [
+              {
+                id: 'r3',
+                seq: 10,
+                ts: 9000,
+                kind: 'request',
+                payload: { model: 'claude-sonnet-4-6', usage: { inputTokens: 100, outputTokens: 20 } },
+                source: { file: '0', offset: 0, length: 1, line: 10 },
+              },
+            ],
+            session: sample().session,
+            agents: sample().agents,
+            skipped: [],
+            sourceFiles: ['s.jsonl'],
+            view: { maxString: 4096, withinBudget: true },
+            summary: { turns: 2, requests: 3 },
+            bytes: 300,
+          }
+        }
+        return undefined
+      },
+      event: async () => {
+        throw new Error('unexpected')
+      },
+      subscribe: () => () => {},
+    }
+
+    const el = mountElement(source)
+    await tick()
+    await tick()
+    expect(el.shadowRoot!.textContent).toContain('requests3')
+  })
 })

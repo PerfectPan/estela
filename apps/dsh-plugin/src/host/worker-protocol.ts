@@ -23,6 +23,8 @@ export interface HostTraceStore {
   viewSince?(traceId: string, sinceTraceId: string, owner?: object): Promise<TraceViewPayload>
   /** Source file paths observed for `traceId` (main log + subagents) when cached in a worker. */
   watchedFiles?(traceId: string): readonly string[] | undefined
+  /** Unavailable subagent lane ids observed for `traceId` when cached in a worker. */
+  unavailableLanes?(traceId: string): readonly string[] | undefined
   /** Async watched-target lookup on in-process `TraceStore`. */
   watchedTarget?(traceId: string): Promise<WatchedTarget>
   event(traceId: string, id: string): Promise<EventDetailPayload>
@@ -38,18 +40,24 @@ export const workerBootstrapSchema = z.object({
 
 export type WorkerBootstrap = z.output<typeof workerBootstrapSchema>
 
+const fileStampSchema = z.object({
+  size: z.number(),
+  mtimeMs: z.number(),
+})
+
+const expectedFileStampSchema = z.object({
+  path: z.string(),
+  stamp: z.nullable(fileStampSchema),
+})
+
 const resolvedSessionSchema = z.object({
   key: z.string(),
   target: z.object({
     path: z.string(),
     sessionId: z.optional(z.string()),
   }),
-  expect: z.optional(
-    z.object({
-      size: z.number(),
-      mtimeMs: z.number(),
-    }),
-  ),
+  expect: z.optional(fileStampSchema),
+  expectFiles: z.optional(z.array(expectedFileStampSchema)),
 })
 
 const traceSessionRequestFields = {
@@ -85,6 +93,7 @@ export const workerResponseSchema = z.discriminatedUnion('type', [
     cachedKeys: z.array(z.string()),
     view: z.optional(traceViewPayloadSchema),
     watchedFiles: z.optional(z.array(z.string())),
+    unavailableLanes: z.optional(z.array(z.string())),
   }),
   z.object({
     type: z.literal('view-ok'),
@@ -92,6 +101,7 @@ export const workerResponseSchema = z.discriminatedUnion('type', [
     value: traceViewPayloadSchema,
     cachedKeys: z.array(z.string()),
     watchedFiles: z.optional(z.array(z.string())),
+    unavailableLanes: z.optional(z.array(z.string())),
   }),
   z.object({
     type: z.literal('event-ok'),
@@ -117,7 +127,9 @@ export const workerResponseSchema = z.discriminatedUnion('type', [
 export type WorkerResponse = z.output<typeof workerResponseSchema>
 
 /** Plain cloneable copy of `ResolvedSession` for `postMessage`. */
-export function cloneResolvedSession(session: ResolvedSession): ResolvedSession {
+export type ClonedResolvedSession = z.output<typeof resolvedSessionSchema>
+
+export function cloneResolvedSession(session: ResolvedSession): ClonedResolvedSession {
   return {
     key: session.key,
     target: {
@@ -125,5 +137,13 @@ export function cloneResolvedSession(session: ResolvedSession): ResolvedSession 
       ...(session.target.sessionId === undefined ? {} : { sessionId: session.target.sessionId }),
     },
     ...(session.expect === undefined ? {} : { expect: { size: session.expect.size, mtimeMs: session.expect.mtimeMs } }),
+    ...(session.expectFiles === undefined
+      ? {}
+      : {
+          expectFiles: session.expectFiles.map(extra => ({
+            path: extra.path,
+            stamp: extra.stamp === null ? null : { size: extra.stamp.size, mtimeMs: extra.stamp.mtimeMs },
+          })),
+        }),
   }
 }

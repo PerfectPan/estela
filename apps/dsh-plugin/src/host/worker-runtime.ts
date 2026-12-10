@@ -90,11 +90,12 @@ function runWorker(bootstrap: WorkerBootstrap): void {
     return encoded
   }
 
-  async function watchedFilesOf(traceId: string): Promise<string[] | undefined> {
+  async function watchedInfoOf(traceId: string): Promise<{ watchedFiles?: string[]; unavailableLanes?: string[] }> {
     try {
-      return [...(await core.store.watchedTarget(traceId)).files]
+      const target = await core.store.watchedTarget(traceId)
+      return { watchedFiles: [...target.files], unavailableLanes: [...target.unavailableLanes] }
     } catch {
-      return undefined
+      return {}
     }
   }
 
@@ -132,11 +133,24 @@ function runWorker(bootstrap: WorkerBootstrap): void {
     if (core.store.cachedKeys().includes(session.key) || hasActiveStoreOpen(session.key)) {
       return
     }
-    const info = await core.platform.fs.stat(session.target.path, { followSymlinks: true })
-    if (!info || info.size !== session.expect.size || info.mtimeMs !== session.expect.mtimeMs) {
+    const failStale = (): never => {
       const error = new Error(`snapshot of ${traceId} changed`)
       error.name = 'SnapshotChangedError'
       throw error
+    }
+    const info = await core.platform.fs.stat(session.target.path, { followSymlinks: true })
+    if (!info || info.size !== session.expect.size || info.mtimeMs !== session.expect.mtimeMs) {
+      failStale()
+    }
+    for (const extra of session.expectFiles ?? []) {
+      const extraInfo = await core.platform.fs.stat(extra.path, { followSymlinks: true })
+      if (extra.stamp === null) {
+        if (extraInfo !== undefined) {
+          failStale()
+        }
+      } else if (!extraInfo || extraInfo.size !== extra.stamp.size || extraInfo.mtimeMs !== extra.stamp.mtimeMs) {
+        failStale()
+      }
     }
   }
 
@@ -217,12 +231,18 @@ function runWorker(bootstrap: WorkerBootstrap): void {
           ? await core.store.viewSince(req.traceId, req.sinceTraceId)
           : await core.store.view(req.traceId)
       const view = encodeView(loadedView)
-      const watchedFiles = await watchedFilesOf(req.traceId)
+      const watched = await watchedInfoOf(req.traceId)
       if (isReleased(entry)) {
         reply({ type: 'open-done', reqId: req.reqId, cachedKeys: core.store.cachedKeys() })
         return
       }
-      reply({ type: 'open-done', reqId: req.reqId, view, watchedFiles, cachedKeys: core.store.cachedKeys() })
+      reply({
+        type: 'open-done',
+        reqId: req.reqId,
+        view,
+        ...watched,
+        cachedKeys: core.store.cachedKeys(),
+      })
     } catch (error) {
       replyError(req.reqId, error)
     } finally {
@@ -279,8 +299,8 @@ function runWorker(bootstrap: WorkerBootstrap): void {
           ? await core.store.viewSince(req.traceId, req.sinceTraceId)
           : await core.store.view(req.traceId)
       const value = encodeView(loadedView)
-      const watchedFiles = await watchedFilesOf(req.traceId)
-      return { type: 'view-ok', reqId: req.reqId, value, watchedFiles, cachedKeys: core.store.cachedKeys() }
+      const watched = await watchedInfoOf(req.traceId)
+      return { type: 'view-ok', reqId: req.reqId, value, ...watched, cachedKeys: core.store.cachedKeys() }
     })
   }
 

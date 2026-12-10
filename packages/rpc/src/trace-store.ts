@@ -1,6 +1,6 @@
 import type { ReconstructResult, Trace, TraceEvent } from '@rivus/estela-schema'
 import type { FittedView } from '@rivus/estela-kernel'
-import type { FileStamp } from './source-check.ts'
+import type { ExpectedFileStamp, FileStamp } from './source-check.ts'
 import type {
   EventDetail,
   EventRead,
@@ -17,22 +17,23 @@ import type {
 } from './trace-store-types.ts'
 import { VIEW_BYTES } from './trace-store-types.ts'
 import { fitView, fold, reconstruct, summaryOf } from '@rivus/estela-kernel'
-import { TraceCache, watchedFilesOf, type TraceEntry } from './trace-cache.ts'
+import { TraceCache, unavailableLanesOf, watchedFilesOf, type TraceEntry } from './trace-cache.ts'
 import {
-  diffTraceView,
   viewAppendSince,
   type TraceRefreshResult,
   type TraceRefreshUpdate,
   type TraceViewAppend,
 } from './trace-delta.ts'
 import { LoadCancelledError, SnapshotChangedError, TraceLoads } from './trace-loads.ts'
-import { checkedOriginal, stampMatches } from './source-check.ts'
+import { snapshotOf, TraceRefresher } from './trace-refresh.ts'
+import { checkedOriginal, watchStampsMatch } from './source-check.ts'
 import { TraceIdMaps, type TraceIds } from './trace-ids.ts'
 import { canonicalRecord, compressedRecord, reloadOnce, reloadShared } from './original-reload.ts'
 
 export type {
   EventDetail,
   EventRead,
+  ExpectedFileStamp,
   FileStamp,
   LoadedEvents,
   LoadedTrace,
@@ -71,8 +72,9 @@ export class TraceStore {
    */
   private readonly indexOf = new WeakMap<Trace, Map<string, TraceEvent>>()
   private readonly loads: TraceLoads
-  /** Monotonic revision per session key, surviving cache eviction so live followers detect every change. */
-  private readonly revisions = new Map<string, number>()
+  private readonly refresher: TraceRefresher
+  /** Store-wide monotonic revision assigned once per committed snapshot. */
+  private nextRev = 0
   private readonly owners = new WeakMap<object, { key: string; handle: LoadHandle }>()
   /** Latest `open` per owner, counted before any await, so a slower earlier open cannot win. */
   private readonly generations = new WeakMap<object, number>()
@@ -84,8 +86,15 @@ export class TraceStore {
       fs: deps.fs,
       cache: this.cache,
       load: deps.load,
-      bumpRevision: key => this.bumpRevision(key),
+      commit: entry => this.commitEntry(entry),
       scrub: error => this.scrub(error),
+    })
+    this.refresher = new TraceRefresher({
+      cache: this.cache,
+      load: deps.load,
+      ensureView: (traceId, entry) => this.ensureView(traceId, entry),
+      peekNextRevision: () => this.nextRev + 1,
+      commit: entry => this.commitEntry(entry),
     })
   }
 
@@ -94,10 +103,11 @@ export class TraceStore {
     return this.cache.cachedKeys()
   }
 
-  private bumpRevision(key: string): number {
-    const next = (this.revisions.get(key) ?? 0) + 1
-    this.revisions.set(key, next)
-    return next
+  private commitEntry(entry: TraceEntry): number {
+    entry.revision = ++this.nextRev
+    this.refresher.markSuperseded(entry.session.key)
+    this.cache.add(entry)
+    return entry.revision
   }
 
   private ensureView(traceId: string, entry: TraceEntry): FittedView {
@@ -119,7 +129,7 @@ export class TraceStore {
 
   /** Put an already loaded trace in the cache (the shell loads the launch session before listening). */
   async seed(session: ResolvedSession, loaded: LoadedTrace): Promise<void> {
-    this.cache.add(await this.cache.of(session, loaded, this.bumpRevision(session.key)))
+    this.commitEntry(await this.cache.of(session, loaded, 0))
   }
 
   /**
@@ -183,11 +193,12 @@ export class TraceStore {
       const prevSession = await this.deps.resolve(sinceTraceId)
       const prev = prevSession ? this.cache.peek(prevSession.key) : undefined
       const delta = prev?.view
-        ? viewAppendSince(
-            { view: prev.view, prints: prev.prints },
-            { view: fitted, prints: entry.prints },
-            { traceId, baseRevision: prev.revision, nextRevision: prev.revision + 1, summary },
-          )
+        ? viewAppendSince(snapshotOf(prev, prev.view), snapshotOf(entry, fitted), {
+            traceId,
+            baseRevision: prev.revision,
+            nextRevision: entry.revision,
+            summary,
+          })
         : undefined
       return delta ?? { traceId, trace: fitted.trace, summary, bytes: fitted.bytes, revision: entry.revision }
     })
@@ -196,34 +207,12 @@ export class TraceStore {
   /**
    * Reloads `traceId` from disk without disturbing the cached snapshot on failure, computes whether
    * the view stayed unchanged, strictly tail-appended (`append`), or needs a full pull (`reset`),
-   * and atomically swaps the cache entry when changed.
+   * and atomically swaps the cache entry when changed (never overwriting a newer concurrent commit).
    */
   async refresh(traceId: string, signal?: AbortSignal): Promise<TraceRefreshResult> {
     return this.guard(async () => {
       const session = await this.resolveOrThrow(traceId)
-      const prev = this.cache.peek(session.key)
-      const startedAt = Date.now()
-      const activeSignal = signal ?? new AbortController().signal
-      const loaded = await this.loadRefresh(traceId, session, activeSignal)
-      const baseRevision = prev?.revision ?? this.revisions.get(session.key) ?? 0
-      const nextRevision = baseRevision + 1
-      const nextEntry = await this.stampRefresh(traceId, session, loaded, nextRevision, activeSignal)
-      const nextView = this.ensureView(traceId, nextEntry)
-      const nextSummary = summaryOf(fold(nextEntry.trace))
-      const readMs = Math.max(0, Date.now() - startedAt)
-      const watchedFiles = watchedFilesOf(session.target.path, nextEntry)
-      const update = diffTraceView(
-        prev?.view ? { view: prev.view, prints: prev.prints } : undefined,
-        { view: nextView, prints: nextEntry.prints },
-        { traceId, baseRevision, nextRevision, summary: nextSummary },
-      )
-      if (update.kind === 'unchanged' && prev) {
-        prev.stamps = nextEntry.stamps
-        return { update, readMs, watchedFiles }
-      }
-      this.revisions.set(session.key, update.revision)
-      this.cache.add(nextEntry)
-      return { update, readMs, watchedFiles }
+      return this.refresher.refresh(traceId, session, signal)
     })
   }
 
@@ -237,24 +226,23 @@ export class TraceStore {
         targetPath: session.target.path,
         agent: session.target.agent ?? entry?.trace.agent,
         files: watchedFilesOf(session.target.path, entry),
-        revision: entry?.revision ?? this.revisions.get(session.key) ?? 0,
+        unavailableLanes: unavailableLanesOf(entry),
+        revision: entry?.revision ?? 0,
       }
     })
   }
 
-  /** True when any file stamped on the cached trace has changed size or mtime on disk. */
+  /** True when the trace is no longer cached or any stamped watch input (primary, subagents, SQLite `-wal`) changed. */
   async isStale(traceId: string): Promise<boolean> {
     const session = await this.deps.resolve(traceId)
-    const entry = session ? this.cache.peek(session.key) : undefined
-    if (!entry || entry.stamps.size === 0) {
+    if (!session) {
       return false
     }
-    for (const [file, stamp] of entry.stamps) {
-      if (!(await stampMatches(this.deps.fs, file, stamp))) {
-        return true
-      }
+    const entry = this.cache.peek(session.key)
+    if (!entry) {
+      return true
     }
-    return false
+    return !(await watchStampsMatch(this.deps.fs, entry.watchStamps))
   }
 
   /**
@@ -264,7 +252,20 @@ export class TraceStore {
    */
   async event(traceId: string, id: string, read: EventRead = {}): Promise<EventDetail> {
     return this.guard(async () => {
-      const entry = await this.entryFor(traceId, read.owner)
+      let entry: TraceEntry
+      if (read.revision !== undefined) {
+        const session = await this.resolveOrThrow(traceId)
+        const cached = this.cache.get(session.key)
+        if (!cached || cached.revision !== read.revision) {
+          throw new SnapshotChangedError(
+            traceId,
+            'the session changed since this snapshot; resume live follow or reload to inspect the original record',
+          )
+        }
+        entry = cached
+      } else {
+        entry = await this.entryFor(traceId, read.owner)
+      }
       const ids = this.ids.of(entry.trace, read.redact ?? this.deps.redact)
       return this.shown(await this.detail(traceId, entry, id, ids), ids)
     })
@@ -422,35 +423,6 @@ export class TraceStore {
     const entry = this.cache.get(session.key)
     if (!entry) {
       throw new Error(`${traceId} was evicted before it could be read`)
-    }
-    return entry
-  }
-
-  private async loadRefresh(traceId: string, session: ResolvedSession, signal: AbortSignal): Promise<LoadedTrace> {
-    try {
-      const loaded = await this.deps.load(session, { signal, onProgress: () => {} })
-      if (signal.aborted) {
-        throw new LoadCancelledError(traceId)
-      }
-      return loaded
-    } catch (error) {
-      if (signal.aborted) {
-        throw new LoadCancelledError(traceId)
-      }
-      throw error
-    }
-  }
-
-  private async stampRefresh(
-    traceId: string,
-    session: ResolvedSession,
-    loaded: LoadedTrace,
-    revision: number,
-    signal: AbortSignal,
-  ): Promise<TraceEntry> {
-    const entry = await this.cache.of(session, loaded, revision)
-    if (signal.aborted) {
-      throw new LoadCancelledError(traceId)
     }
     return entry
   }
