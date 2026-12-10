@@ -188,7 +188,7 @@ export function Ledger(props: { state: WorkspaceState; start: number; follow?: F
   }
 
   return (
-    <section class="flex min-w-0 flex-1 flex-col" aria-label={t('ledger.label')}>
+    <section class="flex min-w-0 flex-1 flex-col overflow-hidden" aria-label={t('ledger.label')}>
       <LedgerToolbar
         filter={state.filter()}
         onFilter={state.setFilter}

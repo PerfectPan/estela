@@ -56,7 +56,7 @@ const profilePkgSchema = z.object({
   }),
 })
 
-function parseRpcOk(res: HttpResponse): unknown {
+export function parseRpcOk(res: HttpResponse): unknown {
   expect(res.status).toBe(200)
   const envelope = z.parse(rpcEnvelopeSchema, JSON.parse(res.text))
   expect(envelope.result.ok).toBe(true)

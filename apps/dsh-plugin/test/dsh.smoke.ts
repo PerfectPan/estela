@@ -36,6 +36,7 @@ import {
   withDshPage,
   writeLightZhPatch,
 } from './dsh-page.ts'
+import { verifyDsh9LiveFollow } from './dsh-live.ts'
 import { seedLargeSession } from './seed-large-session.mjs'
 import { appendTurnFrame, seedSession, type SeededSession } from './seed-session.mjs'
 
@@ -280,49 +281,29 @@ describe('@rivus/dsh-estela smoke on dsh web', () => {
     })
   })
 
-  it('DSH-9: keeps snapshot steady after appending a frame and shows the new turn after page reload', async () => {
+  it('DSH-9: binds ctx.sessions live follow without idle polling, catches up via worker delta without reload, and persists across reload', async () => {
     const appendedMarker = 'DSH9_APPENDED_MARKER_TEXT'
-    await withDshPage(browser!, activeDsh!.url, async page => {
-      await openSidebarSession(page, primarySession!.id, { selectEstela: true })
-      const before = await readWorkspaceGeometry(page)
-      expect(before.hasError).toBe(false)
-      expect(before.turns).toBe('2')
-      expect(before.requests).toBe('2')
-      expect(before.renderedRows).toBeGreaterThan(0)
-      expect(before.lastRowText).not.toBeNull()
-      expect(before.shadowText).not.toContain(appendedMarker)
-
-      appendTurnFrame(primarySession!.logPath, {
-        startSeq: primarySession!.lastSeq + 1,
-        turn: primarySession!.lastTurn + 1,
-        userText: appendedMarker,
-      })
-      await page.waitForTimeout(600)
-
-      const afterAppend = await readWorkspaceGeometry(page)
-      expect(afterAppend.hasError).toBe(false)
-      expect(afterAppend.turns).toBe(before.turns)
-      expect(afterAppend.requests).toBe(before.requests)
-      expect(afterAppend.renderedRows).toBe(before.renderedRows)
-      expect(afterAppend.lastRowText).toBe(before.lastRowText)
-      expect(afterAppend.shadowText).not.toContain(appendedMarker)
-
+    await withDshPage(browser!, activeDsh!.url, async (page, ctx) => {
+      await verifyDsh9LiveFollow(
+        activeDsh!.port,
+        page,
+        ctx,
+        primarySession!,
+        () =>
+          appendTurnFrame(primarySession!.logPath, {
+            startSeq: primarySession!.lastSeq + 1,
+            turn: primarySession!.lastTurn + 1,
+            userText: appendedMarker,
+          }),
+        appendedMarker,
+      )
       await page.reload({ waitUntil: 'networkidle' })
       await dismissNotices(page)
       await openSidebarSession(page, primarySession!.id, { selectEstela: true })
-
-      await page.evaluate(() => {
-        const ledger = document.querySelector('estela-workspace')?.shadowRoot?.querySelector('[data-testid="ledger"]')
-        if (ledger) {
-          ledger.scrollTop = ledger.scrollHeight
-        }
-      })
-      await page.waitForTimeout(300)
       const reloaded = await readWorkspaceGeometry(page)
       expect(reloaded.hasError).toBe(false)
       expect(reloaded.turns).toBe('3')
       expect(reloaded.requests).toBe('3')
-      expect(reloaded.shadowText).toContain(appendedMarker)
     })
   })
 

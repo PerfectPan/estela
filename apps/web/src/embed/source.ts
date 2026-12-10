@@ -1,10 +1,21 @@
-import type { EventDetail, TraceViewResult } from '@rivus/estela-rpc'
+import type { EventDetail, TraceViewAppend, TraceViewResult } from '@rivus/estela-rpc'
 export { NoLogError, StaleError } from '@/workspace/load-errors.ts'
 
 /** Host-provided data source for `<estela-workspace>`. */
 export interface WorkspaceSource {
   /** Opens the session and resolves when its log is read and the view is built. Called again on every retry. */
   open(): Promise<TraceViewResult>
+  /**
+   * Optional incremental refresh from the currently displayed snapshot: returns `undefined` when
+   * unchanged, a `TraceViewAppend` delta for tail appends, or a full `TraceViewResult` on reset.
+   * Falls back to `open()` when omitted.
+   */
+  refresh?: (current: TraceViewResult) => Promise<TraceViewResult | TraceViewAppend | undefined>
   /** One event in full, of the view identified by `traceId` (the id returned by `open`). */
   event(traceId: string, id: string): Promise<EventDetail>
+  /**
+   * Optional live-update subscription: invokes `onUpdate` whenever the session may have new durable
+   * writes on disk. Returns an unsubscribe function called on pause, unmount, or session switch.
+   */
+  subscribe?: (onUpdate: () => void) => () => void
 }

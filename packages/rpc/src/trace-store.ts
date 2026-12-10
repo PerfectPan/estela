@@ -18,7 +18,13 @@ import type {
 import { VIEW_BYTES } from './trace-store-types.ts'
 import { fitView, fold, reconstruct, summaryOf } from '@rivus/estela-kernel'
 import { TraceCache, watchedFilesOf, type TraceEntry } from './trace-cache.ts'
-import { diffTraceView, type TraceRefreshResult, type TraceRefreshUpdate, type TraceViewAppend } from './trace-delta.ts'
+import {
+  diffTraceView,
+  viewAppendSince,
+  type TraceRefreshResult,
+  type TraceRefreshUpdate,
+  type TraceViewAppend,
+} from './trace-delta.ts'
 import { LoadCancelledError, SnapshotChangedError, TraceLoads } from './trace-loads.ts'
 import { checkedOriginal, stampMatches } from './source-check.ts'
 import { TraceIdMaps, type TraceIds } from './trace-ids.ts'
@@ -165,6 +171,25 @@ export class TraceStore {
         bytes: fitted.bytes,
         revision: entry.revision,
       }
+    })
+  }
+
+  /** Like `view(traceId)`, returning a compact `TraceViewAppend` delta when `sinceTraceId` is still cached. */
+  async viewSince(traceId: string, sinceTraceId: string, owner?: object): Promise<TraceViewResult | TraceViewAppend> {
+    return this.guard(async () => {
+      const entry = await this.entryFor(traceId, owner)
+      const fitted = this.ensureView(traceId, entry)
+      const summary = summaryOf(fold(entry.trace))
+      const prevSession = await this.deps.resolve(sinceTraceId)
+      const prev = prevSession ? this.cache.peek(prevSession.key) : undefined
+      const delta = prev?.view
+        ? viewAppendSince(
+            { view: prev.view, prints: prev.prints },
+            { view: fitted, prints: entry.prints },
+            { traceId, baseRevision: prev.revision, nextRevision: prev.revision + 1, summary },
+          )
+        : undefined
+      return delta ?? { traceId, trace: fitted.trace, summary, bytes: fitted.bytes, revision: entry.revision }
     })
   }
 

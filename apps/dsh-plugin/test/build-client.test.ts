@@ -68,7 +68,7 @@ describe('dist/client.js', () => {
 
     // `Array.isArray` and `typeof` work across `vm` realms where `instanceof Array` does not.
     expect(Array.isArray(exported.inject)).toBe(true)
-    expect(Array.from(exported.inject)).toEqual(['slots', 'connection', 'theme', 'locale'])
+    expect(Array.from(exported.inject)).toEqual(['slots', 'connection', 'theme', 'locale', 'sessions'])
     expect(typeof exported.apply).toBe('function')
 
     // Evaluating the bundle and invoking its factory must define no plugin globals on the host page

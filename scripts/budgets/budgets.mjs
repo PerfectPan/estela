@@ -127,9 +127,9 @@ export const BUDGETS = [
     id: 'dsh-tarball',
     label: 'dsh plugin tarball (pnpm pack)',
     unit: 'bytes',
-    limit: 430 * KB,
+    limit: 500 * KB,
     enforced: true,
     reason:
-      '354.4 kB (354,396 B), mostly the gzipped host.mjs, client.js, third-party notices, icon, and cordis.patch.yml; about 20 % of headroom.',
+      '432.3 kB with @rivus/agent-kit 0.30.0 (eighteen built-in agents), live-follow ctx.sessions binding, worker delta codec, third-party notices, icon, and cordis.patch.yml; about 15 % of headroom.',
   },
 ]

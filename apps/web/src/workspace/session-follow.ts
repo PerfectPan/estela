@@ -103,6 +103,16 @@ export function createSessionFollow(host: SessionFollowHost) {
     return myGen === gen && host.isAlive(attempt) && following()
   }
 
+  function recordTransientError(client: LoadClient, attempt: number, myGen: number, caught: unknown): void {
+    if (!isActive(attempt, myGen) || isCancelled(caught)) {
+      return
+    }
+    if (client.status === 'disconnected' || client.status === 'error') {
+      return
+    }
+    setError(messageOf(caught))
+  }
+
   async function pullView(client: LoadClient, attempt: number, myGen: number, targetRevision: number): Promise<void> {
     if (pullInFlight) {
       pendingPull = true
@@ -137,13 +147,7 @@ export function createSessionFollow(host: SessionFollowHost) {
       }
     } catch (caught) {
       pendingPull = false
-      if (!isActive(attempt, myGen) || isCancelled(caught)) {
-        return
-      }
-      if (client.status === 'disconnected' || client.status === 'error') {
-        return
-      }
-      setError(messageOf(caught))
+      recordTransientError(client, attempt, myGen, caught)
     } finally {
       pullInFlight = false
     }
@@ -202,13 +206,7 @@ export function createSessionFollow(host: SessionFollowHost) {
         handleEvent(client, attempt, myGen, event)
       }
     } catch (caught) {
-      if (!isActive(attempt, myGen) || isCancelled(caught)) {
-        return
-      }
-      if (client.status === 'disconnected' || client.status === 'error') {
-        return
-      }
-      setError(messageOf(caught))
+      recordTransientError(client, attempt, myGen, caught)
     }
   }
 

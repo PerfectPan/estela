@@ -38,8 +38,8 @@ export function LedgerToolbar(props: {
   return (
     <div
       class={cx(
-        'flex h-[42px] shrink-0 items-center justify-between border-b border-border',
-        props.embedded ? 'gap-2 px-4' : 'gap-3 pr-4 pl-5',
+        'flex min-h-[42px] shrink-0 flex-wrap items-center justify-between border-b border-border py-1',
+        props.embedded ? 'gap-x-2 gap-y-1 px-4' : 'gap-x-3 gap-y-1 pr-4 pl-5',
       )}
     >
       <div
@@ -96,6 +96,7 @@ export function LedgerToolbar(props: {
         <button
           type="button"
           aria-pressed={props.dim}
+          title={props.embedded ? t('ledger.dimHidden') : undefined}
           class={cx(
             'flex items-center rounded-[7px] border px-2 py-1 text-[12.5px] whitespace-nowrap',
             props.embedded ? 'gap-1.5' : 'gap-2',
@@ -107,7 +108,7 @@ export function LedgerToolbar(props: {
           onClick={() => props.onDim(!props.dim)}
         >
           <EyeIcon />
-          {t('ledger.dimHidden')}
+          {t(props.embedded ? 'ledger.dimHiddenCompact' : 'ledger.dimHidden')}
         </button>
         <Show when={props.follow}>
           {follow => (

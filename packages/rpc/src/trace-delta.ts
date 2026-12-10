@@ -2,7 +2,6 @@ import type { SessionSummary } from '@rivus/agent-kit/transcript'
 import type { FittedView } from '@rivus/estela-kernel'
 import type { Trace, TraceEvent } from '@rivus/estela-schema'
 import { isPlainObject } from 'es-toolkit/predicate'
-import type { TraceViewResult } from './trace-store-types.ts'
 
 /** Maximum UTF-8 byte size of an `append` delta pushed over `trace-follow`; larger bursts downgrade to `reset`. */
 const MAX_DELTA_BYTES = 512 * 1024
@@ -173,23 +172,33 @@ export function diffTraceView(
 }
 
 /**
- * Pure reference application of a `TraceViewAppend` delta onto a prior `TraceViewResult`.
- * @internal
+ * Returns a compact `TraceViewAppend` delta against `prev` when the prefix is unchanged (including
+ * a 0-event delta on identical events so a stamp-keyed `traceId` can rotate without transferring a
+ * full view), or `undefined` when the caller should return a full `TraceViewResult`.
  */
-export function applyTraceDelta(current: TraceViewResult, delta: TraceViewAppend): TraceViewResult {
-  return {
-    traceId: delta.traceId,
-    trace: {
-      ...current.trace,
-      session: delta.session,
-      agents: delta.agents,
-      skipped: delta.skipped,
-      sourceFiles: delta.sourceFiles,
-      view: delta.view,
-      events: [...current.trace.events, ...delta.events],
-    },
-    summary: delta.summary,
-    bytes: delta.bytes,
-    revision: delta.revision,
+export function viewAppendSince(
+  prev: DiffViewSnapshot | undefined,
+  next: DiffViewSnapshot,
+  opts: Omit<DiffTraceViewOptions, 'maxDeltaBytes'>,
+): TraceViewAppend | undefined {
+  const update = diffTraceView(prev, next, opts)
+  if (update.kind === 'append') {
+    return update.delta
   }
+  if (update.kind === 'unchanged') {
+    return {
+      traceId: opts.traceId,
+      baseRevision: opts.baseRevision,
+      revision: opts.nextRevision,
+      events: [],
+      session: next.view.trace.session,
+      agents: next.view.trace.agents,
+      skipped: next.view.trace.skipped,
+      sourceFiles: next.view.trace.sourceFiles ?? [],
+      view: next.view.trace.view,
+      summary: opts.summary,
+      bytes: next.view.bytes,
+    }
+  }
+  return undefined
 }

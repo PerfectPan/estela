@@ -167,6 +167,7 @@ export const zhCN = {
     tools: '工具',
     failures: '失败',
     dimHidden: '淡化模型已看不到的事件',
+    dimHiddenCompact: '淡化隐藏',
     followLive: '实时',
     followPaused: '已暂停',
     followPauseHint: '正在实时跟踪更新 — 点击暂停',

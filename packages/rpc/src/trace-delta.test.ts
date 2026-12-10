@@ -3,8 +3,26 @@ import type { Trace, TraceEvent } from '@rivus/estela-schema'
 import { fitView, fold, summaryOf } from '@rivus/estela-kernel'
 import { describe, expect, it } from 'vite-plus/test'
 import { fingerprints } from './source-check.ts'
-import { applyTraceDelta, diffTraceView, type DiffViewSnapshot } from './trace-delta.ts'
+import { diffTraceView, type DiffViewSnapshot, type TraceViewAppend } from './trace-delta.ts'
 import type { TraceViewResult } from './trace-store-types.ts'
+
+export function applyTraceDelta(current: TraceViewResult, delta: TraceViewAppend): TraceViewResult {
+  return {
+    traceId: delta.traceId,
+    trace: {
+      ...current.trace,
+      session: delta.session,
+      agents: delta.agents,
+      skipped: delta.skipped,
+      sourceFiles: delta.sourceFiles,
+      view: delta.view,
+      events: [...current.trace.events, ...delta.events],
+    },
+    summary: delta.summary,
+    bytes: delta.bytes,
+    revision: delta.revision,
+  }
+}
 
 function userEvent(id: string, seq: number, text: string, file = '/logs/a.jsonl'): TraceEvent {
   return {

@@ -19,6 +19,8 @@ const formatUnsupportedErrorSchema = z.object({
 
 export interface IssuedSession extends ResolvedSession {
   readonly expect: FileStamp
+  /** Host dsh session id that produced this trace id, used to associate discovered subagent files. */
+  readonly sessionId?: string
 }
 
 type OpenSessionOutcome =
@@ -51,6 +53,8 @@ export interface SessionRegistry {
    */
   checkUnavailableEvent: (traceId: string, session: IssuedSession) => Promise<RpcFailureResult | undefined>
   invalidate: (traceId: string) => void
+  /** Records any extra source files (subagent logs) observed while reading `session` so later opens fold them into its stamp. */
+  rememberSourceFiles: (session: IssuedSession, files: readonly string[] | undefined) => void
   resolve: (traceId: string) => ResolvedSession | undefined
   /** Keeps an in-flight load resolvable if concurrent opens push its id past the 16-id window. */
   pin: (traceId: string, session: IssuedSession) => () => void
@@ -102,9 +106,26 @@ export function createSessionRegistry(deps: SessionRegistryDeps): SessionRegistr
   let closed = false
   const issued = new Map<string, IssuedSession>()
   const pinned = new Map<string, { session: IssuedSession; count: number }>()
+  const knownSubagents = new Map<string, readonly string[]>()
 
   function isClosed(): boolean {
     return closed
+  }
+
+  async function compositeStamp(sessionId: string, mainPath: string, mainStamp: FileStamp): Promise<string> {
+    const extras = knownSubagents.get(sessionId)
+    if (!extras || extras.length === 0) {
+      return `${mainStamp.size}:${mainStamp.mtimeMs}`
+    }
+    const parts = [`${mainStamp.size}:${mainStamp.mtimeMs}`]
+    for (const file of extras) {
+      if (file === mainPath) {
+        continue
+      }
+      const sub = await statFile(deps.fs, file)
+      parts.push(sub.kind === 'ok' ? `${sub.stamp.size}:${sub.stamp.mtimeMs}` : sub.kind)
+    }
+    return parts.join('|')
   }
 
   function remember(traceId: string, entry: IssuedSession): void {
@@ -166,8 +187,16 @@ export function createSessionRegistry(deps: SessionRegistryDeps): SessionRegistr
         return { ok: false, result: refusal('estela/failed', FIXED_FAILURE_MESSAGE) }
       }
 
-      const traceId = traceIdOf({ agent: 'dsh', path, sessionId: `${info.stamp.size}:${info.stamp.mtimeMs}` })
-      remember(traceId, { key: traceId, target: { path }, expect: info.stamp })
+      const stamp = await compositeStamp(sessionId, path, info.stamp)
+      if (isClosed()) {
+        return { ok: false, result: refusal('estela/closed', 'the plugin is closed') }
+      }
+      if (signal?.aborted) {
+        return { ok: false, result: refusal('estela/failed', FIXED_FAILURE_MESSAGE) }
+      }
+
+      const traceId = traceIdOf({ agent: 'dsh', path, sessionId: stamp })
+      remember(traceId, { key: traceId, target: { path }, expect: info.stamp, sessionId })
       return { ok: true, traceId }
     },
 
@@ -215,6 +244,26 @@ export function createSessionRegistry(deps: SessionRegistryDeps): SessionRegistr
       issued.delete(traceId)
     },
 
+    rememberSourceFiles(session, files) {
+      if (closed || !session.sessionId || !files) {
+        return
+      }
+      const extras = [...new Set(files.filter(file => file !== session.target.path))].toSorted()
+      if (extras.length === 0) {
+        knownSubagents.delete(session.sessionId)
+        return
+      }
+      knownSubagents.delete(session.sessionId)
+      knownSubagents.set(session.sessionId, extras)
+      while (knownSubagents.size > MAX_ISSUED_IDS) {
+        const oldest = knownSubagents.keys().next().value
+        if (oldest === undefined) {
+          break
+        }
+        knownSubagents.delete(oldest)
+      }
+    },
+
     resolve(traceId) {
       return issued.get(traceId) ?? pinned.get(traceId)?.session
     },
@@ -250,6 +299,7 @@ export function createSessionRegistry(deps: SessionRegistryDeps): SessionRegistr
       closed = true
       issued.clear()
       pinned.clear()
+      knownSubagents.clear()
     },
   }
 }

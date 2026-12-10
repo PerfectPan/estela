@@ -1,7 +1,7 @@
 import type { Trace } from '@rivus/estela-schema'
 import { describe, expect, it } from 'vite-plus/test'
 import { deferred, fixture, HOME, redact, storeOf } from '../testing/store-fixture.ts'
-import { applyTraceDelta } from './trace-delta.ts'
+import { applyTraceDelta } from './trace-delta.test.ts'
 import { LoadCancelledError, TraceStore } from './trace-store.ts'
 
 describe('TraceStore live refresh and pin-safe cache', () => {
@@ -183,5 +183,56 @@ describe('TraceStore live refresh and pin-safe cache', () => {
       files: ['/logs/a.jsonl.zstd'],
       revision: 2,
     })
+  })
+
+  it('computes compact append deltas across stamp-keyed trace ids via viewSince and falls back to full view on rewrite or eviction', async () => {
+    const f = fixture()
+    f.write('/logs/s.jsonl', [{ id: 'u1', kind: 'user', text: 'first' }])
+    const store = new TraceStore({
+      resolve: id => ({ key: id, target: { path: '/logs/s.jsonl' } }),
+      fs: f.fs,
+      redact,
+      load: async session => ({ trace: f.parse(session.target.path), canonical: false }),
+    })
+
+    const v1 = await store.view('stamp-1')
+    expect(v1.trace.events.map(event => event.id)).toEqual(['u1'])
+
+    // Identical events under a rotated stamp produce a 0-event delta carrying the new traceId.
+    const sameDelta = await store.viewSince('stamp-1b', 'stamp-1')
+    expect('baseRevision' in sameDelta).toBe(true)
+    if ('baseRevision' in sameDelta) {
+      expect(sameDelta.traceId).toBe('stamp-1b')
+      expect(sameDelta.events).toEqual([])
+    }
+
+    // Tail append produces a 1-event append delta matching full view.
+    f.write('/logs/s.jsonl', [
+      { id: 'u1', kind: 'user', text: 'first' },
+      { id: 'u2', kind: 'user', text: 'second' },
+    ])
+    const appendDelta = await store.viewSince('stamp-2', 'stamp-1')
+    expect('baseRevision' in appendDelta).toBe(true)
+    if ('baseRevision' in appendDelta) {
+      expect(appendDelta.traceId).toBe('stamp-2')
+      expect(appendDelta.events.map(event => event.id)).toEqual(['u2'])
+      expect(applyTraceDelta(v1, appendDelta).trace.events.map(event => event.id)).toEqual(['u1', 'u2'])
+    }
+
+    // Prefix rewrite falls back to a full TraceViewResult.
+    f.write('/logs/s.jsonl', [
+      { id: 'u1', kind: 'user', text: 'rewritten' },
+      { id: 'u2', kind: 'user', text: 'second' },
+    ])
+    const resetView = await store.viewSince('stamp-3', 'stamp-2')
+    expect('trace' in resetView).toBe(true)
+    if ('trace' in resetView) {
+      expect(resetView.traceId).toBe('stamp-3')
+      expect(resetView.trace.events[0]!.payload).toEqual({ text: 'rewritten' })
+    }
+
+    // Unknown or evicted sinceTraceId falls back cleanly to a full TraceViewResult.
+    const evictedFallback = await store.viewSince('stamp-3', 'missing-stamp')
+    expect('trace' in evictedFallback).toBe(true)
   })
 })

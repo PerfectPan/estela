@@ -1,4 +1,4 @@
-import type { EventDetail, TraceViewResult } from '@rivus/estela-rpc/trace-store'
+import type { EventDetail, TraceViewAppend, TraceViewResult } from '@rivus/estela-rpc/trace-store'
 import { isTrace, traceEventSchema } from '@rivus/estela-schema'
 import * as z from 'zod/mini'
 
@@ -22,7 +22,7 @@ interface EncodedEventDetail {
   readonly originalUnavailable?: string
 }
 
-export type TraceViewPayload = TraceViewResult | EncodedTraceView
+export type TraceViewPayload = TraceViewResult | TraceViewAppend | EncodedTraceView
 export type EventDetailPayload = EventDetail | EncodedEventDetail
 
 export const encodedTraceViewSchema = z.object({
@@ -41,6 +41,21 @@ const traceViewEnvelopeSchema = z.object({
   bytes: z.number(),
   summary: z.looseObject({}),
   trace: z.unknown(),
+  revision: z.optional(z.number()),
+})
+
+const traceViewAppendSchema = z.object({
+  traceId: z.string(),
+  baseRevision: z.number(),
+  revision: z.number(),
+  events: z.array(traceEventSchema),
+  session: z.looseObject({ id: z.string() }),
+  agents: z.array(z.looseObject({ id: z.string() })),
+  skipped: z.array(z.looseObject({})),
+  sourceFiles: z.array(z.string()),
+  view: z.optional(z.looseObject({ maxString: z.number(), withinBudget: z.boolean() })),
+  summary: z.looseObject({}),
+  bytes: z.number(),
 })
 
 const eventUnavailableSchema = z.looseObject({
@@ -53,12 +68,18 @@ export function isTraceViewResult(value: unknown): value is TraceViewResult {
   return parsed.success && isTrace(parsed.data.trace)
 }
 
+/** Canonical `TraceViewAppend` guard backed by `@rivus/estela-schema`'s per-kind `traceEventSchema`. */
+export function isTraceViewAppend(value: unknown): value is TraceViewAppend {
+  return z.safeParse(traceViewAppendSchema, value).success
+}
+
 /** Canonical `EventDetail` guard backed by `@rivus/estela-schema`'s per-kind `traceEventSchema`. */
 export function isEventDetail(value: unknown): value is EventDetail {
   return z.safeParse(traceEventSchema, value).success && z.safeParse(eventUnavailableSchema, value).success
 }
 
 export const traceViewBoundarySchema = z.custom<TraceViewResult>(isTraceViewResult)
+export const traceViewAppendBoundarySchema = z.custom<TraceViewAppend>(isTraceViewAppend)
 export const eventDetailBoundarySchema = z.custom<EventDetail>(isEventDetail)
 
 function decodeBase64(encoded: string): Uint8Array<ArrayBuffer> {
@@ -79,17 +100,36 @@ async function gunzipToText(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
   return new Response(stream).text()
 }
 
+async function unwrapEncoded(payload: unknown): Promise<unknown> {
+  const encoded = z.safeParse(encodedTraceViewSchema, payload)
+  return encoded.success ? JSON.parse(await gunzipToText(decodeBase64(encoded.data.data))) : payload
+}
+
 /**
  * Decodes a `trace/view` channel payload (either a worker-encoded `gzip-base64` blob or an
  * in-process `TraceViewResult`) and validates every event against the canonical trace schema.
  */
 export async function decodeTraceView(payload: unknown): Promise<TraceViewResult> {
-  const encoded = z.safeParse(encodedTraceViewSchema, payload)
-  const raw: unknown = encoded.success ? JSON.parse(await gunzipToText(decodeBase64(encoded.data.data))) : payload
+  const raw = await unwrapEncoded(payload)
   if (!isTraceViewResult(raw)) {
     throw new Error('invalid trace view payload')
   }
   return raw
+}
+
+/**
+ * Decodes a `trace/view` payload returned for an incremental refresh (`sinceTraceId`), accepting
+ * either a compact `TraceViewAppend` delta or a full `TraceViewResult`.
+ */
+export async function decodeTraceViewOrDelta(payload: unknown): Promise<TraceViewResult | TraceViewAppend> {
+  const raw = await unwrapEncoded(payload)
+  if (isTraceViewAppend(raw)) {
+    return raw
+  }
+  if (isTraceViewResult(raw)) {
+    return raw
+  }
+  throw new Error('invalid trace view payload')
 }
 
 /**

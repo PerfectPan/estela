@@ -80,7 +80,11 @@ const EXPECTED_MANIFEST = {
     bundle: { patch: './cordis.patch.yml' },
     client: {
       platform: 'web',
-      inject: ['@deepseek-ai/dsh-client-ui-theme', '@deepseek-ai/dsh-client-locale'],
+      inject: [
+        '@deepseek-ai/dsh-api-session-controller',
+        '@deepseek-ai/dsh-client-ui-theme',
+        '@deepseek-ai/dsh-client-locale',
+      ],
     },
   },
 } as const

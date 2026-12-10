@@ -138,6 +138,7 @@ export const en = {
     tools: 'Tools',
     failures: 'Failures',
     dimHidden: 'Dim events hidden from the model',
+    dimHiddenCompact: 'Dim hidden',
     followLive: 'Live',
     followPaused: 'Paused',
     followPauseHint: 'Following live updates — click to pause',
