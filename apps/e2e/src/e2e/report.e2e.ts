@@ -72,6 +72,7 @@ test('S9: Export report writes a redacted report that opens from file:// without
   await expect(report.locator('html')).toHaveAttribute('lang', 'zh-CN')
   await expect(report.getByTestId('report-banner')).toContainText('会话文本和文件内容仍保留')
   await expect(report.getByTestId('export-report')).toHaveCount(0)
+  await expect(report.getByTestId('follow-toggle')).toHaveCount(0)
   await expect(report.locator('section').first()).toContainText('~/work/app')
   await report.getByTestId('language-switch').click()
   await expect(report.locator('html')).toHaveAttribute('lang', 'en')

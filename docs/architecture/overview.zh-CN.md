@@ -1,6 +1,6 @@
 > 中文阅读版。以英文原文 docs/architecture/overview.md 为准。
 
-<!-- source-blob: 10166be95cc55908583aa938eba1dc26ae40f87c -->
+<!-- source-blob: 052ab753a51d9118edf598951e4c80e8cbbf96f7 -->
 
 # 架构
 
@@ -18,10 +18,10 @@ agent roots
 agent log
   -> kit session adapter (platform fs, onProgress, AbortSignal)
   -> Trace { schema: estela, events[] with source pointers }
-  -> rpc TraceStore (traceId -> session catalog): last 3 traces, originals dropped
+  -> rpc TraceStore (traceId -> session catalog): last 3 traces, originals dropped, refresh/diff
   -> kernel toView / fold / reconstruct / projections
-  -> DevFrame load-trace (progress stream) + get-trace-view + get-event
-  -> Solid workspace: header, SVG timeline, virtualized ledger, inspector
+  -> DevFrame load-trace (progress) + get-trace-view + follow-trace (append/reset stream) + get-event
+  -> Solid workspace: header, SVG timeline, virtualized ledger, inspector (reactive live follow)
 
 one session (build <path>, or export-report on the dev server)
   -> buildReport: view trace + summary + first events in full, always redacted
@@ -30,9 +30,9 @@ one session (build <path>, or export-report on the dev server)
   -> the same SPA in report mode, opened from file://
 
 dsh plugin (@rivus/dsh-estela inside dsh web)
-  -> conversation.view slot (React, no JSX) -> <estela-workspace> (Shadow DOM, Solid)
-  -> /estela RPC channel (session/open, trace/view, trace/event; unary, owner-only)
-  -> createEstelaCore -> TraceStore (opaque stamp-keyed traceId) -> kit dsh reader
+  -> conversation.view slot (React, no JSX) + ctx.sessions binding -> <estela-workspace> (Shadow DOM, Solid)
+  -> /estela RPC channel (session/open, trace/view [with optional sinceTraceId delta], trace/event; unary, owner-only)
+  -> createEstelaCore -> TraceStore in worker_threads (opaque stamp-keyed traceId) -> kit dsh reader
 ```
 
 `events[]` 是归档存储。每个事件都可以返回其原始记录：TraceStore 保存每个事件的源指针，`get-event(traceId, id)` 会通过平台再次读取它——对于普通文件是字节范围，对于压缩日志或 SQLite 行则使用 kit 的读取器，将指针解析到解压偏移量或存储的记录。TraceStore 在加载时记录每个源文件的大小与 mtime，以及每条记录的指纹（对于 SQLite 行则是整条存储记录）；如果此后文件发生变化（例如运行中的会话追加写入），当前读回的记录仍必须匹配该指纹，否则事件会返回 `originalUnavailable` 及原因。规范 JSON 文件把原始记录保存在文件内部，因此 `get-event` 对每个缓存条目只需重新加载该文件一次；报告则一次性解压压缩日志以获取其全部事件。
@@ -75,6 +75,8 @@ dsh plugin (@rivus/dsh-estela inside dsh web)
 
 加载流程：浏览器调用 `load-trace(traceId)`，使用返回的 id 订阅 `load-progress` 流（已读取字节数占文件大小的比例），然后调用 `get-trace-view(traceId)`。需要两次调用是因为 DevFrame 会拒绝订阅尚未存在的流 id（`DF0030`）。同一会话的加载会共享。取消流、断开连接、5 秒内未订阅，或同一连接发起更新的 `load-trace` 都会释放持有引用；最后一个引用释放时会中止加载。该连接的 `get-trace-view` 复用其持有引用；其他任何读取方（另一个标签页、MCP 工具）各自持有引用，因此一个浏览器的导航绝不会取消另一方的读取。持有引用不触及已加载的 trace，因此被逐出的 trace 可以被垃圾回收。当解析器附加了预期文件印记（`ResolvedSession.expect`，由 dsh 插件使用）时，`TraceStore` 会在读取之后、写入缓存之前重新核对 `target.path`，不匹配时直接抛出 `SnapshotChangedError` 且不缓存。错误消息离开 TraceStore 时已经脱敏。`traceId` 是不透明的，由壳层解析：在开发服务器上通过会话目录解析（TraceStore 的缓存键为 trace id，因此 `current` 与启动会话的列表行共享同一缓存条目）；在 `mcp <path>` 和 `build` 下只解析 `current`，以启动会话的 `path#id` 字符串为键；不带路径的 `mcp` 像开发服务器一样运行会话目录。工作区路由会展示该加载进度（已读取字节数占文件大小的比例），调用 `get-trace-view(traceId)`，并为「原始记录」标签页以及被截短事件的完整文本调用 `get-event(traceId, id)`。按 DevFrame 的设计，已关闭的客户端视为终态且从不重连，因此当套接字断开时，工作区和会话浏览器会提示「与 Estela 服务的连接已断开。」并提供「重新加载」；在该提示下，已加载的工作区仍可继续阅读。
 
+开发服务器的实时跟踪：初始视图加载完成后，工作区会调用 `follow-trace(traceId)` 并订阅 `trace-follow` 流（默认开启，事件列表工具栏提供「实时」/「已暂停」切换按钮；静态报告不启用实时跟踪）。`SessionWatcher`（`packages/server/src/sessions/session-watcher.ts`）对目标文件的父目录及每个已加载源文件所在目录挂载非递归 `fs.watch` 句柄（过滤主文件、SQLite `-wal`/`-shm` 伴随文件及子代理文件），对突发写入做 `250 ms` 防抖，施加 `max(500 ms, min(15 s, ceil(lastReadMs * 4)))` 的自适应冷却，将重叠变更合并为单飞 `TraceStore.refresh`，在 `fs.watch` 失败（`EMFILE`/`ENOSPC`/监听错误）时降级为 `3 s` stat 轮询，并在最后一个跟踪者断开或暂停（或调用 `server.close()`）时释放全部句柄。`TraceStore.refresh` 通过 kit 重读日志（解析器层增量读取跟踪于 [agent-kit#404](https://github.com/PerfectPan/agent-kit/issues/404)），使用 `diffTraceView`（`packages/rpc/src/trace-delta.ts`）与已缓存视图比对，在不中止正被 `withEvents` 导出固定的旧条目的前提下原子替换 `TraceCache` 条目（`detached` 将 `evicted.abort()` 推迟至 `pinned` 归零），然后发出 `kind: 'append'`（严格尾部追加且 `maxString`/`withinBudget`/`sourceFiles` 前缀与事件前缀完全一致、体积上限 `512 KB`）、`kind: 'reset'`（上下文压缩改写既有事件的 `shadowedBy`、文件重写、预算上限下调、别名漂移或突发超出 `512 KB`——由浏览器回拉 `get-trace-view`），或在无变化时不发送消息。瞬时读取错误会保留已缓存快照与可交互的工作区，在跟踪开关上显示非阻塞的 `kind: 'error'` 状态，并按指数退避重试直至后续读取成功。
+
 开启脱敏时，脱敏会改写的事件或泳道 id（例如指向主目录的 id）以别名形式离开 store：该位置上的事件为 `@e<seq>`，泳道为 `@l<n>`，在 `id` 以及引用它的每个字段（`agentId`、`parentId`、`shadowedBy`、`agents[]`、`summaryEventId`、`systemPromptSameAs`、`toolsSameAs`）中都是如此。id 仅当由 1–128 个 `[A-Za-z0-9_.:-]` 字符组成且脱敏后保持不变时才按原样显示；其他都是别名。别名总能指到它的记录：`get-event` 和 `reconstruct` 接受别名作为输入，`estela_get_event` 也一样，它把 id 交给 store，事件的 id 按 store 显示的形式原样使用，用的是工具自己的脱敏规则。指向不存在事件的引用保留原文交给文本脱敏，除非它本身形似别名：这时显示为 `@e?`，以免指到 trace 中的某个事件。store 显示出来的形式的 id（别名、`@e?`、`@l?`）只按这种形式解析，即使某个记录 id 的字面就是它：`get-event` 回答没有这个事件，`reconstruct` 按事件缺失作答。`requestId` 把同一次模型请求的事件归为一组，和其他字符串一样脱敏。
 
 投影全部为基于 `Trace` 的纯函数：`projectRequests`（每个请求一条，仅包含已记录的数字）、`projectLanes`（主泳道加上每个子代理一条泳道，含请求以及提示词、失败工具和上下文压缩标记）、`projectTurns`（轮次从主泳道提示词开始；钩子运行折叠为一行；按轮次汇总），以及 `hiddenAfterCompaction`（源自 `shadowedBy`）。`fold` 只对代理声明的能力累加会话摘要数字。
@@ -92,8 +94,8 @@ dsh plugin (@rivus/dsh-estela inside dsh web)
 | `packages/schema`（`@rivus/estela-schema`） | 规范 `Trace`（`schema: 'estela'`）、事件类型、能力、`shadowedBy`、基于 kit 构建的事件载荷类型，以及校验 JSON trace 的 `zod/mini` schema |
 | `packages/kernel`（`@rivus/estela-kernel`） | 规范文件头部检查、`SessionFs` 读取接口形状、折叠、重建、`diffContext`、`toView` / `fitView`、投影、目录价费用、ATIF 与 OTLP 导出投影 |
 | `packages/runtime-node`（`@rivus/estela-runtime-node`） | 主目录、会话索引（`node:sqlite`） |
-| `packages/rpc`（`@rivus/estela-rpc`） | 基于注入会话服务的 `list-sessions`；基于 `TraceStore` 与注入解析器的 `load-trace`、`get-trace-view`、`get-event`、`reconstruct`；基于注入写入器的 `export-report`；`buildReport`；仅在 DevFrame 构建模式下注册的 `report-trace` |
-| `packages/server`（`@rivus/estela-server`） | `createEstelaCore`（`./core`）：不含 DevFrame 与会话目录的加固平台、基于 Node 读取的 TraceStore 和脱敏；`createEstelaServer`：在其上加入会话目录、按实例构建的 RPC 定义、报告写入器、MCP 代理工具（`src/agent-tools/`）以及由 `setup` 负责注册和启动的 DevFrame 定义；通过 kit 读取会话 |
+| `packages/rpc`（`@rivus/estela-rpc`） | 基于注入会话服务的 `list-sessions`；基于 `TraceStore`（含 `refresh`、`viewSince`、`diffTraceView`）与注入解析器及跟踪源的 `load-trace`、`get-trace-view`、`get-event`、`reconstruct`、`follow-trace`；基于注入写入器的 `export-report`；`buildReport`；仅在 DevFrame 构建模式下注册的 `report-trace` |
+| `packages/server`（`@rivus/estela-server`） | `createEstelaCore`（`./core`）：不含 DevFrame 与会话目录的加固平台、基于 Node 读取的 TraceStore 和脱敏；`createEstelaServer`：在其上加入会话目录、`SessionWatcher`、按实例构建的 RPC 定义、报告写入器、MCP 代理工具（`src/agent-tools/`）以及由 `setup` 负责注册和启动的 DevFrame 定义；通过 kit 读取会话 |
 | `apps/web`（`@rivus/estela-web`） | Solid SPA：哈希路由 `#/`（会话浏览器）和 `#/s/<traceId>`（工作区）、报告模式、`<estela-workspace>` 自定义元素（`./embed`）、设计 token、`en` / `zh-CN` 词典 |
 | `apps/cli`（`@rivus/estela`） | 命令行、终端输出、打开浏览器，以及 ATIF 和 OTLP 导出；基于 `createEstelaServer` 启动 `dev`、`build` 和 `mcp`；以 `@rivus/estela` 发布 |
 | `apps/dsh-plugin`（`@rivus/dsh-estela`） | DeepSeek Harness 插件：基于 `createEstelaCore` 的宿主端（`src/host/`）、基于 `<estela-workspace>` 的客户端（`src/client/`）、通道契约（`src/contract/`）、清单与 `cordis.patch.yml`，以及两份产物（`dist/host.mjs`、`dist/client.js`）；以 `@rivus/dsh-estela` 发布 |
@@ -121,8 +123,8 @@ dsh plugin (@rivus/dsh-estela inside dsh web)
 `#/s/<traceId>` 从上到下绘制：会话页头（来自 `get-trace-view` 的 `summary`，即对 trace 执行 `fold`；未声明的能力显示「—」）连同来自 `priceTrace` 的目录价费用、SVG 时间线、事件列表以及检查器。页面上的全部内容均在浏览器中使用内核根据视图 trace 计算得到：
 
 - 时间线（`apps/web/src/workspace/timeline/`）：`projectLanes` 提供泳道、请求和标记。柱条高度代表请求记录的输入 Token；没有用量的请求为空心柱条。间距小于 3.5 px 的请求合并为一根柱条（取最大值），从而让包含 10,000 个事件的会话也能保持很小的 SVG。上下文压缩是一条虚线，有记录时带 `pre → post` 方框标签；距离过近无法画框的标线将标签放入悬停提示。拖动可选择范围；两个手柄为 `role="slider"`，可通过方向键（1 %，配合 Shift 为 10 %）、Home 和 End 移动。范围刷选数学逻辑在 `lib/timeline-scale.ts` 中。
-- 事件列表（`workspace/ledger/`）：`lib/ledger-model.ts` 基于 `projectTurns` 构建轮次，用 `foldHookRuns` 折叠钩子运行，将工具结果与其调用配对，并将某个轮次内各子代理泳道的事件收进其启动调用处的单行里。`flattenLedger` 应用折叠、展开、类型筛选标签和范围刷选。「代理」布局的 `flattenLanes`（`lib/ledger-lanes.ts`）则将相同条目置于每条 `projectLanes` 泳道的一个标题下；条目在两种布局中保留相同的键，切换布局时会将选中行映射到对应条目（子代理行与其启动调用互为映射）。`@tanstack/solid-virtual` 按行类型使用固定高度绘制（普通行 36 px、轮次和泳道标题 40 px、钩子折叠行 30 px、上下文压缩 44 px），因此在任意滚动位置 DOM 中都只保留约 40 行。淡化开关使用 `hiddenAfterCompaction`。
-- 检查器（`workspace/inspector/`）：「输入」和「输出」展示归一化后的字段；已截短的事件（`payload.$truncated`）在选中时通过 `get-event` 加载完整文本。「模型所见」是在视图 trace 上调用内核 `reconstruct`：含状态信息的槽位、已记录的 Token 数及其覆盖的槽位，以及被移除的事件。「对比」是内核 `diffContext` 对选中请求与其同泳道另一请求的对比结果（`lib/context-compare.ts` 默认选择上一个请求，若之前存在上下文压缩则提供「最近一次压缩之前」，也接受在时间线上按住 Shift 点击柱条，时间线随后会用虚线框标出该柱条）；槽位变化以事件数表示，Token 数字为已记录的输入 Token 以及每次上下文压缩的 pre → post。检查器标签页和对比对象保存在工作区状态中，因此时间线可以切换到该标签页。「原始记录」展示 `get-event` 返回的原始记录。
+- 事件列表（`workspace/ledger/`）：`lib/ledger-model.ts` 基于 `projectTurns` 构建轮次，用 `foldHookRuns` 折叠钩子运行，将工具结果与其调用配对，并将某个轮次内各子代理泳道的事件收进其启动调用处的单行里。`flattenLedger` 应用折叠、展开、类型筛选标签和范围刷选。「代理」布局的 `flattenLanes`（`lib/ledger-lanes.ts`）则将相同条目置于每条 `projectLanes` 泳道的一个标题下；条目在两种布局中保留相同的键，切换布局时会将选中行映射到对应条目（子代理行与其启动调用互为映射）。`@tanstack/solid-virtual` 按行类型使用固定高度绘制（普通行 36 px、轮次和泳道标题 40 px、钩子折叠行 30 px、上下文压缩 44 px），因此在任意滚动位置 DOM 中都只保留约 40 行。`createWorkspaceState`（`workspace-state.ts`）基于 `() => LoadedSession` 响应式派生 `model`、`timeline`、`cost` 和 `turnCosts`，使实时更新在不重新挂载 `SessionView` 的前提下保留界面状态；`Ledger` 仅在开启实时跟踪、滚动条位于底部 24 px 以内且未查看更早事件时自动滚动追尾，且仅在显式选中、切换布局或时间线定位时调用 `scrollToIndex`。淡化开关使用 `hiddenAfterCompaction`；实时宿主会在其右侧显示「实时」/「已暂停」开关。
+- 检查器（`workspace/inspector/`）：「输入」和「输出」展示归一化后的字段；已截短的事件（`payload.$truncated`）在选中时通过 `get-event` 加载完整文本，并按事件视图签名（`traceId`、源指针、截短标记）缓存，使未变更事件的实时更新复用缓存，签名或 `traceId` 变化时重新拉取。「模型所见」是在视图 trace 上调用内核 `reconstruct`：含状态信息的槽位、已记录的 Token 数及其覆盖的槽位，以及被移除的事件。「对比」是内核 `diffContext` 对选中请求与其同泳道另一请求的对比结果（`lib/context-compare.ts` 默认选择上一个请求，若之前存在上下文压缩则提供「最近一次压缩之前」，也接受在时间线上按住 Shift 点击柱条，时间线随后会用虚线框标出该柱条）；槽位变化以事件数表示，Token 数字为已记录的输入 Token 以及每次上下文压缩的 pre → post。检查器标签页和对比对象保存在工作区状态中，因此时间线可以切换到该标签页。「原始记录」展示 `get-event` 返回的原始记录。
 
 加载失败时会显示原因、错误中标明的代理、文件和行号，以及重试按钮和返回会话浏览器的链接。时间线和会话浏览器的上下文变化图均由内核投影直接绘制为 SVG，未使用第三方图表库。
 
@@ -156,9 +158,9 @@ SPA 在检测到该元素时即以报告模式启动（`apps/web/src/shell/repor
 
 所有与 DeepSeek Harness 相关的代码都留在 `apps/dsh-plugin`（`@rivus/dsh-estela`）内；插件通过 dsh 自身的 RPC 通道把 `createEstelaCore`（`@rivus/estela-server/core`）连接到 `<estela-workspace>`（`@rivus/estela-web/embed`），不为第二个 harness 引入抽象。
 
-- **嵌入元素（`apps/web/src/embed/`）：**`<estela-workspace>` 将同一套 Solid `Workspace` 挂载到开放的 shadow root 中，不引入 DevFrame、会话浏览器、路由器或报告模式（独立 SPA 将其 DevFrame 客户端、连接监视器和「导出报告」按钮留在 `apps/web/src/shell/app-shell.tsx` 中）。宿主将 `source`（`WorkspaceSource`：`open()`、`event(traceId, id)`，配合 `NoLogError` 和 `StaleError`）设为 DOM 属性，并传入 `data-theme`、`lang` 以及可选的 `--estela-host-*` 自定义属性。`embed/stylesheet.ts` 拆分 Tailwind 编译出的 CSS，使顶层 `@property` 规则在每个文档中仅挂载一份引用计数的 `<style data-estela-shared>`（在最后一个元素断开时移除），其余规则全部留在 shadow root 内；`:host` 重置从宿主页面继承的样式（`all: initial`），通过 `--estela-host-*` 承接宿主 token 而不让宿主的 `:root` 变量渗入，同时保留 Estela 自己的事件类型配色（`--kind-*`）、字号和固定事件列表行高。嵌入构建（`vp build --mode embed` → `apps/web/dist-embed/`，由 `apps/e2e/src/e2e/embed.e2e.ts` 验证）会剥离 `@fontsource/*` 导入，不向宿主页面注入任何 `@font-face` 规则或字体文件。
-- **宿主端（`apps/dsh-plugin/src/host/`）：**声明注入 `['connection', 'webServer', 'sessionPersistence']`，构建一个 `createEstelaCore` 实例（除非 `ESTELA_REDACT=0`，否则启用脱敏），并在 `ctx.effect` 内通过 `resolveConnectionRpc`（`src/host/rpc.ts`，先调用 `ctx.connection` 原型上的 `rpc` getter，以使 dsh `0.2.2-rc.5` 在插件自身的 `webServer` 作用域内注册通道路由，再回退到普通属性 `connection.rpc`）注册单一的一元通道 `/estela`。通道包含 `session/open`、`trace/view` 和 `trace/event` 三个端点（`src/contract/channel.ts`）；dsh 的浏览器连接不提供流式 RPC（`rpc.open`），因此加载时显示不定进度指示器。`trace/view` 与 `trace/event` 的 `TraceStore`（解压、解析、脱敏、`fitView`、`fold`、视图序列化与 gzip 编码以及原记录重载）在由 `dist/host.mjs` 自身惰性拉起的 `worker_threads` 工作线程中运行（`src/host/worker-store.ts`、`worker-runtime.ts`），使重负载与高密度视图反序列化都远离 dsh 的事件循环（`src/client/source.ts` 在浏览器中通过 `src/contract/view-codec.ts` 解码 `gzip-base64` 快照，冒烟测试以 `DSH_LOAD_STALL_MS` 检验阻塞时长）；插件加载时不启动线程，空闲时调用 `unref`，工作线程异常退出后会在下一次调用时自动恢复，插件释放时终止线程。`session/open` 调用 `ctx.sessionPersistence.stat`（将 `SessionFormatUnsupportedError` 映射为 kit 风格的脱敏消息 `dsh: <path>:1: unknown format generation: <reason>`，并忽略 `location.kind`），然后以代理、路径、文件大小和 mtime 的哈希签发不透明 `traceId`（`src/host/sessions.ts`）。宿主保留最近签发的 16 个 id（多于 TraceStore 的 3 份缓存快照）并固定进行中的 id；冷读取和已缓存的 `originalUnavailable` 读取都会重新核对文件印记（配合 `TraceStore` 的 `ResolvedSession.expect` 保护），发生变化时返回 `estela/stale` 并丢弃该 id（保持相同大小与同一时间戳粒度的重写不会被察觉）。`trace/view` 获取不带 `owner` 的 `TraceStore` 持有引用（浏览器标签页共享同一个 owner 对端，避免一个标签页取消另一个标签页的加载），并在调用结束、中止信号触发或插件释放时释放（进行中的调用以 `estela/closed` 结束）。
-- **客户端（`apps/dsh-plugin/src/client/`）：**使用不含 JSX 的 React 18（`createElement`）注册 `conversation.view` 插槽（`id: 'estela'`、`order: 60`、`label: 'Estela'`），通过 ref 在 `<estela-workspace>` 上设置 `source`（React 18 会把自定义元素上的对象 prop 序列化为特性），让 Solid 仅在 shadow root 内运行，而 `react` 来自 dsh 的模块加载器。`source.ts` 在每次 `open()` 时都重新调用 `session/open`（并发写入导致 `estela/stale` 时最多重试 3 次），并将 `estela/no-log` / `estela/stale` 映射为 `NoLogError` / `StaleError`；调用 `rpc.call` 时不传入 `AbortSignal`，因此浏览器离开页面后，宿主端进行中的加载可能会继续运行直至完成。`appearance.ts` 将 `ctx.theme`（`active.colorScheme` 与 `--dsw-*` / `--ds-*` token）和 `ctx.locale`（`zh*` → `zh-CN`，其余为 `en`）映射到元素上的 `data-theme`、`lang` 和 `--estela-host-*`，绝不修改 `document.documentElement`，并在释放时清除自定义属性。`view-height.ts` 通过 `ResizeObserver` 和 `MutationObserver` 将外层 `div` 的像素高度设为最近纵向可滚动祖先的 `clientHeight` 减去该祖先内贴底覆盖层兄弟节点（如 dsh 的粘性输入框底座）的高度。
+- **嵌入元素（`apps/web/src/embed/`）：**`<estela-workspace>` 将同一套 Solid `Workspace` 挂载到开放的 shadow root 中，不引入 DevFrame、会话浏览器、路由器或报告模式（独立 SPA 将其 DevFrame 客户端、连接监视器和「导出报告」按钮留在 `apps/web/src/shell/app-shell.tsx` 中）。宿主将 `source`（`WorkspaceSource`：`open()`、可选增量 `refresh(current)`、`event(traceId, id)`、可选 `subscribe(onUpdate)`，配合 `NoLogError` 和 `StaleError`）设为 DOM 属性，并传入 `data-theme`、`lang` 以及可选的 `--estela-host-*` 自定义属性。`embed/stylesheet.ts` 拆分 Tailwind 编译出的 CSS，使顶层 `@property` 规则在每个文档中仅挂载一份引用计数的 `<style data-estela-shared>`（在最后一个元素断开时移除），其余规则全部留在 shadow root 内；`:host` 重置从宿主页面继承的样式（`all: initial`），通过 `--estela-host-*` 承接宿主 token 而不让宿主的 `:root` 变量渗入，同时保留 Estela 自己的事件类型配色（`--kind-*`）、字号和固定事件列表行高。嵌入构建（`vp build --mode embed` → `apps/web/dist-embed/`，由 `apps/e2e/src/e2e/embed.e2e.ts` 验证）会剥离 `@fontsource/*` 导入，不向宿主页面注入任何 `@font-face` 规则或字体文件。
+- **宿主端（`apps/dsh-plugin/src/host/`）：**声明注入 `['connection', 'webServer', 'sessionPersistence']`，构建一个 `createEstelaCore` 实例（除非 `ESTELA_REDACT=0`，否则启用脱敏），并在 `ctx.effect` 内通过 `resolveConnectionRpc`（`src/host/rpc.ts`，先调用 `ctx.connection` 原型上的 `rpc` getter，以使 dsh `0.2.2-rc.5` 在插件自身的 `webServer` 作用域内注册通道路由，再回退到普通属性 `connection.rpc`）注册单一的一元通道 `/estela`。通道包含 `session/open`、`trace/view`（支持可选 `sinceTraceId` 参数，在上一个快照仍缓存时通过 `TraceStore.viewSince` 在工作线程内计算紧凑的 `TraceViewAppend` 增量，否则回退为完整视图）和 `trace/event` 三个端点（`src/contract/channel.ts`）；dsh 的浏览器连接不提供流式 RPC（`rpc.open`），因此加载时显示不定进度指示器。`trace/view` 与 `trace/event` 的 `TraceStore`（解压、解析、脱敏、`fitView`、`fold`、增量比对、视图序列化与 gzip 编码以及原记录重载）在由 `dist/host.mjs` 自身惰性拉起的 `worker_threads` 工作线程中运行（`src/host/worker-store.ts`、`worker-runtime.ts`），使重负载与高密度视图反序列化都远离 dsh 的事件循环（`src/client/source.ts` 在浏览器中通过 `src/contract/view-codec.ts` 解码 `gzip-base64` 快照或增量，冒烟测试以 `DSH_LOAD_STALL_MS` 检验阻塞时长）；插件加载时不启动线程，空闲时调用 `unref`，工作线程异常退出后会在下一次调用时自动恢复，插件释放时终止线程。`session/open` 调用 `ctx.sessionPersistence.stat`（将 `SessionFormatUnsupportedError` 映射为 kit 风格的脱敏消息 `dsh: <path>:1: unknown format generation: <reason>`，并忽略 `location.kind`），然后以代理、路径、文件大小、mtime 及此前读取该会话时记录的已知子代理日志文件印记的组合哈希签发不透明 `traceId`（`src/host/sessions.ts`）。宿主保留最近签发的 16 个 id（多于 TraceStore 的 3 份缓存快照）并固定进行中的 id；冷读取和已缓存的 `originalUnavailable` 读取都会重新核对文件印记（配合 `TraceStore` 的 `ResolvedSession.expect` 保护），发生变化时返回 `estela/stale` 并丢弃该 id（保持相同大小与同一时间戳粒度的重写不会被察觉）。`trace/view` 获取不带 `owner` 的 `TraceStore` 持有引用（浏览器标签页共享同一个 owner 对端，避免一个标签页取消另一个标签页的加载），并在调用结束、中止信号触发或插件释放时释放（进行中的调用以 `estela/closed` 结束）。
+- **客户端（`apps/dsh-plugin/src/client/`）：**声明注入 `['slots', 'connection', 'theme', 'locale', 'sessions']`（在 `dsh.client.inject` 中加入 `@deepseek-ai/dsh-api-session-controller`），使用不含 JSX 的 React 18（`createElement`）注册 `conversation.view` 插槽（`id: 'estela'`、`order: 60`、`label: 'Estela'`），通过 ref 在 `<estela-workspace>` 上设置 `source`（React 18 会把自定义元素上的对象 prop 序列化为特性），让 Solid 仅在 shadow root 内运行，而 `react` 来自 dsh 的模块加载器。`follow.ts` 订阅 `ctx.sessions.binding(sessionId)`（通过 `eventSource` 监听持久化 `append` / `settle-assistant` / `replace` 变更，忽略瞬时流式分块与 `prepend`；通过 `session` 监听 `running` / `openState` 切换），在 dsh 的 `200 ms` JSONL 落盘批处理窗口后防抖 `260 ms`，执行 `lastRefreshMs * 4` 自适应冷却，在持久化事件刚到达而 `session/open` 仍见旧印记或 `NoLogError` 时安排一次 `400 ms` 尾随重试，且仅在 `running === true` 期间以 `2.5 s` 节拍检查子代理日志更新（空闲零轮询；缺少 `ctx.sessions` 时优雅降级）。`source.ts` 在每次 `open()` 和 `refresh(current)` 时都重新调用 `session/open`（并发写入导致 `estela/stale` 时最多重试 3 次，若 `traceId` 未变则跳过 `trace/view`，否则附带 `sinceTraceId` 请求增量），并将 `estela/no-log` / `estela/stale` 映射为 `NoLogError` / `StaleError`；调用 `rpc.call` 时不传入 `AbortSignal`，因此浏览器离开页面后，宿主端进行中的加载可能会继续运行直至完成。`appearance.ts` 将 `ctx.theme`（`active.colorScheme` 与 `--dsw-*` / `--ds-*` token）和 `ctx.locale`（`zh*` → `zh-CN`，其余为 `en`）映射到元素上的 `data-theme`、`lang` 和 `--estela-host-*`，绝不修改 `document.documentElement`，并在释放时清除自定义属性。`view-height.ts` 通过 `ResizeObserver` 和 `MutationObserver` 将外层 `div` 的像素高度设为最近纵向可滚动祖先的 `clientHeight` 减去该祖先内贴底覆盖层兄弟节点（如 dsh 的粘性输入框底座）的高度。
 
 ## 打包产物
 
@@ -189,7 +191,7 @@ dsh 插件不自行注册 HTTP 路由、不启动独立子进程（其惰性 `wo
 不支持的功能：
 
 - [支持的代理](../guide/supported-agents.zh-CN.md)之外的代理；
-- 实时跟随运行中的会话，以及编辑或重放会话；
+- 编辑或重放会话；
 - 超出标题和用户提示词范围的会话内容搜索；
 - 代理自身记录的金额（见[费用](#费用)）；
 - 按槽位划分的 Token 构成随时间变化（见[工作区](#工作区)）；

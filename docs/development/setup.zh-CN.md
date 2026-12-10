@@ -1,6 +1,6 @@
 > 中文阅读版。以英文原文 docs/development/setup.md 为准。
 
-<!-- source-blob: 9e33a0240045d4b4eed284b56b470602833fdc9a -->
+<!-- source-blob: e00c13f7c0755c746e067005ce7a69caf4c79d27 -->
 
 # 开发
 
@@ -156,7 +156,7 @@ dsh 插件（`@rivus/dsh-estela`）：
 | DSH-6 | 传输或渲染失败被限制在视图内部并显示「Try again」，不影响其他 dsh 视图，且重试时不重挂元素 | `dsh.smoke.ts`、`apps/e2e/src/e2e/embed.e2e.ts`、`apps/web/src/embed/estela-workspace.test.ts` |
 | DSH-7 | 大型会话在 dsh 事件循环之外加载、账本保持虚拟化，同时 dsh 自身的 `POST /api/session/list` 延迟增幅不超过 `DSH_LOAD_STALL_MS` | `dsh.smoke.ts`、`apps/dsh-plugin/test/worker.test.ts`、`apps/e2e/src/e2e/embed.e2e.ts`、`apps/web/src/embed/estela-workspace.test.ts` |
 | DSH-8 | 超过 12 MB 预算的视图会缩短长字符串，并在选中事件时加载完整文本 | `dsh.smoke.ts`（通过 `seed-large-session.mjs` 生成 25 MB 合成 dsh 日志：经 `/estela` 验证 `≤ 12 MB` 的截断 `trace/view` 响应、完整 `trace/event` 读回以及 dsh 内渲染出的 `[data-testid="view-notice"]` 提示横幅）、`packages/kernel/src/view.test.ts`、`apps/e2e/src/e2e/scale.e2e.ts`（在共享工作区界面中点击被截断行） |
-| DSH-9 | 向运行中的会话追加新帧时，已打开的视图保持原快照且无报错；刷新页面后展示新内容，过期快照会自动重开且不混用状态 | `dsh.smoke.ts`、`apps/dsh-plugin/src/host/sessions.test.ts`、`channel.test.ts`、`stale.test.ts`、`stale-races.test.ts`、`apps/dsh-plugin/src/client/source.test.ts`、`apps/web/src/embed/estela-workspace.test.ts` |
+| DSH-9 | 实时跟踪通过 `ctx.sessions` 订阅且无空闲轮询，在工作线程中通过 `TraceViewAppend` 增量不刷新页面即可追平新轮次，且过期快照会自动重开且不混用状态 | `dsh.smoke.ts`、`dsh-live.ts`、`apps/dsh-plugin/src/client/follow.test.ts`、`source.test.ts`、`apps/dsh-plugin/test/worker-delta.test.ts`、`apps/dsh-plugin/src/host/sessions.test.ts`、`channel.test.ts`、`stale.test.ts`、`stale-races.test.ts`、`apps/web/src/embed/estela-workspace-follow.test.ts` |
 | DSH-10 | 默认脱敏替换主目录路径与敏感凭据；`ESTELA_REDACT=0` 关闭脱敏 | `dsh.smoke.ts`、`apps/dsh-plugin/src/host/lifecycle.test.ts` |
 | DSH-11 | 主题与语言跟随 dsh（`ctx.theme` / `ctx.locale`），不写 `document.documentElement` | `dsh.smoke.ts`、`apps/dsh-plugin/src/client/appearance.test.ts`、`apps/e2e/src/e2e/embed.e2e.ts`、`apps/web/src/embed/estela-workspace.test.ts` |
 | DSH-12 | 在 `dsh web` 运行期间移除 `@rivus/dsh-estela` 后，标签页消失、`/estela` 返回 405、监听端口不变，且 profile 的 `package.json` 和 `node_modules` 清理干净 | `dsh.smoke.ts` |
