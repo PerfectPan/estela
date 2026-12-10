@@ -1,4 +1,4 @@
-import type { LoadProgress } from '@rivus/estela-rpc'
+import type { LoadProgress, TraceFollowEvent } from '@rivus/estela-rpc'
 import type { LoadClient } from '@/workspace/load-session.ts'
 import { devframeClient, scopedClient } from '@/shell/client.ts'
 import { connectionLost } from '@/shell/connection.ts'
@@ -17,6 +17,8 @@ async function connectDevframeClient(): Promise<LoadClient> {
     traceView: traceId => ctx.rpc.call('get-trace-view', { traceId }),
     event: (traceId, id) => ctx.rpc.call('get-event', { traceId, id }),
     subscribe: (channel, id) => ctx.rpc.streaming.subscribe<LoadProgress>(channel, id),
+    followTrace: traceId => ctx.rpc.call('follow-trace', { traceId }),
+    subscribeFollow: (channel, id) => ctx.rpc.streaming.subscribe<TraceFollowEvent>(channel, id),
   }
 }
 

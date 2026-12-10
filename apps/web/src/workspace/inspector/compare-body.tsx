@@ -26,11 +26,11 @@ export function CompareBody(props: {
   label: (id: string) => string
   state: WorkspaceState
 }) {
-  const model = props.state.model
+  const model = () => props.state.model()
   const tokens = () => props.result.inputTokens
   const compactions = () =>
     props.result.compactionIds.flatMap(id => {
-      const event = model.byId.get(id)
+      const event = model().byId.get(id)
       return event?.kind === 'compaction' ? [event] : []
     })
   const side = (id: string) => (
@@ -95,7 +95,7 @@ export function CompareBody(props: {
         ids={props.result.entered}
         empty={t('compare.noneEntered')}
         testId="compare-entered"
-        model={model}
+        model={model()}
         onSelectEvent={props.state.reveal}
       />
       <CompareEventList
@@ -104,7 +104,7 @@ export function CompareBody(props: {
         empty={t('compare.noneCompacted')}
         struck
         testId="compare-compacted"
-        model={model}
+        model={model()}
         onSelectEvent={props.state.reveal}
       />
       <Show when={props.result.left.length > 0}>

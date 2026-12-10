@@ -20,24 +20,24 @@ const chip = (active: boolean) =>
  * token numbers are the recorded input tokens of the two requests and each compaction's pre → post.
  */
 export function ContextCompare(props: { state: WorkspaceState; eventId: string }) {
-  const model = props.state.model
-  const choices = createMemo(() => compareChoices(model, props.eventId))
+  const model = () => props.state.model()
+  const choices = createMemo(() => compareChoices(model(), props.eventId))
   const target = () => compareTarget(choices(), props.state.comparePick())
   const diff = createMemo((): ContextDiff | undefined => {
     const other = target()
-    return other ? diffContext(model.trace, other, props.eventId) : undefined
+    return other ? diffContext(model().trace, other, props.eventId) : undefined
   })
   const compared = (): ContextDiffResult | undefined => {
     const current = diff()
     return current?.status === 'compared' ? current : undefined
   }
-  const label = (id: string) => `${t('inspector.titles.request')} #${model.ordinals.get(id) ?? '?'}`
+  const label = (id: string) => `${t('inspector.titles.request')} #${model().ordinals.get(id) ?? '?'}`
   const optionLabel = (id: string, tokens: number | undefined) =>
     `${label(id)} · ${tokens !== undefined ? formatTokens(tokens) : t('compare.noCount')}`
 
   return (
     <Switch>
-      <Match when={!model.requests.has(props.eventId)}>
+      <Match when={!model().requests.has(props.eventId)}>
         <p class="m-0 text-[13px] text-subtle" data-testid="compare-empty">
           {t('compare.selectRequest')}
         </p>

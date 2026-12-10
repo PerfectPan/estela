@@ -56,7 +56,33 @@ export function Inspector(props: { state: WorkspaceState; start: number; embedde
       setVisited(new Set([...visited(), current]))
     }
   })
-  const fetchEvent = createEventCache(id => state.session.event(id))
+  let cacheTraceId = state.session().traceId
+  let cache = createEventCache<SessionEvent>(key => state.session().event(key.slice(0, key.indexOf('\x1f'))))
+  const fetchEvent = (key: string): Promise<SessionEvent> => {
+    const currentTraceId = state.session().traceId
+    if (currentTraceId !== cacheTraceId) {
+      cacheTraceId = currentTraceId
+      cache = createEventCache<SessionEvent>(item => state.session().event(item.slice(0, item.indexOf('\x1f'))))
+    }
+    return cache(key)
+  }
+  const eventFetchKey = (id: string): string => {
+    const session = state.session()
+    const current = state.model().byId.get(id)
+    if (!current) {
+      return `${id}\x1f${session.traceId}`
+    }
+    const sourceFile = session.trace.sourceFiles?.[Number(current.source.file)] ?? current.source.file
+    return [
+      id,
+      session.traceId,
+      sourceFile,
+      current.source.line,
+      current.source.offset,
+      current.source.length,
+      isShortened(current) ? '1' : '0',
+    ].join('\x1f')
+  }
   let tablist: HTMLDivElement | undefined
   function choose(next: InspectorTab): void {
     state.setTab(next)
@@ -89,21 +115,21 @@ export function Inspector(props: { state: WorkspaceState; start: number; embedde
     return current && (current.type === 'event' || current.type === 'subagent') ? current.resultId : undefined
   }
   const ids = createMemo(() => [primaryId(), resultId()].filter((id): id is string => id !== undefined))
-  const shortenedIds = createMemo(() => ids().filter(id => isShortened(state.model.byId.get(id))))
+  const shortenedIds = createMemo(() => ids().filter(id => isShortened(state.model().byId.get(id))))
   const [full] = createResource(
-    () => (shortenedIds().length > 0 ? shortenedIds().join('\0') : undefined),
+    () => (shortenedIds().length > 0 ? shortenedIds().map(eventFetchKey).join('\0') : undefined),
     async key => new Map((await Promise.all(key.split('\0').map(fetchEvent))).map(event => [event.id, event])),
   )
   const [raw] = createResource(
     // Only while Raw is open; a hidden Raw panel keeps its last result and fetches nothing.
-    () => rawFetchKey(tab(), ids()),
+    () => rawFetchKey(tab(), ids().map(eventFetchKey)),
     key => Promise.all(key.split('\0').map(fetchEvent)),
   )
-  const lookup = (id: string) => (full.state === 'ready' ? full().get(id) : undefined) ?? state.model.byId.get(id)
+  const lookup = (id: string) => (full.state === 'ready' ? full().get(id) : undefined) ?? state.model().byId.get(id)
   const primary = () => (primaryId() ? lookup(primaryId()!) : undefined)
   const result = () => (resultId() ? lookup(resultId()!) : undefined)
   const input = createMemo(() => (entry() ? inputText(entry()!, primary(), lookup) : ''))
-  const output = createMemo(() => (entry() ? outputText(entry()!, primary(), result(), state.model, lookup) : ''))
+  const output = createMemo(() => (entry() ? outputText(entry()!, primary(), result(), state.model(), lookup) : ''))
 
   const title = () => {
     const current = entry()
@@ -114,21 +140,22 @@ export function Inspector(props: { state: WorkspaceState; start: number; embedde
     return `${t(KIND_TITLE[entryKind(current)])}${ordinal ? ` #${ordinal}` : ''}`
   }
   /** The cost of the selected row when it is a `request` event. */
-  const requestCost = createMemo(() => state.cost.requests.get(primaryId() ?? ''))
+  const requestCost = createMemo(() => state.cost().requests.get(primaryId() ?? ''))
   const costLine = createMemo(() => {
     const cost = requestCost()
     if (!cost) {
       return undefined
     }
     const head = cost.kind === 'priced' ? requestCostDetail(cost) : [requestCostText(cost), ...requestCostDetail(cost)]
-    return [...head, priceVersionText(state.cost.version)]
+    return [...head, priceVersionText(state.cost().version)]
   })
   const meta = createMemo((): string[] => {
-    const event = state.model.byId.get(primaryId() ?? '')
+    const model = state.model()
+    const event = model.byId.get(primaryId() ?? '')
     if (!event) {
       return []
     }
-    const request = state.model.requests.get(event.id)?.entry
+    const request = model.requests.get(event.id)?.entry
     if (request) {
       const finishReason = event.kind === 'request' ? event.payload.finishReason : undefined
       return [
@@ -145,7 +172,7 @@ export function Inspector(props: { state: WorkspaceState; start: number; embedde
     }
     const at = elapsedFrom(event.ts, props.start)
     if (event.kind === 'tool_call') {
-      const code = exitCode(state.model.byId.get(resultId() ?? ''))
+      const code = exitCode(model.byId.get(resultId() ?? ''))
       return [toolName(event), code !== undefined ? t('ledger.exit', { code }) : '', at].filter(Boolean)
     }
     return [at].filter(Boolean)
@@ -165,7 +192,7 @@ export function Inspector(props: { state: WorkspaceState; start: number; embedde
       : t('inspector.shortenedLoaded')
   }
   const sourceOf = (event: SessionEvent) => {
-    const file = state.session.trace.sourceFiles?.[Number(event.source.file)] ?? event.source.file
+    const file = state.session().trace.sourceFiles?.[Number(event.source.file)] ?? event.source.file
     return `${file}:${event.source.line}`
   }
 
@@ -232,7 +259,7 @@ export function Inspector(props: { state: WorkspaceState; start: number; embedde
                 {line => (
                   <p
                     class="m-0 flex flex-wrap gap-x-3.5 gap-y-1 font-mono text-[11.5px] text-subtle"
-                    title={costBasisText(state.cost.version)}
+                    title={costBasisText(state.cost().version)}
                     data-testid="request-cost"
                   >
                     <For each={line()}>{item => <span class="whitespace-nowrap">{item}</span>}</For>
@@ -285,8 +312,8 @@ export function Inspector(props: { state: WorkspaceState; start: number; embedde
                 <Show when={primaryId()} keyed>
                   {id => (
                     <ModelSaw
-                      trace={state.session.trace}
-                      model={state.model}
+                      trace={state.session().trace}
+                      model={state.model()}
                       eventId={id}
                       onSelectEvent={state.reveal}
                       onCompare={() => state.setTab('compare')}
