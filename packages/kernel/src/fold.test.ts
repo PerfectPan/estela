@@ -194,4 +194,14 @@ describe('fold tokensPerSecond', () => {
     expect(summaryOf(none)).not.toHaveProperty('tokensPerSecond')
     expect(summaryOf({ turns: 1 })).toEqual({ turns: 1 })
   })
+
+  it('summaryOf omits non-finite and negative tokensPerSecond while keeping 0 and positive rates', () => {
+    for (const bad of [Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, Number.NaN, -1]) {
+      const copy = summaryOf({ turns: 1, tokensPerSecond: bad })
+      expect(copy).not.toHaveProperty('tokensPerSecond')
+      expect(copy).toEqual({ turns: 1 })
+    }
+    expect(summaryOf({ turns: 1, tokensPerSecond: 0 })).toEqual({ turns: 1, tokensPerSecond: 0 })
+    expect(summaryOf({ turns: 1, tokensPerSecond: 42.5 })).toEqual({ turns: 1, tokensPerSecond: 42.5 })
+  })
 })
