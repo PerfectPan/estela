@@ -1,7 +1,7 @@
 import type { EventOf, Trace } from '@rivus/estela-schema'
 import type { LoadProgress } from './trace-store.ts'
 import { describe, expect, it, vi } from 'vite-plus/test'
-import { deferred, fixture, HOME, redact, recordOf, storeOf } from '../testing/store-fixture.ts'
+import { deferred, fixture, HOME, redact, recordOf, storeOf } from '../../test/support/store-fixture.ts'
 import { LoadCancelledError, TraceStore } from './trace-store.ts'
 
 const encoder = new TextEncoder()

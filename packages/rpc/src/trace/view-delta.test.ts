@@ -2,9 +2,9 @@ import type { SessionSummary } from '@rivus/agent-kit/transcript'
 import type { Trace, TraceEvent } from '@rivus/estela-schema'
 import { fitView, fold, summaryOf } from '@rivus/estela-kernel'
 import { describe, expect, it } from 'vite-plus/test'
-import { fingerprints } from './source-check.ts'
-import { diffTraceView, viewAppendSince, type DiffViewSnapshot, type TraceViewAppend } from './trace-delta.ts'
-import type { TraceViewResult } from './trace-store-types.ts'
+import { fingerprints } from '../store/source-check.ts'
+import { diffTraceView, viewAppendSince, type DiffViewSnapshot, type TraceViewAppend } from './view-delta.ts'
+import type { TraceViewResult } from '../store/types.ts'
 
 export function applyTraceDelta(current: TraceViewResult, delta: TraceViewAppend): TraceViewResult {
   return {

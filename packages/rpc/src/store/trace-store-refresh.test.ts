@@ -1,7 +1,7 @@
 import type { Trace } from '@rivus/estela-schema'
 import { describe, expect, it } from 'vite-plus/test'
-import { deferred, fixture, HOME, redact, storeOf } from '../testing/store-fixture.ts'
-import { applyTraceDelta } from './trace-delta.test.ts'
+import { deferred, fixture, HOME, redact, storeOf } from '../../test/support/store-fixture.ts'
+import { applyTraceDelta } from '../trace/view-delta.test.ts'
 import { LoadCancelledError, SnapshotChangedError, TraceStore } from './trace-store.ts'
 
 describe('TraceStore live refresh and pin-safe cache', () => {

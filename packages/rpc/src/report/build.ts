@@ -1,10 +1,10 @@
 import type { SessionSummary } from '@rivus/agent-kit/transcript'
 import type { Trace } from '@rivus/estela-schema'
-import type { EventDetail, TraceRedaction, TraceStore } from './trace-store.ts'
-import { VIEW_BYTES } from './trace-store-types.ts'
+import type { EventDetail, TraceRedaction, TraceStore } from '../store/trace-store.ts'
+import { VIEW_BYTES } from '../store/types.ts'
 import { fitView, fold, summaryOf } from '@rivus/estela-kernel'
-import { withoutOriginals } from './original-reload.ts'
-import { TraceIds } from './trace-ids.ts'
+import { withoutOriginals } from '../store/original-reload.ts'
+import { TraceIds } from '../trace/ids.ts'
 
 /** A report holds the originals of at most the first 2,000 events or 20 MB, whichever is smaller. */
 const REPORT_MAX_EVENTS = 2000

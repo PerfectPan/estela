@@ -1,15 +1,15 @@
 import type { FittedView } from '@rivus/estela-kernel'
-import type { LoadedTrace, LoadOpts, ResolvedSession } from './trace-store-types.ts'
-import type { TraceCache, TraceEntry } from './trace-cache.ts'
+import type { LoadedTrace, LoadOpts, ResolvedSession } from './types.ts'
+import type { TraceCache, TraceEntry } from './cache.ts'
 import { fold, summaryOf } from '@rivus/estela-kernel'
-import { unavailableLanesOf, watchedFilesOf } from './trace-cache.ts'
+import { unavailableLanesOf, watchedFilesOf } from './cache.ts'
 import {
   diffTraceView,
   type DiffViewSnapshot,
   type TraceRefreshResult,
   type TraceRefreshUpdate,
-} from './trace-delta.ts'
-import { LoadCancelledError } from './trace-loads.ts'
+} from '../trace/view-delta.ts'
+import { LoadCancelledError } from './loads.ts'
 
 export function snapshotOf(entry: TraceEntry, view: FittedView): DiffViewSnapshot {
   return { view, prints: entry.prints, fullEvents: entry.trace.events, fullSession: entry.trace.session }

@@ -1,6 +1,6 @@
 import type { Trace, TraceEvent } from '@rivus/estela-schema'
 import { describe, expect, it } from 'vite-plus/test'
-import { TraceIds } from './trace-ids.ts'
+import { TraceIds } from './ids.ts'
 
 function eventOf(id: string, seq: number, agentId?: string): TraceEvent {
   return {

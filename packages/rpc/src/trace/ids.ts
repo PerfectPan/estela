@@ -1,6 +1,6 @@
 import type { ReconstructResult, Trace, TraceEvent } from '@rivus/estela-schema'
 import { mainAgentId } from '@rivus/estela-kernel'
-import type { TraceRedaction } from './trace-store-types.ts'
+import type { TraceRedaction } from '../store/types.ts'
 
 /**
  * A recorded id shown as written: letters, digits, `_`, `.`, `:`, and `-`, at most 128 characters,

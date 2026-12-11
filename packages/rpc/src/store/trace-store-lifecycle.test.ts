@@ -1,6 +1,6 @@
 import type { Trace, TraceEvent } from '@rivus/estela-schema'
 import { describe, expect, it } from 'vite-plus/test'
-import { deferred, fixture, HOME, redact, storeOf } from '../testing/store-fixture.ts'
+import { deferred, fixture, HOME, redact, storeOf } from '../../test/support/store-fixture.ts'
 import { TraceStore } from './trace-store.ts'
 
 /** Rejections the tests read back as `Error`s; anything else keeps its string form. */

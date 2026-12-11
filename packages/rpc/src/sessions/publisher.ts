@@ -1,4 +1,4 @@
-import type { SessionsSignal } from './list-types.ts'
+import type { SessionsSignal } from './list-state.ts'
 
 type Publish = (signal: SessionsSignal) => void
 

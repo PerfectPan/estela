@@ -1,6 +1,6 @@
 import type { FittedView, SessionFs } from '@rivus/estela-kernel'
 import type { Trace } from '@rivus/estela-schema'
-import type { ResolvedSession, LoadedTrace } from './trace-store-types.ts'
+import type { ResolvedSession, LoadedTrace } from './types.ts'
 import type { FileStamp } from './source-check.ts'
 import { fingerprints, stampFiles, stampWatchFiles } from './source-check.ts'
 import { withoutOriginals, type Reloadable } from './original-reload.ts'

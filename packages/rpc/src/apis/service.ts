@@ -1,5 +1,5 @@
-import type { ListSessionsQuery, ListSessionsResult } from '../list-types.ts'
-import type { TraceStore } from '../trace-store.ts'
+import type { ListSessionsQuery, ListSessionsResult } from '../sessions/list-state.ts'
+import type { TraceStore } from '../store/trace-store.ts'
 import type { ExportReportInput, ExportReportResult, ReportSource } from './report.ts'
 import type { TraceFollowSource } from './trace-follow.ts'
 

@@ -1,10 +1,10 @@
 import type { EventOf, Trace } from '@rivus/estela-schema'
-import type { ReportInput } from './report.ts'
+import type { ReportInput } from './build.ts'
 import { cloneDeepWith } from 'es-toolkit/object'
 import { describe, expect, it } from 'vite-plus/test'
-import { fixture, HOME, redact, storeOf } from '../testing/store-fixture.ts'
-import { loadedReport } from './report.ts'
-import { TraceStore } from './trace-store.ts'
+import { fixture, HOME, redact, storeOf } from '../../test/support/store-fixture.ts'
+import { loadedReport } from './build.ts'
+import { TraceStore } from '../store/trace-store.ts'
 
 /** A report of the session `a` as the store has it loaded, with the fixture's redaction unless `options` names one. */
 const reportOf = (store: TraceStore, options: Partial<ReportInput> = {}) =>

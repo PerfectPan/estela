@@ -1,9 +1,9 @@
 import type { RpcDefinitionsToFunctionsWithNamespace } from 'devframe/rpc'
-import type { ServerServices } from './functions/service.ts'
-import { createListSessions } from './functions/list-sessions.ts'
-import { createExportReport, createReportTrace } from './functions/report.ts'
-import { createFollowTrace } from './functions/trace-follow.ts'
-import { createTraceFunctions } from './functions/trace-view.ts'
+import type { ServerServices } from './apis/service.ts'
+import { createListSessions } from './apis/list-sessions.ts'
+import { createExportReport, createReportTrace } from './apis/report.ts'
+import { createFollowTrace } from './apis/trace-follow.ts'
+import { createTraceFunctions } from './apis/trace-view.ts'
 
 export const NAMESPACE = 'estela'
 
@@ -33,16 +33,17 @@ export {
   type ExportReportInput,
   type ExportReportResult,
   type ReportSource,
-} from './functions/report.ts'
-export type { ServerServices } from './functions/service.ts'
-export { LOAD_PROGRESS_CHANNEL, SUBSCRIBE_GRACE_MS, type LoadTraceResult } from './functions/trace-view.ts'
+} from './apis/report.ts'
+export type { ServerServices } from './apis/service.ts'
+export { SUBSCRIBE_GRACE_MS } from './apis/stream-lifecycle.ts'
+export { LOAD_PROGRESS_CHANNEL, type LoadTraceResult } from './apis/trace-view.ts'
 export {
   TRACE_FOLLOW_CHANNEL,
   type FollowTraceResult,
   type TraceFollowEvent,
   type TraceFollowHandle,
   type TraceFollowSource,
-} from './functions/trace-follow.ts'
+} from './apis/trace-follow.ts'
 export {
   emptySessionsSignal,
   SESSIONS_STATE,
@@ -52,9 +53,9 @@ export {
   type SessionError,
   type SessionListRow,
   type SessionsSignal,
-} from './list-types.ts'
-export { createSessionPublisher, type SessionPublisher } from './publish.ts'
-export { buildReport, loadedReport, type ReportLocale, type ReportSettings, type ReportTrace } from './report.ts'
+} from './sessions/list-state.ts'
+export { createSessionPublisher, type SessionPublisher } from './sessions/publisher.ts'
+export { buildReport, loadedReport, type ReportLocale, type ReportSettings, type ReportTrace } from './report/build.ts'
 export {
   CURRENT_TRACE_ID,
   type EventRead,
@@ -77,8 +78,8 @@ export {
   type TraceViewAppend,
   type TraceViewResult,
   type WatchedTarget,
-} from './trace-store.ts'
-export { TraceIds } from './trace-ids.ts'
+} from './store/trace-store.ts'
+export { TraceIds } from './trace/ids.ts'
 
 declare module 'devframe' {
   interface DevframeRpcServerFunctions extends RpcDefinitionsToFunctionsWithNamespace<
