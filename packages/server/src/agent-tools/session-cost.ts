@@ -12,7 +12,7 @@ import {
   type TracePricing,
   type UnpricedReason,
 } from '@rivus/estela-kernel'
-import type { TraceIds } from '@rivus/estela-rpc'
+import type { TraceIds } from '@rivus/estela-core'
 import {
   FIELD_CHARS,
   iso,

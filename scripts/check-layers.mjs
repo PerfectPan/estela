@@ -9,9 +9,10 @@ import process from 'node:process'
 const FIELDS = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']
 const KERNEL = '@rivus/estela-kernel'
 const SCHEMA = '@rivus/estela-schema'
+const CORE_PKG = '@rivus/estela-core'
 const RPC = '@rivus/estela-rpc'
 const KIT = '@rivus/agent-kit'
-const CORE = [RPC, KERNEL, SCHEMA]
+const SHARED = [RPC, CORE_PKG, KERNEL, SCHEMA]
 
 const SERVER = '@rivus/estela-server'
 const WEB = '@rivus/estela-web'
@@ -21,15 +22,16 @@ const ALLOW = {
   // The server reads sessions through the kit; the CLI imports only its redact and node entries at runtime, and the
   // kernel only the import-free /cost and /cost/prices. oxlint (root vite.config.ts) enforces type-only imports
   // everywhere else.
-  '@rivus/estela': [KIT, SERVER, WEB, RUNTIME_NODE, ...CORE],
-  '@rivus/dsh-estela': [SERVER, WEB, KIT, RPC, SCHEMA],
-  [SERVER]: [KIT, RUNTIME_NODE, ...CORE],
-  [WEB]: [KIT, ...CORE],
+  '@rivus/estela': [KIT, SERVER, WEB, RUNTIME_NODE, ...SHARED],
+  '@rivus/dsh-estela': [SERVER, WEB, KIT, CORE_PKG, SCHEMA],
+  [SERVER]: [KIT, RUNTIME_NODE, ...SHARED],
+  [WEB]: [KIT, ...SHARED],
   // Tests the packed tarball from outside; it depends on no workspace package.
   '@rivus/estela-e2e': [],
   // The site runs the built CLI to write its live demo report; it imports no workspace code.
   '@rivus/estela-site': ['@rivus/estela'],
-  [RPC]: [KIT, KERNEL, SCHEMA],
+  [RPC]: [KIT, CORE_PKG, KERNEL, SCHEMA],
+  [CORE_PKG]: [KIT, KERNEL, SCHEMA],
   [RUNTIME_NODE]: [KIT, KERNEL, SCHEMA],
   [KERNEL]: [KIT, SCHEMA],
   [SCHEMA]: [KIT],

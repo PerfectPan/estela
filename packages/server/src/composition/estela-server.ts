@@ -1,4 +1,5 @@
-import type { ReportTrace, ResolvedSession, ServerServices, TraceStore } from '@rivus/estela-rpc'
+import type { ReportTrace, ResolvedSession, TraceStore } from '@rivus/estela-core'
+import type { ServerServices } from '@rivus/estela-rpc'
 import type { Trace } from '@rivus/estela-schema'
 import type { SessionTarget } from '@rivus/agent-kit/transcript'
 import type { DevframeDefinition } from 'devframe'

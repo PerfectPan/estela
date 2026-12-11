@@ -1,4 +1,5 @@
-import type { TraceFollowEvent, TraceViewAppend, TraceViewResult } from '@rivus/estela-rpc'
+import type { TraceViewAppend, TraceViewResult } from '@rivus/estela-core'
+import type { TraceFollowEvent } from '@rivus/estela-rpc'
 import { createSignal } from 'solid-js'
 import { messageOf } from '@/lib/error-message.ts'
 import { NoLogError } from './load-errors.ts'
@@ -16,7 +17,7 @@ function isAppendDelta(value: TraceViewResult | TraceViewAppend): value is Trace
   return 'baseRevision' in value
 }
 
-/** Local equivalent of `applyTraceDelta` in `@rivus/estela-rpc` (the web app imports only RPC types). */
+/** Local equivalent of `applyTraceDelta` in `@rivus/estela-core` (the web app imports only its types). */
 function applyTraceAppend(current: TraceViewResult, delta: TraceViewAppend): TraceViewResult {
   return {
     traceId: delta.traceId || current.traceId,

@@ -1,4 +1,5 @@
-import type { TraceFollowEvent, TraceRefreshResult, TraceViewAppend, WatchedTarget } from '@rivus/estela-rpc'
+import type { TraceRefreshResult, TraceViewAppend, WatchedTarget } from '@rivus/estela-core'
+import type { TraceFollowEvent } from '@rivus/estela-rpc'
 import { EventEmitter } from 'node:events'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { createSessionWatcher, type WatchableTraceStore, type WatchFactory } from './session-watcher.ts'

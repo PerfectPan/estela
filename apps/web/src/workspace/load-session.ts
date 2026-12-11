@@ -1,14 +1,6 @@
 import type { SessionSummary } from '@rivus/agent-kit/transcript'
-import type {
-  EventDetail,
-  FollowTraceResult,
-  LoadProgress,
-  LoadTraceResult,
-  ReportTrace,
-  TraceFollowEvent,
-  TraceViewAppend,
-  TraceViewResult,
-} from '@rivus/estela-rpc'
+import type { EventDetail, LoadProgress, ReportTrace, TraceViewAppend, TraceViewResult } from '@rivus/estela-core'
+import type { FollowTraceResult, LoadTraceResult, TraceFollowEvent } from '@rivus/estela-rpc'
 import type { Trace } from '@rivus/estela-schema'
 import { createSignal, onCleanup } from 'solid-js'
 import { messageOf } from '@/lib/error-message.ts'

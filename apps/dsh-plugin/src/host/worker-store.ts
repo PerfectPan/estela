@@ -1,5 +1,5 @@
 import { Worker } from 'node:worker_threads'
-import type { LoadHandle, ResolvedSession } from '@rivus/estela-rpc/trace-store'
+import type { LoadHandle, ResolvedSession } from '@rivus/estela-core'
 import * as z from 'zod/mini'
 import type { EventDetailPayload, TraceViewPayload } from '../contract/view-codec.ts'
 import {

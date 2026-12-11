@@ -1,6 +1,6 @@
 import type { Trace } from '@rivus/estela-schema'
 import { snapshotPricing } from '@rivus/estela-kernel'
-import { TraceIds } from '@rivus/estela-rpc'
+import { TraceIds } from '@rivus/estela-core'
 import { describe, expect, it } from 'vite-plus/test'
 import { jsonChars, RESULT_CHARS } from './bounds.ts'
 import { sessionCost } from './session-cost.ts'

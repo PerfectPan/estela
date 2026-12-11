@@ -1,5 +1,6 @@
 import type { IndexSummary, SessionIndex } from '@rivus/estela-runtime-node'
-import type { AgentListEntry, ListSessionsResult, ResolvedSession, SessionsSignal } from '@rivus/estela-rpc'
+import type { ResolvedSession } from '@rivus/estela-core'
+import type { AgentListEntry, ListSessionsResult, SessionsSignal } from '@rivus/estela-rpc'
 import type { Trace } from '@rivus/estela-schema'
 import { sessionAdapterHome, type SessionAdapter, type SessionAdapters } from '@rivus/agent-kit/sessions'
 import { SESSION_SUMMARY_VERSION, type SessionTarget } from '@rivus/agent-kit/transcript'

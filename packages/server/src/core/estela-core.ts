@@ -1,4 +1,4 @@
-import type { ResolvedSession, TraceStore } from '@rivus/estela-rpc/trace-store'
+import type { ResolvedSession, TraceStore } from '@rivus/estela-core'
 import type { Trace } from '@rivus/estela-schema'
 import type { ShellPlatform } from '../sessions/load-session.ts'
 import type { Redactor } from '../sessions/redaction.ts'

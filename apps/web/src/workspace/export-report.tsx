@@ -6,7 +6,7 @@ import { messageOf } from '@/lib/error-message.ts'
 import { formatBytes, formatNumber } from '@/lib/format.ts'
 import { scopedClient } from '@/shell/client.ts'
 
-/** Must match `REPORT_MAX_EVENTS` and `REPORT_MAX_BYTES` in `@rivus/estela-rpc`. */
+/** Must match `REPORT_MAX_EVENTS` and `REPORT_MAX_BYTES` in `@rivus/estela-core`. */
 const MAX_EVENTS = 2000
 const MAX_BYTES = 20 * 1000 * 1000
 

@@ -1,7 +1,7 @@
 import type { TranscriptEventKind } from '@rivus/agent-kit/transcript'
 import type { Trace, TraceEvent } from '@rivus/estela-schema'
 import { mainAgentId, projectRequests, projectTurns, type RequestEntry } from '@rivus/estela-kernel'
-import type { TraceIds } from '@rivus/estela-rpc'
+import type { TraceIds } from '@rivus/estela-core'
 import {
   FIELD_CHARS,
   iso,

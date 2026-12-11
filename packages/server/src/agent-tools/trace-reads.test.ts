@@ -1,7 +1,7 @@
 import type { EventOf, Trace } from '@rivus/estela-schema'
 import { redact, redactText } from '@rivus/agent-kit/redact'
 import { describe, expect, expectTypeOf, it } from 'vite-plus/test'
-import { TraceIds } from '@rivus/estela-rpc'
+import { TraceIds } from '@rivus/estela-core'
 import { type CutPath } from './bounds.ts'
 import {
   listRequests,

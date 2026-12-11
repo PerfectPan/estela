@@ -2,8 +2,8 @@ import type { ContextSlot, ContextSlotName, ReconstructResult, Trace, TraceEvent
 import { describe, expect, expectTypeOf, it } from 'vite-plus/test'
 import { type CutPath, jsonChars, RESULT_CHARS } from './bounds.ts'
 import { eventResult, type EventResult, surfaceResult, type SurfaceResult } from './event-read.ts'
-import type { EventDetail } from '@rivus/estela-rpc'
-import { TraceIds } from '@rivus/estela-rpc'
+import type { EventDetail } from '@rivus/estela-core'
+import { TraceIds } from '@rivus/estela-core'
 
 function userEvent(id: string, text: string, seq = 0): TraceEvent {
   return {

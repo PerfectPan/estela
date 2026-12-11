@@ -5,25 +5,24 @@
   "version": "0.0.0",
   "license": "GPL-3.0-only",
   "exports": {
-    ".": "./src/index.ts",
-    "./trace-store": "./src/store/trace-store.ts"
+    ".": "./src/index.ts"
   },
   "scripts": {
     "build": "tsc --noEmit",
-    "lint": "vp lint src test vite.config.ts 2>&1",
+    "lint": "vp lint src vite.config.ts 2>&1",
     "test": "vp test 2>&1",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@rivus/estela-kernel": "workspace:*",
+    "@rivus/estela-core": "workspace:*",
     "@rivus/estela-schema": "workspace:*",
     "devframe": "catalog:",
-    "es-toolkit": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {
     "@perfectpan/lint-config": "catalog:",
     "@rivus/agent-kit": "catalog:",
+    "@rivus/estela-kernel": "workspace:*",
     "@types/node": "catalog:",
     "typescript": "catalog:",
     "vite-plus": "catalog:"

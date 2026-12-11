@@ -1,5 +1,5 @@
 import type { SessionSummary } from '@rivus/agent-kit/transcript'
-import type { ReportTrace } from '@rivus/estela-rpc'
+import type { ReportTrace } from '@rivus/estela-core'
 import { firstIssue, traceEventSchema, traceSchema } from '@rivus/estela-schema'
 import * as z from 'zod/mini'
 import { LOCALES } from '@/i18n/locale.ts'

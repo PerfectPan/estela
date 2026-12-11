@@ -94,13 +94,31 @@ export default {
         },
       },
       {
-        // No Node built-ins in the browser-safe core outside tests.
+        // No Node built-ins in the browser-safe packages outside tests; core also stays free of DevFrame.
         files: ['packages/schema/src/**/*.{ts,mts,cts,tsx}', 'packages/rpc/src/**/*.{ts,mts,cts,tsx}'],
         excludeFiles: ['**/*.test.{ts,mts,cts,tsx}'],
         rules: {
           'no-restricted-imports': [
             'error',
             { paths: nodeBuiltins, patterns: [{ group: ['node:*', 'node:*/**'] }, agentKitTypesOnly] },
+          ],
+          'no-restricted-globals': ['error', 'process', 'Buffer'],
+        },
+      },
+      {
+        files: ['packages/core/src/**/*.{ts,mts,cts,tsx}'],
+        excludeFiles: ['**/*.test.{ts,mts,cts,tsx}'],
+        rules: {
+          'no-restricted-imports': [
+            'error',
+            {
+              paths: nodeBuiltins,
+              patterns: [
+                { group: ['node:*', 'node:*/**'] },
+                { group: ['devframe', 'devframe/**'], message: 'packages/core must stay DevFrame-free.' },
+                agentKitTypesOnly,
+              ],
+            },
           ],
           'no-restricted-globals': ['error', 'process', 'Buffer'],
         },
@@ -117,22 +135,18 @@ export default {
         },
       },
       {
-        // Keep the DevFrame-free core and its store free of DevFrame, the session catalog (which reaches
-        // `node:sqlite` through the session index), and the root `@rivus/estela-rpc` barrel (which imports
-        // DevFrame at top level).
+        // Keep the DevFrame-free server core and its store free of DevFrame, `@rivus/estela-rpc`,
+        // and the session catalog (which reaches `node:sqlite` through the session index).
         files: ['packages/server/src/core/**/*.{ts,mts,cts,tsx}', 'packages/server/src/store/**/*.{ts,mts,cts,tsx}'],
         rules: {
           'no-restricted-imports': [
             'error',
             {
-              paths: [
-                {
-                  name: '@rivus/estela-rpc',
-                  message:
-                    'Import from @rivus/estela-rpc/trace-store instead so the DevFrame-free core never reaches the RPC barrel.',
-                },
-              ],
               patterns: [
+                {
+                  group: ['@rivus/estela-rpc', '@rivus/estela-rpc/**'],
+                  message: 'Import from @rivus/estela-core instead so the DevFrame-free core never reaches RPC.',
+                },
                 {
                   group: ['devframe', 'devframe/**'],
                   message: 'packages/server/src/core and store must not import devframe.',
@@ -147,7 +161,7 @@ export default {
         },
       },
       {
-        // The dsh plugin's host half must not pull in DevFrame or the root server/rpc barrels,
+        // The dsh plugin's host half must not pull in DevFrame, `@rivus/estela-rpc`, or the root server barrel,
         // and keeps @rivus/agent-kit type-only.
         files: ['apps/dsh-plugin/src/host/**/*.{ts,mts,cts,tsx}'],
         rules: {
@@ -159,13 +173,13 @@ export default {
                   name: '@rivus/estela-server',
                   message: 'Import from @rivus/estela-server/core instead so the dsh host stays DevFrame-free.',
                 },
-                {
-                  name: '@rivus/estela-rpc',
-                  message: 'Import from @rivus/estela-rpc/trace-store instead so the dsh host stays DevFrame-free.',
-                },
               ],
               patterns: [
                 agentKitTypesOnly,
+                {
+                  group: ['@rivus/estela-rpc', '@rivus/estela-rpc/**'],
+                  message: 'Import from @rivus/estela-core instead so the dsh host stays DevFrame-free.',
+                },
                 {
                   group: ['devframe', 'devframe/**'],
                   message: 'apps/dsh-plugin/src/host must not import devframe.',

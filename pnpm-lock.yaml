@@ -270,12 +270,12 @@ importers:
       '@rivus/agent-kit':
         specifier: 'catalog:'
         version: 0.30.0(@modelcontextprotocol/server@2.4.0)
+      '@rivus/estela-core':
+        specifier: workspace:*
+        version: link:../../packages/core
       '@rivus/estela-kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@rivus/estela-rpc':
-        specifier: workspace:*
-        version: link:../../packages/rpc
       '@rivus/estela-runtime-node':
         specifier: workspace:*
         version: link:../../packages/runtime-node
@@ -318,9 +318,9 @@ importers:
       '@playwright/test':
         specifier: 'catalog:'
         version: 1.65.1
-      '@rivus/estela-rpc':
+      '@rivus/estela-core':
         specifier: workspace:*
-        version: link:../../packages/rpc
+        version: link:../../packages/core
       '@rivus/estela-schema':
         specifier: workspace:*
         version: link:../../packages/schema
@@ -481,6 +481,9 @@ importers:
       '@kobalte/core':
         specifier: ^0.13.14
         version: 0.13.15(solid-js@1.9.20)
+      '@rivus/estela-core':
+        specifier: workspace:*
+        version: link:../../packages/core
       '@rivus/estela-kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -546,6 +549,37 @@ importers:
         specifier: 'catalog:'
         version: 1.8.0(@types/node@24.19.4)(@vitest/ui@5.1.1)(esbuild@0.28.2)(happy-dom@21.0.4)(jiti@2.7.0)(playwright@1.65.1)(typescript@7.0.2)(yaml@2.9.1)
 
+  packages/core:
+    dependencies:
+      '@rivus/estela-kernel':
+        specifier: workspace:*
+        version: link:../kernel
+      '@rivus/estela-schema':
+        specifier: workspace:*
+        version: link:../schema
+      es-toolkit:
+        specifier: 'catalog:'
+        version: 1.53.2
+    devDependencies:
+      '@perfectpan/lint-config':
+        specifier: 'catalog:'
+        version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/b007df94b7436e9d2c2f6cd0a7059d036a141ce8(jscpd@5.4.3)(knip@6.48.0)(oxfmt@0.79.0(vite-plus@1.8.0(@types/node@24.19.4)(@vitest/ui@5.1.1)(esbuild@0.28.2)(happy-dom@21.0.4)(jiti@2.7.0)(playwright@1.65.1)(typescript@7.0.2)(yaml@2.9.1)))(oxlint@1.94.0(vite-plus@1.8.0(@types/node@24.19.4)(@vitest/ui@5.1.1)(esbuild@0.28.2)(happy-dom@21.0.4)(jiti@2.7.0)(playwright@1.65.1)(typescript@7.0.2)(yaml@2.9.1)))(typescript@7.0.2)(vite-plus@1.8.0(@types/node@24.19.4)(@vitest/ui@5.1.1)(esbuild@0.28.2)(happy-dom@21.0.4)(jiti@2.7.0)(playwright@1.65.1)(typescript@7.0.2)(yaml@2.9.1))
+      '@rivus/agent-kit':
+        specifier: 'catalog:'
+        version: 0.30.0(@modelcontextprotocol/server@2.4.0)
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.19.4
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.8.0(@types/node@24.19.4)(@vitest/ui@5.1.1)(esbuild@0.28.2)(happy-dom@21.0.4)(jiti@2.7.0)(playwright@1.65.1)(typescript@7.0.2)(yaml@2.9.1)
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.7
+
   packages/kernel:
     dependencies:
       '@rivus/agent-kit':
@@ -576,18 +610,15 @@ importers:
 
   packages/rpc:
     dependencies:
-      '@rivus/estela-kernel':
+      '@rivus/estela-core':
         specifier: workspace:*
-        version: link:../kernel
+        version: link:../core
       '@rivus/estela-schema':
         specifier: workspace:*
         version: link:../schema
       devframe:
         specifier: 'catalog:'
         version: 1.4.0(@devframes/agentic@1.4.0)(cac@7.1.1)(srvx@1.0.8)
-      es-toolkit:
-        specifier: 'catalog:'
-        version: 1.53.2
       zod:
         specifier: 'catalog:'
         version: 4.6.7
@@ -598,6 +629,9 @@ importers:
       '@rivus/agent-kit':
         specifier: 'catalog:'
         version: 0.30.0(@modelcontextprotocol/server@2.4.0)
+      '@rivus/estela-kernel':
+        specifier: workspace:*
+        version: link:../kernel
       '@types/node':
         specifier: 'catalog:'
         version: 24.19.4
@@ -663,6 +697,9 @@ importers:
       '@rivus/agent-kit':
         specifier: 'catalog:'
         version: 0.30.0(@modelcontextprotocol/server@2.4.0)
+      '@rivus/estela-core':
+        specifier: workspace:*
+        version: link:../core
       '@rivus/estela-kernel':
         specifier: workspace:*
         version: link:../kernel

@@ -1,5 +1,5 @@
 import { createNodePlatform } from '@rivus/agent-kit/node'
-import { CURRENT_TRACE_ID } from '@rivus/estela-rpc/trace-store'
+import { CURRENT_TRACE_ID } from '@rivus/estela-core'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'

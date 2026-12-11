@@ -1,4 +1,5 @@
-import type { ReportTrace, TraceFollowEvent, TraceViewAppend, TraceViewResult } from '@rivus/estela-rpc'
+import type { ReportTrace, TraceViewAppend, TraceViewResult } from '@rivus/estela-core'
+import type { TraceFollowEvent } from '@rivus/estela-rpc'
 import type { Trace } from '@rivus/estela-schema'
 import type { LoadClient } from './load-session.ts'
 import { createRoot } from 'solid-js'
