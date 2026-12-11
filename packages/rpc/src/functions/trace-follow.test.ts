@@ -2,7 +2,7 @@ import type { StreamSink } from 'devframe/utils/streaming-channel'
 import { createStreamSink } from 'devframe/utils/streaming-channel'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { createReportSource, createServerFunctions, SUBSCRIBE_GRACE_MS } from '../index.ts'
-import { TraceStore } from '../trace-store.ts'
+import { TraceStore } from '../store/trace-store.ts'
 import {
   createFollowTrace,
   TRACE_FOLLOW_CHANNEL,

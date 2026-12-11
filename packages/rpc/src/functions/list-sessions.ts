@@ -1,4 +1,4 @@
-import type { ListSessionsQuery, ListSessionsResult } from '../list-types.ts'
+import type { ListSessionsQuery, ListSessionsResult } from '../sessions/list-state.ts'
 import type { ServerServices } from './service.ts'
 import { defineRpcFunction } from 'devframe'
 import * as z from 'zod/mini'

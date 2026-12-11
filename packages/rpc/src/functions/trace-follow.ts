@@ -1,9 +1,10 @@
 import type { RpcStreamingChannel, RpcStreamingChannelOptions } from 'devframe'
-import type { TraceViewAppend } from '../trace-delta.ts'
+import type { TraceViewAppend } from '../trace/view-delta.ts'
+import type { RpcSessionContext } from './stream-lifecycle.ts'
 import { createDefineWrapperWithContext } from 'devframe/rpc'
 import * as z from 'zod/mini'
 import { parseInput } from './parse-input.ts'
-import { bindStreamLifecycle, ownerOf, type RpcSessionContext } from './trace-view.ts'
+import { bindStreamLifecycle, ownerOf } from './stream-lifecycle.ts'
 
 /** Streaming channel for live session follow updates (bare name; DevFrame prefixes the namespace). */
 export const TRACE_FOLLOW_CHANNEL = 'trace-follow'

@@ -1,6 +1,6 @@
 import type { EventOf, Trace } from '@rivus/estela-schema'
 import { describe, expect, it } from 'vite-plus/test'
-import { fixture, redact, storeOf } from '../testing/store-fixture.ts'
+import { fixture, redact, storeOf } from '../../test/support/store-fixture.ts'
 
 describe('TraceStore id lookup', () => {
   it('resolves an id once, so a recorded id that merely looks like an alias names its own event', async () => {

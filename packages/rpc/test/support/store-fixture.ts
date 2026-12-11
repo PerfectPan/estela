@@ -1,8 +1,8 @@
 import type { Trace, TraceEvent } from '@rivus/estela-schema'
-import type { LoadedTrace, TraceStoreDeps } from '../src/trace-store.ts'
+import type { LoadedTrace, TraceStoreDeps } from '../../src/store/trace-store.ts'
 import { cloneDeepWith } from 'es-toolkit/object'
 import * as z from 'zod/mini'
-import { TraceStore } from '../src/trace-store.ts'
+import { TraceStore } from '../../src/store/trace-store.ts'
 
 const encoder = new TextEncoder()
 

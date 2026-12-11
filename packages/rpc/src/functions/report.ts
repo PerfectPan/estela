@@ -1,7 +1,7 @@
-import type { ReportLocale, ReportTrace } from '../report.ts'
+import type { ReportLocale, ReportTrace } from '../report/build.ts'
 import { defineRpcFunction } from 'devframe'
 import * as z from 'zod/mini'
-import { REPORT_LOCALES } from '../report.ts'
+import { REPORT_LOCALES } from '../report/build.ts'
 import { parseInput } from './parse-input.ts'
 
 export interface ExportReportInput {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { fixture, storeOf } from '../testing/store-fixture.ts'
+import { fixture, storeOf } from '../../test/support/store-fixture.ts'
 
 // Needs `--expose-gc`; `vite.config.ts` passes it to the test workers.
 const gc = (globalThis as { gc?: () => void }).gc

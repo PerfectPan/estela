@@ -1,6 +1,6 @@
 import type { SessionFs } from '@rivus/estela-kernel'
-import type { TraceCache, TraceEntry } from './trace-cache.ts'
-import type { LoadedTrace, LoadHandle, LoadOpts, LoadProgress, ResolvedSession } from './trace-store-types.ts'
+import type { TraceCache, TraceEntry } from './cache.ts'
+import type { LoadedTrace, LoadHandle, LoadOpts, LoadProgress, ResolvedSession } from './types.ts'
 import { stampsMatch } from './source-check.ts'
 
 /** What a hold needs. It does not reach the loaded trace, so an evicted trace can be collected. */

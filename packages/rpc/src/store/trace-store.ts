@@ -14,20 +14,20 @@ import type {
   TraceStoreDeps,
   TraceViewResult,
   WatchedTarget,
-} from './trace-store-types.ts'
-import { VIEW_BYTES } from './trace-store-types.ts'
+} from './types.ts'
+import { VIEW_BYTES } from './types.ts'
 import { fitView, fold, reconstruct, summaryOf } from '@rivus/estela-kernel'
-import { TraceCache, unavailableLanesOf, watchedFilesOf, type TraceEntry } from './trace-cache.ts'
+import { TraceCache, TraceIdMaps, unavailableLanesOf, watchedFilesOf, type TraceEntry } from './cache.ts'
 import {
   viewAppendSince,
   type TraceRefreshResult,
   type TraceRefreshUpdate,
   type TraceViewAppend,
-} from './trace-delta.ts'
-import { LoadCancelledError, SnapshotChangedError, TraceLoads } from './trace-loads.ts'
-import { snapshotOf, TraceRefresher } from './trace-refresh.ts'
+} from '../trace/view-delta.ts'
+import { LoadCancelledError, SnapshotChangedError, TraceLoads } from './loads.ts'
+import { snapshotOf, TraceRefresher } from './refresh.ts'
 import { checkedOriginal, watchStampsMatch } from './source-check.ts'
-import { TraceIdMaps, type TraceIds } from './trace-ids.ts'
+import type { TraceIds } from '../trace/ids.ts'
 import { canonicalRecord, compressedRecord, reloadOnce, reloadShared } from './original-reload.ts'
 
 export type {

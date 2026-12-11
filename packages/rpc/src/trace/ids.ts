@@ -1,6 +1,5 @@
 import type { ReconstructResult, Trace, TraceEvent } from '@rivus/estela-schema'
 import { mainAgentId } from '@rivus/estela-kernel'
-import type { TraceRedaction } from './trace-store-types.ts'
 
 /**
  * A recorded id shown as written: letters, digits, `_`, `.`, `:`, and `-`, at most 128 characters,
@@ -166,30 +165,5 @@ export class TraceIds {
       visibleIds: this.events(result.visibleIds),
       ...(result.removedIds === undefined ? {} : { removedIds: this.events(result.removedIds) }),
     }
-  }
-}
-
-/**
- * The `TraceIds` of each loaded trace a reader sends, built once per trace and redaction: the reader's own, or
- * one a caller names. Without a redaction there are none: ids are sent as recorded and looked up as recorded.
- */
-export class TraceIdMaps {
-  private readonly maps = new Map<TraceRedaction | undefined, WeakMap<Trace, TraceIds>>()
-
-  of(trace: Trace, redact: TraceRedaction | undefined): TraceIds | undefined {
-    if (!redact) {
-      return undefined
-    }
-    let traces = this.maps.get(redact)
-    if (!traces) {
-      traces = new WeakMap<Trace, TraceIds>()
-      this.maps.set(redact, traces)
-    }
-    let ids = traces.get(trace)
-    if (!ids) {
-      ids = new TraceIds(trace, id => redact.text(id) === id)
-      traces.set(trace, ids)
-    }
-    return ids
   }
 }

@@ -1,8 +1,8 @@
-import type { ListSessionsQuery } from '../list-types.ts'
+import type { ListSessionsQuery } from '../sessions/list-state.ts'
 import type { ExportReportInput } from './report.ts'
 import { describe, expect, it } from 'vite-plus/test'
 import * as z from 'zod/mini'
-import { fixture, storeOf } from '../../testing/store-fixture.ts'
+import { fixture, storeOf } from '../../test/support/store-fixture.ts'
 import { createReportFunctions, createReportSource, createServerFunctions } from '../index.ts'
 
 /**

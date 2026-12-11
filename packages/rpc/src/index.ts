@@ -35,7 +35,8 @@ export {
   type ReportSource,
 } from './functions/report.ts'
 export type { ServerServices } from './functions/service.ts'
-export { LOAD_PROGRESS_CHANNEL, SUBSCRIBE_GRACE_MS, type LoadTraceResult } from './functions/trace-view.ts'
+export { SUBSCRIBE_GRACE_MS } from './functions/stream-lifecycle.ts'
+export { LOAD_PROGRESS_CHANNEL, type LoadTraceResult } from './functions/trace-view.ts'
 export {
   TRACE_FOLLOW_CHANNEL,
   type FollowTraceResult,
@@ -52,9 +53,9 @@ export {
   type SessionError,
   type SessionListRow,
   type SessionsSignal,
-} from './list-types.ts'
-export { createSessionPublisher, type SessionPublisher } from './publish.ts'
-export { buildReport, loadedReport, type ReportLocale, type ReportSettings, type ReportTrace } from './report.ts'
+} from './sessions/list-state.ts'
+export { createSessionPublisher, type SessionPublisher } from './sessions/publisher.ts'
+export { buildReport, loadedReport, type ReportLocale, type ReportSettings, type ReportTrace } from './report/build.ts'
 export {
   CURRENT_TRACE_ID,
   type EventRead,
@@ -77,8 +78,8 @@ export {
   type TraceViewAppend,
   type TraceViewResult,
   type WatchedTarget,
-} from './trace-store.ts'
-export { TraceIds } from './trace-ids.ts'
+} from './store/trace-store.ts'
+export { TraceIds } from './trace/ids.ts'
 
 declare module 'devframe' {
   interface DevframeRpcServerFunctions extends RpcDefinitionsToFunctionsWithNamespace<

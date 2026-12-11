@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import type { Trace, TraceEvent } from '@rivus/estela-schema'
 import { afterEach, describe, expect, it } from 'vite-plus/test'
 import * as z from 'zod/mini'
-import { deferred } from '../testing/store-fixture.ts'
+import { deferred } from './support/store-fixture.ts'
 import {
   LoadCancelledError,
   SnapshotChangedError,
@@ -12,7 +12,7 @@ import {
   type FileStamp,
   type ResolvedSession,
   type TraceStoreDeps,
-} from './trace-store.ts'
+} from '../src/store/trace-store.ts'
 
 const dirs: string[] = []
 const encoder = new TextEncoder()
