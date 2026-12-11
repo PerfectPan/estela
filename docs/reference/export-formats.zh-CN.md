@@ -1,10 +1,10 @@
 > 中文阅读版。以英文原文 docs/reference/export-formats.md 为准。
 
-<!-- source-blob: 0c2bdf4f24af9b57dbfb0b77e7f34eefe95b8122 -->
+<!-- source-blob: cd58037e9225b3bdee414c63732c52a17743f47b -->
 
 # 导出格式
 
-读者对象：使用其他工具读取 Estela 导出文件的人，或修改导出代码的人。本文档列出 `estela export-atif` 和 `estela export-otlp` 如何将会话映射到各自格式。对应代码为 `packages/kernel/src/export-atif.ts`、`export-atif-steps.ts` 和 `export-otlp.ts`；命令运行方式见[报告与导出](../guide/exports.zh-CN.md)。
+读者对象：使用其他工具读取 Estela 导出文件的人，或修改导出代码的人。本文档列出 `estela export-atif` 和 `estela export-otlp` 如何将会话映射到各自格式。对应代码为 `packages/kernel/src/export/atif.ts`、`atif-steps.ts` 和 `otlp.ts`；命令运行方式见[报告与导出](../guide/exports.zh-CN.md)。
 
 以下两条规则同时适用于两种格式：
 
@@ -15,8 +15,8 @@
 
 | 格式 | 版本 | 固定位置 | 稳定性 |
 |---|---|---|---|
-| ATIF | `ATIF-v1.8`（[Harbor RFC 0001](https://github.com/harbor-framework/harbor/blob/main/rfcs/0001-trajectory-format.md)） | `export-atif.ts` 中的 `ATIF_SCHEMA_VERSION` | 从 1.0 起纳入 semver 覆盖范围（见[公共接口](public-interface.zh-CN.md)） |
-| OTLP | 携带 `gen-ai-dev/1.42.0-dev` OpenTelemetry GenAI 属性的 OTLP/JSON `ExportTraceServiceRequest` | `export-otlp.ts` 中的 `OTLP_SEMCONV_VERSION` | 实验性：GenAI 语义约定尚未发布正式版，因此当固定版本移动时属性名可能会改变 |
+| ATIF | `ATIF-v1.8`（[Harbor RFC 0001](https://github.com/harbor-framework/harbor/blob/main/rfcs/0001-trajectory-format.md)） | `export/atif.ts` 中的 `ATIF_SCHEMA_VERSION` | 从 1.0 起纳入 semver 覆盖范围（见[公共接口](public-interface.zh-CN.md)） |
+| OTLP | 携带 `gen-ai-dev/1.42.0-dev` OpenTelemetry GenAI 属性的 OTLP/JSON `ExportTraceServiceRequest` | `export/otlp.ts` 中的 `OTLP_SEMCONV_VERSION` | 实验性：GenAI 语义约定尚未发布正式版，因此当固定版本移动时属性名可能会改变 |
 
 采用新的 ATIF 或语义约定版本属于有意变更，会在单独的改动中同步更新版本号常量、本文档以及测试。
 
@@ -98,6 +98,6 @@ OTLP 导出不包含费用：固定版本的语义约定未定义费用属性。
 
 ## 检查
 
-- `packages/kernel/src/export-atif.test.ts`、`export-atif-cost.test.ts` 和 `export-otlp.test.ts` 在合成 trace 上测试映射逻辑。
+- `packages/kernel/src/export/atif.test.ts`、`atif-cost.test.ts` 和 `otlp.test.ts` 在合成 trace 上测试映射逻辑。
 - `apps/cli/src/export/write-export.test.ts` 在 CI 中对示例 trace 和夹具会话执行导出，并通过结构化 ATIF 检查。`apps/cli/src/export/write-export-otlp.test.ts` 与 `write-json.test.ts` 在示例 trace 以及每个已注册代理的一致性测试夹具上校验 OTLP 文件的字节与一次 `JSON.stringify(redact(toOtlp(trace)), null, 2)` 的结果完全一致（脱敏与原样两种模式），验证暂存写入的失败语义，并保证写出是逐片段进行的：只要单个序列化叶节点未超限，整体超过 V8 单字符串上限的文档也能导出。
 - `node scripts/validate-exports.mjs` 导出相同夹具并运行 Harbor 的校验器（`python -m harbor.utils.trajectory_validator`，需通过 uv 使用 Python 3.12）。该检查需要联网，仅手动运行，不在 CI 中执行。

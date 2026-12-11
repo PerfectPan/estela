@@ -1,6 +1,6 @@
 import type { EventOf, Trace, TraceEvent } from '@rivus/estela-schema'
 import { describe, expect, it } from 'vite-plus/test'
-import { toAtif } from './export-atif.ts'
+import { toAtif } from './atif.ts'
 
 const SOURCE = { file: 'fixture.jsonl', offset: 0, length: 10, line: 1 }
 

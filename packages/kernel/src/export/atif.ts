@@ -1,8 +1,8 @@
 import type { EventOf, Trace, TraceEvent } from '@rivus/estela-schema'
 import { isPlainObject } from 'es-toolkit'
-import { laneIds, laneOf, mainAgentId, shadowedIn } from './lanes.ts'
-import { priceTrace, type CostTotal, type TraceCost, type TracePricing } from './price-trace.ts'
-import { promptSnapshot } from './prompt-snapshot.ts'
+import { laneIds, laneOf, mainAgentId, shadowedIn } from '../trace/lanes.ts'
+import { priceTrace, type CostTotal, type TraceCost, type TracePricing } from '../cost/price-trace.ts'
+import { promptSnapshot } from '../trace/prompt-snapshot.ts'
 import {
   agentKind,
   attachExtras,
@@ -17,7 +17,7 @@ import {
   type StepDraft,
   type TraceExtras,
   type TrajectoryBuild,
-} from './export-atif-steps.ts'
+} from './atif-steps.ts'
 
 /** ATIF version this projection targets (Harbor RFC 0001); the mapping is listed in `docs/reference/export-formats.md`. */
 export const ATIF_SCHEMA_VERSION = 'ATIF-v1.8' as const

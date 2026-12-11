@@ -1,6 +1,6 @@
 import type { EventOf, Trace, TraceEvent } from '@rivus/estela-schema'
 import { describe, expect, it } from 'vite-plus/test'
-import { toOtlp, type OtlpSpan } from './export-otlp.ts'
+import { toOtlp, type OtlpSpan } from './otlp.ts'
 
 const SOURCE = { file: 'fixture.jsonl', offset: 0, length: 10, line: 1 }
 

@@ -1,8 +1,8 @@
 import type { Trace, TraceEvent, TraceEventPayloads } from '@rivus/estela-schema'
 import { describe, expect, it } from 'vite-plus/test'
-import type { ContextDiff, ContextDiffResult } from './context-diff.ts'
-import { diffContext } from './context-diff.ts'
-import { toView } from './view.ts'
+import type { ContextDiff, ContextDiffResult } from './diff.ts'
+import { diffContext } from './diff.ts'
+import { toView } from '../trace/view.ts'
 
 const source = { file: 'f', offset: 0, length: 1, line: 1 }
 let seq = 0

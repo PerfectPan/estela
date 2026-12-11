@@ -1,4 +1,4 @@
-export { readRange, type SessionFs } from './fs.ts'
+export { readRange, type SessionFs } from './trace/fs.ts'
 export {
   ATIF_SCHEMA_VERSION,
   toAtif,
@@ -11,7 +11,7 @@ export {
   type AtifSubagentRef,
   type AtifToolCall,
   type AtifTrajectory,
-} from './export-atif.ts'
+} from './export/atif.ts'
 export {
   OTLP_SEMCONV_VERSION,
   toOtlp,
@@ -19,7 +19,7 @@ export {
   type OtlpExportTraceRequest,
   type OtlpKeyValue,
   type OtlpSpan,
-} from './export-otlp.ts'
+} from './export/otlp.ts'
 export {
   diffContext,
   type ContextDiff,
@@ -29,17 +29,17 @@ export {
   type SystemDiff,
   type TokenDiff,
   type ToolsDiff,
-} from './context-diff.ts'
-export { fold, summaryOf, type TraceFold } from './fold.ts'
-export { isCanonicalTraceFile } from './load.ts'
-export { mainAgentId } from './lanes.ts'
+} from './context/diff.ts'
+export { fold, summaryOf, type TraceFold } from './projection/fold.ts'
+export { isCanonicalTraceFile } from './trace/load.ts'
+export { mainAgentId } from './trace/lanes.ts'
 export {
   projectLanes,
   projectRequests,
   type LaneMarker,
   type RequestEntry,
   type TimelineLane,
-} from './project-timeline.ts'
+} from './projection/timeline.ts'
 export {
   foldHookRuns,
   hiddenAfterCompaction,
@@ -47,7 +47,7 @@ export {
   type Turn,
   type TurnRow,
   type TurnTotals,
-} from './project-turns.ts'
+} from './projection/turns.ts'
 export {
   costOfEvents,
   priceRequestUsage,
@@ -59,7 +59,7 @@ export {
   type TraceCost,
   type TracePricing,
   type UnpricedReason,
-} from './price-trace.ts'
-export { reconstruct } from './reconstruct.ts'
-export { snapshotPricing } from './snapshot-pricing.ts'
-export { capStrings, fitView, toView, VIEW_BUDGET_BYTES, type FittedView } from './view.ts'
+} from './cost/price-trace.ts'
+export { reconstruct } from './context/reconstruct.ts'
+export { snapshotPricing } from './cost/snapshot-pricing.ts'
+export { capStrings, fitView, toView, VIEW_BUDGET_BYTES, type FittedView } from './trace/view.ts'

@@ -1,6 +1,6 @@
 > 中文阅读版。以英文原文 docs/architecture/overview.md 为准。
 
-<!-- source-blob: ae7c72c36a60efcdecc1a9ef631ded24d300d43f -->
+<!-- source-blob: 7519a1f10060db6580299a58b9b5b2be5f9ffec0 -->
 
 # 架构
 
@@ -83,7 +83,7 @@ dsh plugin (@rivus/dsh-estela inside dsh web)
 
 `reconstruct(trace, eventId)` 在该事件所属的泳道上运行（没有提示词记录的子代理泳道从泳道起点开始其轮次；其系统提示词仅在该泳道记录了它时才计入）。它返回可见 id、被上下文压缩移除的事件、状态为 `present` / `empty` / `unavailable` 的五个槽位（系统提示词、工具、摘要、消息、本轮）——当 trace 包含提示词快照（`type: 'prompt_snapshot'` 的 `system` 事件）时，系统提示词和工具取自该泳道在该事件或之前最新的快照（`slot.recordedBy`）——以及 `tokens[]`，即代理记录的计数及其覆盖的槽位：请求的输入 Token，以及紧随其后的首个请求上的上下文压缩 `postTokens`。它从不估算槽位，也不编造消息。
 
-`diffContext(trace, firstId, secondId)`（`packages/kernel/src/context-diff.ts`）比较同一泳道上两次 `reconstruct` 的结果，从较早事件比较到较晚事件：按槽位列出新增、移除和未变的事件 id（任一侧为 `unavailable` 的槽位不进行比较）、进入和离开上下文的事件、`compacted`（较晚结果的 `removedIds` 减去较早结果中的对应集合：恰好是两者之间由上下文压缩通过 `shadowedBy` 隐藏的事件）、两者之间该泳道上的上下文压缩、按内容比较的系统提示词和工具列表（在视图中遵循 `systemPromptSameAs` / `toolsSameAs`；在视图中被截断的值绝不会仅凭文本判为相等；工具名称来自 `{ name }` 或 `{ function: { name } }` 定义，否则报告为未记录），以及当双方均已记录时输入 Token 的差值。位于不同泳道的一对事件会被拒绝（`different-lanes`）：每条泳道都是独立的对话。代理每次请求只记录一个输入 Token 总数，并在上下文压缩时记录压缩前后的总数，但不按槽位拆分，因此上下文差异与工作区都不显示按槽位划分的 Token：否则只能从文本长度估算。时间线柱条高度显示已记录的总数随时间的变化，而差异视图按槽位统计事件数量，并标注为事件数（见[对比](../guide/workspace.zh-CN.md#对比)）。
+`diffContext(trace, firstId, secondId)`（`packages/kernel/src/context/diff.ts`）比较同一泳道上两次 `reconstruct` 的结果，从较早事件比较到较晚事件：按槽位列出新增、移除和未变的事件 id（任一侧为 `unavailable` 的槽位不进行比较）、进入和离开上下文的事件、`compacted`（较晚结果的 `removedIds` 减去较早结果中的对应集合：恰好是两者之间由上下文压缩通过 `shadowedBy` 隐藏的事件）、两者之间该泳道上的上下文压缩、按内容比较的系统提示词和工具列表（在视图中遵循 `systemPromptSameAs` / `toolsSameAs`；在视图中被截断的值绝不会仅凭文本判为相等；工具名称来自 `{ name }` 或 `{ function: { name } }` 定义，否则报告为未记录），以及当双方均已记录时输入 Token 的差值。位于不同泳道的一对事件会被拒绝（`different-lanes`）：每条泳道都是独立的对话。代理每次请求只记录一个输入 Token 总数，并在上下文压缩时记录压缩前后的总数，但不按槽位拆分，因此上下文差异与工作区都不显示按槽位划分的 Token：否则只能从文本长度估算。时间线柱条高度显示已记录的总数随时间的变化，而差异视图按槽位统计事件数量，并标注为事件数（见[对比](../guide/workspace.zh-CN.md#对比)）。
 
 `reconstruct` RPC 接收 `{ traceId?, eventId }`；未提供 trace id 时读取启动会话 `current`。其结果像 `get-event` 一样经过呈现处理（脱敏），`eventId` 是视图显示的 id：记录中的 id 或别名。它不是代理工具：`estela_reconstruct` 是下文所述的 MCP 工具之一。
 
@@ -133,7 +133,7 @@ dsh plugin (@rivus/dsh-estela inside dsh web)
 
 ## 费用
 
-`priceTrace(trace, pricing)`（`packages/kernel/src/price-trace.ts`）使用 kit 的 `priceRecord` 对每个 `request` 事件计价，返回各请求费用、trace 总计以及每条泳道的合计；`costOfEvents` 累加一个轮次的费用。`snapshotPricing()`（`snapshot-pricing.ts`）将 kit 的 LiteLLM 快照（`litellmPrices`、`litellmPricesVersion`）包装为按需构建的查找表，从而让从不计价的打包产物可以丢弃价格表。内核之所以在运行时导入这两个 kit 入口，是因为它们没有任何依赖；网页应用通过内核获取它们（这会在网页打包产物中增加约 55 KB、gzip 后约 8 KB 的体积），使 `file://` 报告能够在没有服务器的情况下以完全相同的方式为同一个视图 trace 计价。
+`priceTrace(trace, pricing)`（`packages/kernel/src/cost/price-trace.ts`）使用 kit 的 `priceRecord` 对每个 `request` 事件计价，返回各请求费用、trace 总计以及每条泳道的合计；`costOfEvents` 累加一个轮次的费用。`snapshotPricing()`（`packages/kernel/src/cost/snapshot-pricing.ts`）将 kit 的 LiteLLM 快照（`litellmPrices`、`litellmPricesVersion`）包装为按需构建的查找表，从而让从不计价的打包产物可以丢弃价格表。内核之所以在运行时导入这两个 kit 入口，是因为它们没有任何依赖；网页应用通过内核获取它们（这会在网页打包产物中增加约 55 KB、gzip 后约 8 KB 的体积），使 `file://` 报告能够在没有服务器的情况下以完全相同的方式为同一个视图 trace 计价。
 
 只有当请求的每一部分（当代理按模型拆分汇总用量时，每个模型对应一部分）都记录了输入和输出 Token、注明了模型且该模型有价格时，该请求才计价；否则它为未计价，并记录首个适用的原因（`no-usage`、`incomplete-usage`、`no-model`、`no-price` 及对应模型）。记录了 0 输入和 0 输出 Token 的请求无论模型为何均计为 $0。缺失 `granularity` 时按单个请求计算，与适配器写入的方式一致，因此长上下文档位按每次请求生效。`CostTotal` 保存已计价合计（没有任何请求计价时 `usd` 缺失，从不为 0）、按原因分类的未计价计数、当所有已计价请求均具备分项时的各类 Token 占比，以及缓存命中率（在同时记录了两者的请求中，缓存读取占输入 Token 的比例）。各分项金额来自 kit 自身的计价逻辑：在部分输入固定后（从而与整部分使用相同的价格档位），费用对各类 Token 呈线性关系，三次探测即可得出输入、缓存读取和缓存写入费率；各分项之和等于 kit 返回的总价。
 
@@ -153,7 +153,7 @@ SPA 在检测到该元素时即以报告模式启动（`apps/web/src/shell/repor
 
 ## 导出
 
-`export-atif <path> [--out <file>]` 和 `export-otlp <path> [--out <file>]`（`apps/cli/src/export/write-export.ts`）加载会话一次并写出一个文件：ATIF v1.8 轨迹（`toAtif`，`packages/kernel/src/export-atif.ts`）或 OTLP/JSON `ExportTraceServiceRequest`（`toOtlp`，`packages/kernel/src/export-otlp.ts`）。两个投影均为基于已校验 `Trace` 的纯函数，不导入任何 `node:*` 模块；CLI 负责脱敏和写出文件。OTLP 文件按片段逐个写出，每个对象在写出时就地脱敏并序列化（`apps/cli/src/export/write-json.ts`），因为整体文档会膨胀到会话大小的数倍并可能超出单个 V8 字符串所能容纳的长度（单个已序列化的属性或叶节点仍按整体序列化）；其字节与对整棵脱敏后文档做一次 `JSON.stringify` 的结果完全一致。两种格式都会先写入目标目录中的私有临时文件，待写入和关闭全部成功后再发布到目标路径，因此失败时会保留已有的 `--out` 文件且不在新 `--out` 或默认路径创建文件（临时文件按尽力而为方式清理）。两种映射均在[导出格式](../reference/export-formats.zh-CN.md)中逐字段列出。ATIF：每个 user 事件、每个 `requestId` 分组和每次上下文压缩对应一个步骤（上下文压缩为带有 `extra.context_management` 的 system 步骤），子代理泳道作为内嵌 `subagent_trajectories` 由启动步骤引用，ATIF 未定义的字段连同规范事件 id 放在 `extra.estela` 下。OTLP 固定为 `OTLP_SEMCONV_VERSION` 指定的语义约定版本（`gen-ai-dev/1.42.0-dev`；GenAI 语义约定尚未发布正式版，因此更新版本号属于有意变更）：每条泳道一个 `invoke_agent` span、每次请求一个 `chat` span（含 `gen_ai.usage.*` 计数，以及来自 `reconstruct` 的模型可见表面作为 `gen_ai.input.messages` / `gen_ai.output.messages` / `gen_ai.system_instructions` / `gen_ai.tool.definitions`）、每次工具调用一个 `execute_tool` span。对于没有任何内容可构成步骤的 trace（没有用户、代理或系统提示词内容），ATIF 导出会以该原因失败；ATIF 导出还会省略没有任何可导出事件的子代理泳道，其启动引用也一并省略。除非设置 `ESTELA_REDACT=0`，导出文件会像服务器一样脱敏：数据集或追踪后端可能需要未脱敏的原始字节，因此与报告不同，导出允许选择关闭脱敏。`node scripts/validate-exports.mjs` 会导出所有代理的夹具并运行 Harbor 的校验器（`uv run --python 3.12 --with harbor`）；它依赖 uv 且需要联网，因此 CI 仅运行 `apps/cli/src/export/write-export.test.ts` 中的结构化 ATIF 检查。
+`export-atif <path> [--out <file>]` 和 `export-otlp <path> [--out <file>]`（`apps/cli/src/export/write-export.ts`）加载会话一次并写出一个文件：ATIF v1.8 轨迹（`toAtif`，`packages/kernel/src/export/atif.ts`）或 OTLP/JSON `ExportTraceServiceRequest`（`toOtlp`，`packages/kernel/src/export/otlp.ts`）。两个投影均为基于已校验 `Trace` 的纯函数，不导入任何 `node:*` 模块；CLI 负责脱敏和写出文件。OTLP 文件按片段逐个写出，每个对象在写出时就地脱敏并序列化（`apps/cli/src/export/write-json.ts`），因为整体文档会膨胀到会话大小的数倍并可能超出单个 V8 字符串所能容纳的长度（单个已序列化的属性或叶节点仍按整体序列化）；其字节与对整棵脱敏后文档做一次 `JSON.stringify` 的结果完全一致。两种格式都会先写入目标目录中的私有临时文件，待写入和关闭全部成功后再发布到目标路径，因此失败时会保留已有的 `--out` 文件且不在新 `--out` 或默认路径创建文件（临时文件按尽力而为方式清理）。两种映射均在[导出格式](../reference/export-formats.zh-CN.md)中逐字段列出。ATIF：每个 user 事件、每个 `requestId` 分组和每次上下文压缩对应一个步骤（上下文压缩为带有 `extra.context_management` 的 system 步骤），子代理泳道作为内嵌 `subagent_trajectories` 由启动步骤引用，ATIF 未定义的字段连同规范事件 id 放在 `extra.estela` 下。OTLP 固定为 `OTLP_SEMCONV_VERSION` 指定的语义约定版本（`gen-ai-dev/1.42.0-dev`；GenAI 语义约定尚未发布正式版，因此更新版本号属于有意变更）：每条泳道一个 `invoke_agent` span、每次请求一个 `chat` span（含 `gen_ai.usage.*` 计数，以及来自 `reconstruct` 的模型可见表面作为 `gen_ai.input.messages` / `gen_ai.output.messages` / `gen_ai.system_instructions` / `gen_ai.tool.definitions`）、每次工具调用一个 `execute_tool` span。对于没有任何内容可构成步骤的 trace（没有用户、代理或系统提示词内容），ATIF 导出会以该原因失败；ATIF 导出还会省略没有任何可导出事件的子代理泳道，其启动引用也一并省略。除非设置 `ESTELA_REDACT=0`，导出文件会像服务器一样脱敏：数据集或追踪后端可能需要未脱敏的原始字节，因此与报告不同，导出允许选择关闭脱敏。`node scripts/validate-exports.mjs` 会导出所有代理的夹具并运行 Harbor 的校验器（`uv run --python 3.12 --with harbor`）；它依赖 uv 且需要联网，因此 CI 仅运行 `apps/cli/src/export/write-export.test.ts` 中的结构化 ATIF 检查。
 
 ## dsh 插件
 

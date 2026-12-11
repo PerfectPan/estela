@@ -1,6 +1,6 @@
 import type { Lane } from '@rivus/agent-kit/transcript'
 import type { EventOf, Trace, TraceEvent } from '@rivus/estela-schema'
-import { laneOf, mainAgentId, promptStarts, requestUsage } from './lanes.ts'
+import { laneOf, mainAgentId, promptStarts, requestUsage } from '../trace/lanes.ts'
 import { requestTokensPerSecond } from './tokens-per-second.ts'
 
 /** One model request, for timeline bars. Numbers are `undefined` when the agent did not record them. */

@@ -1,6 +1,6 @@
 > 中文阅读版。以英文原文 docs/development/setup.md 为准。
 
-<!-- source-blob: dd3f07c13eaddc4c0e35e3fdbfbbc5924844fdaa -->
+<!-- source-blob: 77eb28a7d0ccc78e99c017d3e44d674a8d3df843 -->
 
 # 开发
 
@@ -127,21 +127,21 @@ pnpm pack --pack-destination /tmp  # the tarball; `files` ships dist (with THIRD
 
 | ID | 行为 | 证据 |
 |---|---|---|
-| CD-S1 | 跨越一次上下文压缩（压缩前 3.5k、压缩后 400），将压缩后的首个请求与压缩前的最后一个请求对比：输入 Token 为 `3k → 600` 与 `−2.4k`、显示一行上下文压缩记录 `3.5k → 400`、压缩摘要出现在进入上下文的事件中，且被上下文压缩隐藏的事件数与「模型所见」中列为被移除的事件数一致 | `compare.e2e.ts`、`packages/kernel/src/context-diff.test.ts` |
+| CD-S1 | 跨越一次上下文压缩（压缩前 3.5k、压缩后 400），将压缩后的首个请求与压缩前的最后一个请求对比：输入 Token 为 `3k → 600` 与 `−2.4k`、显示一行上下文压缩记录 `3.5k → 400`、压缩摘要出现在进入上下文的事件中，且被上下文压缩隐藏的事件数与「模型所见」中列为被移除的事件数一致 | `compare.e2e.ts`、`packages/kernel/src/context/diff.test.ts` |
 | CD-S2 | 最后一个请求默认与上一个请求对比（无上下文压缩、无隐藏事件）；点击「最近一次压缩之前」会选中压缩前的最后一个请求并显示一行上下文压缩记录 | `compare.e2e.ts`、`apps/web/src/lib/context-compare.test.ts` |
 | CD-S3 | 按住 Shift 点击主泳道上的另一根请求柱条会将其设为对比目标，为其绘制虚线框，并保持当前选中状态不变 | `compare.e2e.ts` |
-| CD-S4 | 日志未记录的槽位显示斜线底纹和 `unavailable` 且不列出变化；不同时具备双方的输入 Token 计数时不显示差值 | `compare.e2e.ts`、`context-diff.test.ts` |
-| CD-S5 | 在使用提示词快照时，相同的已记录系统提示词在完整 trace 和视图 trace 上均显示为「相同」；列明增减的工具名称，或在定义没有名称时显示「未记录」；直到较早请求之后才首次记录的工具显示为 `unavailable` | `compare.e2e.ts`、`context-diff.test.ts` |
-| CD-S6 | 请求与自身对比：无进入、离开或隐藏的事件，且有记录时输入 Token 差值为 0 | `context-diff.test.ts` |
+| CD-S4 | 日志未记录的槽位显示斜线底纹和 `unavailable` 且不列出变化；不同时具备双方的输入 Token 计数时不显示差值 | `compare.e2e.ts`、`context/diff.test.ts` |
+| CD-S5 | 在使用提示词快照时，相同的已记录系统提示词在完整 trace 和视图 trace 上均显示为「相同」；列明增减的工具名称，或在定义没有名称时显示「未记录」；直到较早请求之后才首次记录的工具显示为 `unavailable` | `compare.e2e.ts`、`context/diff.test.ts` |
+| CD-S6 | 请求与自身对比：无进入、离开或隐藏的事件，且有记录时输入 Token 差值为 0 | `context/diff.test.ts` |
 | CD-S7 | 在从 `file://` 打开的报告中，「对比」给出相同的差异，且切换为中文会翻译所有标签 | `compare.e2e.ts` |
-| CD-S8 | 在子代理泳道上，差异仅覆盖该泳道；选择器从不提供另一泳道的请求，且内核会以 `different-lanes` 拒绝跨泳道对比 | `context-diff.test.ts`、`context-compare.test.ts` |
+| CD-S8 | 在子代理泳道上，差异仅覆盖该泳道；选择器从不提供另一泳道的请求，且内核会以 `different-lanes` 拒绝跨泳道对比 | `context/diff.test.ts`、`context-compare.test.ts` |
 | CD-S9 | 当选中非请求事件，或所在泳道没有其他请求时，该标签页用一行文字说明情况 | `context-compare.test.ts` |
 
 ATIF 导出（见[导出格式](../reference/export-formats.zh-CN.md)）：
 
 | ID | 行为 | 证据 |
 |---|---|---|
-| A1 | `fixtures/demo.trace.json` 导出的 ATIF 通过 Harbor 校验器；上下文压缩成为带有 `extra.context_management` 的 system 步骤，被它隐藏的事件不生成步骤，从它之前保留的步骤带有 `is_copied_context: true` | `packages/kernel/src/export-atif.test.ts`、`apps/cli/src/export/write-export.test.ts`、`node scripts/validate-exports.mjs` |
+| A1 | `fixtures/demo.trace.json` 导出的 ATIF 通过 Harbor 校验器；上下文压缩成为带有 `extra.context_management` 的 system 步骤，被它隐藏的事件不生成步骤，从它之前保留的步骤带有 `is_copied_context: true` | `packages/kernel/src/export/atif.test.ts`、`apps/cli/src/export/write-export.test.ts`、`node scripts/validate-exports.mjs` |
 | A2 | 每个已注册代理的一致性测试夹具导出的 ATIF 均通过 Harbor 校验器 | `write-export.test.ts`（CI 中的结构化检查）、`node scripts/validate-exports.mjs`（Harbor，手动运行） |
 
 dsh 插件（`@rivus/dsh-estela`）：
@@ -155,7 +155,7 @@ dsh 插件（`@rivus/dsh-estela`）：
 | DSH-5 | 不可读或未知格式代次的日志显示「Could not open this session」且不含会话浏览器链接；当原因为未知格式代次时，还会显示未知格式提示与 GitHub 反馈链接 | `apps/dsh-plugin/src/host/channel.test.ts`、`apps/web/src/embed/estela-workspace.test.ts` |
 | DSH-6 | 传输或渲染失败被限制在视图内部并显示「Try again」，不影响其他 dsh 视图，且重试时不重挂元素 | `dsh.smoke.ts`、`apps/e2e/src/e2e/embed.e2e.ts`、`apps/web/src/embed/estela-workspace.test.ts` |
 | DSH-7 | 大型会话在 dsh 事件循环之外加载、账本保持虚拟化，同时 dsh 自身的 `POST /api/session/list` 延迟增幅不超过 `DSH_LOAD_STALL_MS` | `dsh.smoke.ts`、`apps/dsh-plugin/test/worker.test.ts`、`apps/e2e/src/e2e/embed.e2e.ts`、`apps/web/src/embed/estela-workspace.test.ts` |
-| DSH-8 | 超过 12 MB 预算的视图会缩短长字符串，并在选中事件时加载完整文本 | `dsh.smoke.ts`（通过 `seed-large-session.mjs` 生成 25 MB 合成 dsh 日志：经 `/estela` 验证 `≤ 12 MB` 的截断 `trace/view` 响应、完整 `trace/event` 读回以及 dsh 内渲染出的 `[data-testid="view-notice"]` 提示横幅）、`packages/kernel/src/view.test.ts`、`apps/e2e/src/e2e/scale.e2e.ts`（在共享工作区界面中点击被截断行） |
+| DSH-8 | 超过 12 MB 预算的视图会缩短长字符串，并在选中事件时加载完整文本 | `dsh.smoke.ts`（通过 `seed-large-session.mjs` 生成 25 MB 合成 dsh 日志：经 `/estela` 验证 `≤ 12 MB` 的截断 `trace/view` 响应、完整 `trace/event` 读回以及 dsh 内渲染出的 `[data-testid="view-notice"]` 提示横幅）、`packages/kernel/src/trace/view.test.ts`、`apps/e2e/src/e2e/scale.e2e.ts`（在共享工作区界面中点击被截断行） |
 | DSH-9 | 实时跟踪通过 `ctx.sessions` 订阅且无空闲轮询，真实多步流式 `session/prompt` 与持久 `session/rename` 更新自动推送进视图并贴底跟随，在工作线程中通过 `TraceViewAppend` 增量不刷新页面即可追平新轮次，且过期快照会自动重开且不混用状态 | `dsh.smoke.ts`、`dsh-live.ts`、`mock-llm.ts`、`apps/dsh-plugin/src/client/follow.test.ts`、`source.test.ts`、`apps/dsh-plugin/test/worker-delta.test.ts`、`apps/dsh-plugin/src/host/sessions.test.ts`、`channel.test.ts`、`stale.test.ts`、`stale-races.test.ts`、`apps/web/src/embed/estela-workspace-follow.test.ts` |
 | DSH-10 | 默认脱敏替换主目录路径与敏感凭据；`ESTELA_REDACT=0` 关闭脱敏 | `dsh.smoke.ts`、`apps/dsh-plugin/src/host/lifecycle.test.ts` |
 | DSH-11 | 主题与语言跟随 dsh（`ctx.theme` / `ctx.locale`），不写 `document.documentElement` | `dsh.smoke.ts`、`apps/dsh-plugin/src/client/appearance.test.ts`、`apps/e2e/src/e2e/embed.e2e.ts`、`apps/web/src/embed/estela-workspace.test.ts` |
