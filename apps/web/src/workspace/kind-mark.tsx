@@ -1,7 +1,7 @@
-import type { RowKind } from '@/lib/ledger-model.ts'
+import type { RowKind } from '@/workspace/model/ledger-model.ts'
 import type { MessageKey } from '@/i18n/locale.ts'
 import { translate as t } from '@/i18n/locale.ts'
-import { KindSquare } from '@/components/kind-square.tsx'
+import { KindSquare } from '@/workspace/kind-square.tsx'
 
 const KIND_LABEL: Record<RowKind, MessageKey> = {
   user: 'common.kinds.user',

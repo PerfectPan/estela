@@ -1,4 +1,4 @@
-import type { TurnGroup } from '@/lib/ledger-model.ts'
+import type { TurnGroup } from '@/workspace/model/ledger-model.ts'
 import { Show } from 'solid-js'
 import { EyeIcon } from '@/components/icons.tsx'
 import { CollapseChevron } from './collapse-chevron.tsx'

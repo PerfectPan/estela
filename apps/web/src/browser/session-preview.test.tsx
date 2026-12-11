@@ -2,7 +2,7 @@
 import type { SessionListRow } from '@rivus/estela-rpc'
 import { describe, expect, it } from 'vite-plus/test'
 import { en } from '@/i18n/dictionary.en.ts'
-import { useMount } from '@/testsupport/mount.ts'
+import { useMount } from '../../test/support/mount.ts'
 import { SessionPreview } from './session-preview.tsx'
 
 const { mount, unmount } = useMount()

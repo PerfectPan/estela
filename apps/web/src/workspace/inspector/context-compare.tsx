@@ -1,10 +1,10 @@
 import type { ContextDiff, ContextDiffResult } from '@rivus/estela-kernel'
-import type { WorkspaceState } from '../workspace-state.ts'
+import type { WorkspaceState } from '../model/workspace-state.ts'
 import { diffContext } from '@rivus/estela-kernel'
 import { For, Match, Show, Switch, createMemo } from 'solid-js'
 import { translate as t } from '@/i18n/locale.ts'
 import { cx } from '@/lib/cva'
-import { compareChoices, compareTarget } from '@/lib/context-compare.ts'
+import { compareChoices, compareTarget } from '@/workspace/model/compare-choices.ts'
 import { formatTokens } from '@/lib/format.ts'
 import { CompareBody } from './compare-body.tsx'
 

@@ -1,4 +1,4 @@
-import type { LedgerFilter, LedgerLayout } from '@/lib/ledger-model.ts'
+import type { LedgerFilter, LedgerLayout } from '@/workspace/model/ledger-model.ts'
 import type { MessageKey } from '@/i18n/locale.ts'
 import { For, Show } from 'solid-js'
 import { EyeIcon } from '@/components/icons.tsx'

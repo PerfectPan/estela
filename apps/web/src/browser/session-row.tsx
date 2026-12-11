@@ -3,7 +3,7 @@ import { Show } from 'solid-js'
 import { locale, translate as t } from '@/i18n/locale.ts'
 import { formatActive, formatDuration, formatNumber, formatOptional, formatTokens } from '@/lib/format.ts'
 import { FlagIcons } from '@/browser/flag-icons.tsx'
-import { AgentMark } from '@/browser/agent-mark.tsx'
+import { AgentMark } from '@/components/agent-mark.tsx'
 import { COLUMNS, optionId } from '@/browser/session-list-layout.ts'
 import { SessionCell } from '@/browser/session-cell.tsx'
 

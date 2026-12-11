@@ -1,6 +1,6 @@
 > 中文阅读版。以英文原文 docs/architecture/overview.md 为准。
 
-<!-- source-blob: e58dfe9696df2e363b746324e4491ff4e22ace1f -->
+<!-- source-blob: 055014b4d67da098b9b29945bbec58920a39b653 -->
 
 # 架构
 
@@ -123,9 +123,9 @@ dsh plugin (@rivus/dsh-estela inside dsh web)
 
 `#/s/<traceId>` 从上到下绘制：会话页头（来自 `get-trace-view` 的 `summary`，即对 trace 执行 `fold`；未声明的能力显示「—」）连同来自 `priceTrace` 的目录价费用、SVG 时间线、事件列表以及检查器。页面上的全部内容均在浏览器中使用内核根据视图 trace 计算得到：
 
-- 时间线（`apps/web/src/workspace/timeline/`）：`projectLanes` 提供泳道、请求和标记。柱条高度代表请求记录的输入 Token；没有用量的请求为空心柱条。间距小于 3.5 px 的请求合并为一根柱条（取最大值），从而让包含 10,000 个事件的会话也能保持很小的 SVG。上下文压缩是一条虚线，有记录时带 `pre → post` 方框标签；距离过近无法画框的标线将标签放入悬停提示。拖动可选择范围；两个手柄为 `role="slider"`，可通过方向键（1 %，配合 Shift 为 10 %）、Home 和 End 移动。范围刷选数学逻辑在 `lib/timeline-scale.ts` 中。
-- 事件列表（`workspace/ledger/`）：`lib/ledger-model.ts` 基于 `projectTurns` 构建轮次，用 `foldHookRuns` 折叠钩子运行，将工具结果与其调用配对，并将某个轮次内各子代理泳道的事件收进其启动调用处的单行里。`flattenLedger` 应用折叠、展开、类型筛选标签和范围刷选。「代理」布局的 `flattenLanes`（`lib/ledger-lanes.ts`）则将相同条目置于每条 `projectLanes` 泳道的一个标题下；条目在两种布局中保留相同的键，切换布局时会将选中行映射到对应条目（子代理行与其启动调用互为映射）。`@tanstack/solid-virtual` 按行类型使用固定高度绘制（普通行 36 px、轮次和泳道标题 40 px、钩子折叠行 30 px、上下文压缩 44 px），因此在任意滚动位置 DOM 中都只保留约 40 行。`createWorkspaceState`（`workspace-state.ts`）基于 `() => LoadedSession` 响应式派生 `model`、`timeline`、`cost` 和 `turnCosts`，使实时更新在不重新挂载 `SessionView` 的前提下保留界面状态；`Ledger` 仅在开启实时跟踪、滚动条位于底部 24 px 以内且未查看更早事件时自动滚动追尾，且仅在显式选中、切换布局或时间线定位时调用 `scrollToIndex`。淡化开关使用 `hiddenAfterCompaction`；实时宿主会在其右侧显示「实时」/「已暂停」开关。
-- 检查器（`workspace/inspector/`）：「输入」和「输出」展示归一化后的字段；已截短的事件（`payload.$truncated`）在选中时通过 `get-event` 加载完整文本，并按事件视图签名（`traceId`、源指针、截短标记）缓存，使未变更事件的实时更新复用缓存，签名或 `traceId` 变化时重新拉取。「模型所见」是在视图 trace 上调用内核 `reconstruct`：含状态信息的槽位、已记录的 Token 数及其覆盖的槽位，以及被移除的事件。「对比」是内核 `diffContext` 对选中请求与其同泳道另一请求的对比结果（`lib/context-compare.ts` 默认选择上一个请求，若之前存在上下文压缩则提供「最近一次压缩之前」，也接受在时间线上按住 Shift 点击柱条，时间线随后会用虚线框标出该柱条）；槽位变化以事件数表示，Token 数字为已记录的输入 Token 以及每次上下文压缩的 pre → post。检查器标签页和对比对象保存在工作区状态中，因此时间线可以切换到该标签页。「原始记录」展示 `get-event` 返回的原始记录。
+- 时间线（`apps/web/src/workspace/timeline/`）：`projectLanes` 提供泳道、请求和标记。柱条高度代表请求记录的输入 Token；没有用量的请求为空心柱条。间距小于 3.5 px 的请求合并为一根柱条（取最大值），从而让包含 10,000 个事件的会话也能保持很小的 SVG。上下文压缩是一条虚线，有记录时带 `pre → post` 方框标签；距离过近无法画框的标线将标签放入悬停提示。拖动可选择范围；两个手柄为 `role="slider"`，可通过方向键（1 %，配合 Shift 为 10 %）、Home 和 End 移动。范围刷选数学逻辑在 `workspace/model/timeline-scale.ts` 中。
+- 事件列表（`workspace/ledger/`）：`workspace/model/ledger-model.ts` 基于 `projectTurns` 构建轮次，用 `foldHookRuns` 折叠钩子运行，将工具结果与其调用配对，并将某个轮次内各子代理泳道的事件收进其启动调用处的单行里。`flattenLedger` 应用折叠、展开、类型筛选标签和范围刷选。「代理」布局的 `flattenLanes`（`workspace/ledger/flatten-lanes.ts`）则将相同条目置于每条 `projectLanes` 泳道的一个标题下；条目在两种布局中保留相同的键，切换布局时会将选中行映射到对应条目（子代理行与其启动调用互为映射）。`@tanstack/solid-virtual` 按行类型使用固定高度绘制（普通行 36 px、轮次和泳道标题 40 px、钩子折叠行 30 px、上下文压缩 44 px），因此在任意滚动位置 DOM 中都只保留约 40 行。`createWorkspaceState`（`workspace/model/workspace-state.ts`）基于 `() => LoadedSession` 响应式派生 `model`、`timeline`、`cost` 和 `turnCosts`，使实时更新在不重新挂载 `SessionView` 的前提下保留界面状态；`Ledger` 仅在开启实时跟踪、滚动条位于底部 24 px 以内且未查看更早事件时自动滚动追尾，且仅在显式选中、切换布局或时间线定位时调用 `scrollToIndex`。淡化开关使用 `hiddenAfterCompaction`；实时宿主会在其右侧显示「实时」/「已暂停」开关。
+- 检查器（`workspace/inspector/`）：「输入」和「输出」展示归一化后的字段；已截短的事件（`payload.$truncated`）在选中时通过 `get-event` 加载完整文本，并按事件视图签名（`traceId`、源指针、截短标记）缓存，使未变更事件的实时更新复用缓存，签名或 `traceId` 变化时重新拉取。「模型所见」是在视图 trace 上调用内核 `reconstruct`：含状态信息的槽位、已记录的 Token 数及其覆盖的槽位，以及被移除的事件。「对比」是内核 `diffContext` 对选中请求与其同泳道另一请求的对比结果（`workspace/model/compare-choices.ts` 默认选择上一个请求，若之前存在上下文压缩则提供「最近一次压缩之前」，也接受在时间线上按住 Shift 点击柱条，时间线随后会用虚线框标出该柱条）；槽位变化以事件数表示，Token 数字为已记录的输入 Token 以及每次上下文压缩的 pre → post。检查器标签页和对比对象保存在工作区状态中，因此时间线可以切换到该标签页。「原始记录」展示 `get-event` 返回的原始记录。
 
 加载失败时会显示原因、错误中标明的代理、文件和行号，以及重试按钮和返回会话浏览器的链接。时间线和会话浏览器的上下文变化图均由内核投影直接绘制为 SVG，未使用第三方图表库。
 

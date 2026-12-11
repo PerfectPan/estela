@@ -3,7 +3,7 @@ import { locale, translate as t } from '@/i18n/locale.ts'
 import { cx } from '@/lib/cva'
 import { formatBytes } from '@/lib/format.ts'
 import { escapeBidi } from '@/lib/preview.ts'
-import { estimateBytes, textChunks } from '@/lib/text-chunks.ts'
+import { estimateBytes, textChunks } from './text-chunks.ts'
 
 const PRE = 'm-0 font-mono text-[11.5px] leading-[1.6] break-words whitespace-pre-wrap [unicode-bidi:isolate]'
 

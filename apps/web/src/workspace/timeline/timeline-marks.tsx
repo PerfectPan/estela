@@ -1,9 +1,9 @@
 import type { LaneDraw } from './timeline-data.ts'
-import type { TimeScale } from '@/lib/timeline-scale.ts'
+import type { TimeScale } from '@/workspace/model/timeline-scale.ts'
 import { For, Show, createMemo } from 'solid-js'
 import { translate as t } from '@/i18n/locale.ts'
 import { formatTokens } from '@/lib/format.ts'
-import { barHolding, bucketBars, tokenGrid, xOf } from '@/lib/timeline-scale.ts'
+import { barHolding, bucketBars, tokenGrid, xOf } from '@/workspace/model/timeline-scale.ts'
 import { LAYOUT } from './timeline-layout.ts'
 import { FailedMarks } from './failed-marks.tsx'
 

@@ -2,7 +2,7 @@ import { Match, Switch } from 'solid-js'
 import { CheckIcon, WarningIcon } from '@/components/icons.tsx'
 import { translate as t } from '@/i18n/locale.ts'
 import { exitCode } from '@/lib/event-text.ts'
-import { isFailedResult } from '@/lib/ledger-model.ts'
+import { isFailedResult } from '@/workspace/model/ledger-model.ts'
 
 export function ToolStatus(props: { result?: Parameters<typeof isFailedResult>[0] }) {
   const code = () => exitCode(props.result)

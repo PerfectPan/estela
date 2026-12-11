@@ -1,6 +1,6 @@
 > 中文阅读版。以英文原文 docs/development/adding-an-agent.md 为准。
 
-<!-- source-blob: 57f7d89d9cce72f4e5de001f938786b2f832a0cc -->
+<!-- source-blob: 24a81f0a3e93abe737a85199f4a2aa753354c5a2 -->
 
 # 添加代理
 
@@ -63,7 +63,7 @@
 | 位置 | 文件 | 需要添加的内容 |
 |---|---|---|
 | Web 显示名称 | `apps/web/src/lib/agent-names.ts` | `AGENT_NAMES[<id>]`：英文产品名称（不翻译）。 |
-| Web 代理徽标 | `apps/web/src/browser/agent-mark.tsx` | `LETTER[<id>]`：1–2 个字母标记。 |
+| Web 代理徽标 | `apps/web/src/components/agent-mark.tsx` | `LETTER[<id>]`：1–2 个字母标记。 |
 | Web 主题颜色 | `apps/web/src/styles.css` | 在深色（`:root, html[data-theme="dark"]`）与浅色（`html[data-theme="light"]`）令牌块中添加 `--agent-<id>`。 |
 | 站点代理列表 | `apps/site/src/content/agents.ts` | 包含 `id`、`name`、`paths` 和主目录覆盖变量 `home` 的条目。 |
 | 站点代理网格 | `apps/site/src/landing/agents-grid.tsx` | 检查底部注释 `<li>` 的跨列类名（`sm:col-span-2 lg:col-span-4`），当前假设十二个代理在每个断点都恰好填满整行。 |

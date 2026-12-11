@@ -1,8 +1,8 @@
 import type { TranscriptEventKind } from '@rivus/agent-kit/transcript'
 import type { Trace, TraceEvent, TraceEventPayloads } from '@rivus/estela-schema'
-import type { LedgerView } from '@/lib/ledger-model.ts'
+import type { LedgerView } from '@/workspace/model/ledger-model.ts'
 
-/** Test support shared by the ledger's unit tests in both layouts and the workspace state's. */
+/** Test support for the workspace's unit tests: the ledger in both layouts, the model, and the mounted `Workspace`. */
 
 /** An event's id, a kind with that kind's payload, and any other fields. */
 type EventInput = Partial<Omit<TraceEvent, 'kind' | 'payload'>> & { id: string } & {

@@ -1,4 +1,4 @@
-import type { LedgerModel } from '@/lib/ledger-model.ts'
+import type { LedgerModel } from '@/workspace/model/ledger-model.ts'
 import { For, Show, createSignal } from 'solid-js'
 import { ArrowRightIcon } from '@/components/icons.tsx'
 import { locale, plural, translate as t } from '@/i18n/locale.ts'

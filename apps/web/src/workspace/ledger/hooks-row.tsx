@@ -1,4 +1,4 @@
-import type { Entry } from '@/lib/ledger-model.ts'
+import type { Entry } from '@/workspace/model/ledger-model.ts'
 import { HooksIcon } from '@/components/icons.tsx'
 import { locale, translate as t } from '@/i18n/locale.ts'
 import { cx } from '@/lib/cva'

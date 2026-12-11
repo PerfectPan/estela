@@ -1,7 +1,7 @@
 import { Show } from 'solid-js'
 import { locale } from '@/i18n/locale.ts'
 import { formatNumber } from '@/lib/format.ts'
-import { AgentMark } from '@/browser/agent-mark.tsx'
+import { AgentMark } from '@/components/agent-mark.tsx'
 
 export function FilterRow(props: {
   active: boolean

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { event, sample } from '@/testsupport/ledger-trace.ts'
-import { compareChoices, compareTarget } from './context-compare.ts'
+import { event, sample } from '../../../test/support/ledger-trace.ts'
+import { compareChoices, compareTarget } from './compare-choices.ts'
 import { buildLedgerModel } from './ledger-model.ts'
 
 function withThirdRequest() {

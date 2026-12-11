@@ -2,7 +2,7 @@ import type { Trace } from '@rivus/estela-schema'
 import type { LoadedSession } from './load-session.ts'
 import { createRoot, createSignal } from 'solid-js'
 import { describe, expect, it } from 'vite-plus/test'
-import { sample } from '@/testsupport/ledger-trace.ts'
+import { sample } from '../../../test/support/ledger-trace.ts'
 import { createWorkspaceState, type WorkspaceState } from './workspace-state.ts'
 
 function sessionOf(trace = sample(), summary = {}, traceId = 't'): LoadedSession {

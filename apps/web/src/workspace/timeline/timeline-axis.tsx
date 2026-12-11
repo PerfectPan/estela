@@ -1,8 +1,8 @@
-import type { TimeScale } from '@/lib/timeline-scale.ts'
+import type { TimeScale } from '@/workspace/model/timeline-scale.ts'
 import { For, createMemo } from 'solid-js'
 import { locale } from '@/i18n/locale.ts'
 import { formatDuration } from '@/lib/format.ts'
-import { axisTicks, xOf } from '@/lib/timeline-scale.ts'
+import { axisTicks, xOf } from '@/workspace/model/timeline-scale.ts'
 
 /** `0m` / `0分` on a minute axis, `0s` / `0秒` on a seconds axis. */
 function zeroLabel(step: number): string {

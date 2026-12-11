@@ -2,7 +2,7 @@
 import type { TraceViewAppend, TraceViewResult } from '@rivus/estela-core'
 import type { Trace } from '@rivus/estela-schema'
 import { afterEach, describe, expect, it } from 'vite-plus/test'
-import { sample } from '@/testsupport/ledger-trace.ts'
+import { sample } from '../../test/support/ledger-trace.ts'
 import {
   defineEstelaWorkspace,
   ESTELA_WORKSPACE_TAG,

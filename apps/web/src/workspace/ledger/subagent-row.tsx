@@ -1,4 +1,4 @@
-import type { Entry } from '@/lib/ledger-model.ts'
+import type { Entry } from '@/workspace/model/ledger-model.ts'
 import { locale, plural, translate as t } from '@/i18n/locale.ts'
 import { toolTarget } from '@/lib/event-text.ts'
 import { formatDuration, formatNumber } from '@/lib/format.ts'

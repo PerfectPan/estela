@@ -3,8 +3,8 @@ import type { Trace, TraceEvent } from '@rivus/estela-schema'
 import { createSignal } from 'solid-js'
 import { render } from 'solid-js/web'
 import { afterEach, describe, expect, it } from 'vite-plus/test'
-import { createWorkspaceState } from '../workspace-state.ts'
-import type { LoadedSession } from '../load-session.ts'
+import { createWorkspaceState } from '../model/workspace-state.ts'
+import type { LoadedSession } from '../model/load-session.ts'
 import { Inspector } from './inspector.tsx'
 
 const tick = () => new Promise(resolve => setTimeout(resolve, 0))

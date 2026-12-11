@@ -1,10 +1,10 @@
 import type { Trace, TraceEvent } from '@rivus/estela-schema'
-import type { LedgerFilter, LedgerLayout, LedgerModel } from '@/lib/ledger-model.ts'
-import type { TimeRange } from '@/lib/timeline-scale.ts'
-import type { InspectorTab } from './inspector/inspector-tab.ts'
+import type { LedgerFilter, LedgerLayout, LedgerModel } from '@/workspace/model/ledger-model.ts'
+import type { TimeRange } from '@/workspace/model/timeline-scale.ts'
+import type { InspectorTab } from '../inspector/inspector-tab.ts'
 import type { LoadedSession } from './load-session.ts'
 import { batch, createComputed, createMemo, createSignal, on, untrack } from 'solid-js'
-import { flattenLanes } from '@/lib/ledger-lanes.ts'
+import { flattenLanes } from '@/workspace/ledger/flatten-lanes.ts'
 import {
   buildLedgerModel,
   countEvents,
@@ -12,9 +12,9 @@ import {
   entryMatches,
   flattenLedger,
   isFailedResult,
-} from '@/lib/ledger-model.ts'
+} from '@/workspace/model/ledger-model.ts'
 import { costOfEvents, mainAgentId, priceTrace, snapshotPricing } from '@rivus/estela-kernel'
-import { timelineData } from './timeline/timeline-data.ts'
+import { timelineData } from '../timeline/timeline-data.ts'
 
 function toggled(set: ReadonlySet<string>, id: string): Set<string> {
   const next = new Set(set)

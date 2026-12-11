@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { event, LONG_EVENT_COUNT, LONG_TEST_TIMEOUT_MS, sample, view } from '@/testsupport/ledger-trace.ts'
+import { event, LONG_EVENT_COUNT, LONG_TEST_TIMEOUT_MS, sample, view } from '../../../test/support/ledger-trace.ts'
 import { anchorIndex, buildLedgerModel, countEvents, flattenLedger, moveSelection, ROW_SIZE } from './ledger-model.ts'
 
 describe('buildLedgerModel', () => {

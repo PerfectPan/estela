@@ -1,7 +1,7 @@
 import type { Mark } from './timeline-data.ts'
-import type { TimeScale } from '@/lib/timeline-scale.ts'
+import type { TimeScale } from '@/workspace/model/timeline-scale.ts'
 import { For } from 'solid-js'
-import { xOf } from '@/lib/timeline-scale.ts'
+import { xOf } from '@/workspace/model/timeline-scale.ts'
 
 export function FailedMarks(props: { marks: Mark[]; scale: TimeScale; y: number; size?: number }) {
   const half = () => (props.size ?? 9) / 2
