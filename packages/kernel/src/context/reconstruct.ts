@@ -7,14 +7,14 @@ import type {
   Trace,
   TraceEvent,
 } from '@rivus/estela-schema'
-import { isPrompt, laneOf, mainAgentId, recordUserStart, requestUsage, shadowedIn } from './lanes.ts'
+import { isPrompt, laneOf, mainAgentId, recordUserStart, requestUsage, shadowedIn } from '../trace/lanes.ts'
 import {
   latestSnapshot,
   promptSnapshot,
   snapshotHasSystemPrompt,
   snapshotHasTools,
   snapshotToolsEmpty,
-} from './prompt-snapshot.ts'
+} from '../trace/prompt-snapshot.ts'
 
 const MESSAGE_KINDS = new Set<TraceEvent['kind']>(['user', 'assistant', 'reasoning', 'tool_call', 'tool_result'])
 const ALL_SLOTS: ContextSlotName[] = ['system', 'tools', 'summary', 'messages', 'currentTurn']

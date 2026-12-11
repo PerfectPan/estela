@@ -1,6 +1,6 @@
 import type { SessionSummary } from '@rivus/agent-kit/transcript'
 import type { Trace, TraceEvent } from '@rivus/estela-schema'
-import { mainAgentId, promptStarts } from './lanes.ts'
+import { mainAgentId, promptStarts } from '../trace/lanes.ts'
 import { pairedTokensPerSecond, usableTokensPerSecond } from './tokens-per-second.ts'
 
 export interface TraceFold extends SessionSummary {

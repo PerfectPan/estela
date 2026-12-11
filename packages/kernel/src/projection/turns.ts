@@ -1,5 +1,5 @@
 import type { EventOf, Trace, TraceEvent } from '@rivus/estela-schema'
-import { mainAgentId, promptStarts, recordUserStart, requestUsage, shadowedIn } from './lanes.ts'
+import { mainAgentId, promptStarts, recordUserStart, requestUsage, shadowedIn } from '../trace/lanes.ts'
 import { pairedTokensPerSecond } from './tokens-per-second.ts'
 
 /** A ledger row: one event, or one run of consecutive `hook` events. */

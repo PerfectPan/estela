@@ -1,8 +1,8 @@
 import type { TranscriptEventKind } from '@rivus/agent-kit/transcript'
 import type { Trace, TraceEvent, TraceEventPayloads } from '@rivus/estela-schema'
 import { describe, expect, it } from 'vite-plus/test'
-import { projectLanes, projectRequests } from './project-timeline.ts'
-import { foldHookRuns, hiddenAfterCompaction, projectTurns } from './project-turns.ts'
+import { projectLanes, projectRequests } from './timeline.ts'
+import { foldHookRuns, hiddenAfterCompaction, projectTurns } from './turns.ts'
 
 type KindAndPayload = { [K in TranscriptEventKind]: { kind: K; payload: TraceEventPayloads[K] } }[TranscriptEventKind]
 

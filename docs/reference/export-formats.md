@@ -1,6 +1,6 @@
 # Export formats
 
-Audience: someone who reads an Estela export with another tool, or changes the export code. This document lists how `estela export-atif` and `estela export-otlp` map a session onto each format. The code is `packages/kernel/src/export-atif.ts`, `export-atif-steps.ts`, and `export-otlp.ts`; how to run the commands is in [Reports and exports](../guide/exports.md).
+Audience: someone who reads an Estela export with another tool, or changes the export code. This document lists how `estela export-atif` and `estela export-otlp` map a session onto each format. The code is `packages/kernel/src/export/atif.ts`, `atif-steps.ts`, and `otlp.ts`; how to run the commands is in [Reports and exports](../guide/exports.md).
 
 Two rules hold for both formats:
 
@@ -11,8 +11,8 @@ Two rules hold for both formats:
 
 | Format | Version | Where it is pinned | Stability |
 |---|---|---|---|
-| ATIF | `ATIF-v1.8` ([Harbor RFC 0001](https://github.com/harbor-framework/harbor/blob/main/rfcs/0001-trajectory-format.md)) | `ATIF_SCHEMA_VERSION` in `export-atif.ts` | covered by semver from 1.0 ([public interface](public-interface.md)) |
-| OTLP | OTLP/JSON `ExportTraceServiceRequest` with the OpenTelemetry GenAI attributes of `gen-ai-dev/1.42.0-dev` | `OTLP_SEMCONV_VERSION` in `export-otlp.ts` | experimental: the GenAI conventions have no release, so attribute names can change when the pin moves |
+| ATIF | `ATIF-v1.8` ([Harbor RFC 0001](https://github.com/harbor-framework/harbor/blob/main/rfcs/0001-trajectory-format.md)) | `ATIF_SCHEMA_VERSION` in `export/atif.ts` | covered by semver from 1.0 ([public interface](public-interface.md)) |
+| OTLP | OTLP/JSON `ExportTraceServiceRequest` with the OpenTelemetry GenAI attributes of `gen-ai-dev/1.42.0-dev` | `OTLP_SEMCONV_VERSION` in `export/otlp.ts` | experimental: the GenAI conventions have no release, so attribute names can change when the pin moves |
 
 A new ATIF or semconv version is adopted on purpose, in its own change that updates the pin, this document, and the tests.
 
@@ -94,6 +94,6 @@ The OTLP export carries no cost: the pinned semantic conventions define no cost 
 
 ## Checks
 
-- `packages/kernel/src/export-atif.test.ts`, `export-atif-cost.test.ts`, and `export-otlp.test.ts` test the mappings on synthetic traces.
+- `packages/kernel/src/export/atif.test.ts`, `atif-cost.test.ts`, and `otlp.test.ts` test the mappings on synthetic traces.
 - `apps/cli/src/export/write-export.test.ts` exports the demo trace and fixture sessions through a structural ATIF check, in CI. `apps/cli/src/export/write-export-otlp.test.ts` and `write-json.test.ts` hold the OTLP file to the bytes of one `JSON.stringify(redact(toOtlp(trace)), null, 2)` across the demo trace and every registered agent's conformance fixtures (redacted and as recorded), verify staged failure semantics, and keep the write piece by piece so an aggregate document past V8's one-string limit still exports as long as individual serialized leaves stay within it.
 - `node scripts/validate-exports.mjs` exports the same fixtures and runs Harbor's validator (`python -m harbor.utils.trajectory_validator`, Python 3.12 through uv). It needs the network and runs by hand, not in CI.

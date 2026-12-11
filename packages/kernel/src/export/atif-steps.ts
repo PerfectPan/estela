@@ -1,7 +1,7 @@
 import { isPlainObject } from 'es-toolkit'
 import type { EventOf, TraceEvent } from '@rivus/estela-schema'
-import { promptSnapshot } from './prompt-snapshot.ts'
-import type { AtifMetrics, AtifObservationResult, AtifStep, AtifToolCall } from './export-atif.ts'
+import { promptSnapshot } from '../trace/prompt-snapshot.ts'
+import type { AtifMetrics, AtifObservationResult, AtifStep, AtifToolCall } from './atif.ts'
 
 /** ATIF has no place for these outside `extra`; a step or the root trajectory holds them. */
 export interface TraceExtras {

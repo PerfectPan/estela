@@ -3,7 +3,7 @@ import type { SessionRequestUsage } from '@rivus/agent-kit/transcript'
 import type { UsageRecord } from '@rivus/agent-kit/transcript/usage'
 import type { EventOf, Trace } from '@rivus/estela-schema'
 import { priceRecord } from '@rivus/agent-kit/cost'
-import { laneOf, mainAgentId } from './lanes.ts'
+import { laneOf, mainAgentId } from '../trace/lanes.ts'
 
 type Usage = UsageRecord['usage']
 

@@ -1,6 +1,6 @@
 import type { Trace, TraceEvent, TraceEventPayloads } from '@rivus/estela-schema'
 import { describe, expect, it } from 'vite-plus/test'
-import { reconstruct } from './reconstruct.ts'
+import { reconstruct } from '../context/reconstruct.ts'
 import { toView } from './view.ts'
 
 const source = { file: 'f', offset: 0, length: 1, line: 1 }

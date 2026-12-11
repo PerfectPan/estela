@@ -1,8 +1,8 @@
 import type { EventOf, Trace, TraceEvent } from '@rivus/estela-schema'
-import { spanIdHex, traceIdHex } from './hash-id.ts'
-import { laneIds, laneOf, mainAgentId } from './lanes.ts'
-import { promptSnapshot } from './prompt-snapshot.ts'
-import { reconstruct } from './reconstruct.ts'
+import { spanIdHex, traceIdHex } from './otlp-ids.ts'
+import { laneIds, laneOf, mainAgentId } from '../trace/lanes.ts'
+import { promptSnapshot } from '../trace/prompt-snapshot.ts'
+import { reconstruct } from '../context/reconstruct.ts'
 
 /**
  * The OpenTelemetry GenAI semantic-conventions version whose attribute names this export uses

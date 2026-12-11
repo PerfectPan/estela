@@ -7,8 +7,8 @@ import type {
   TracePromptSnapshotPayload,
 } from '@rivus/estela-schema'
 import { z } from 'zod/mini'
-import { laneOf, mainAgentId } from './lanes.ts'
-import { promptSnapshot } from './prompt-snapshot.ts'
+import { laneOf, mainAgentId } from '../trace/lanes.ts'
+import { promptSnapshot } from '../trace/prompt-snapshot.ts'
 import { reconstruct } from './reconstruct.ts'
 
 type SlotStatus = ContextSlot['status']
