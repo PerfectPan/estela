@@ -1,5 +1,5 @@
 import type { ContextDiff, SlotDiff, SystemDiff } from '@rivus/estela-kernel'
-import type { TraceIds } from '@rivus/estela-rpc'
+import type { TraceIds } from '@rivus/estela-core'
 import { FIELD_CHARS, put, shown, shrinkToFit, SURFACE_IDS, type CutPath, type Redaction } from './bounds.ts'
 
 type ShownSlotDiff =

@@ -1,4 +1,5 @@
-import type { TraceFollowEvent, TraceViewResult } from '@rivus/estela-rpc'
+import type { TraceViewResult } from '@rivus/estela-core'
+import type { TraceFollowEvent } from '@rivus/estela-rpc'
 import type { Trace, TraceEvent } from '@rivus/estela-schema'
 import { createRoot } from 'solid-js'
 import { describe, expect, it } from 'vite-plus/test'

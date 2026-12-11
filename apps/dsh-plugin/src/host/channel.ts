@@ -1,4 +1,4 @@
-import type { LoadHandle } from '@rivus/estela-rpc/trace-store'
+import type { LoadHandle } from '@rivus/estela-core'
 import type { EstelaCore } from '@rivus/estela-server/core'
 import * as z from 'zod/mini'
 import { channelInputs, type ChannelErrorCode, type ChannelResult } from '../contract/channel.ts'

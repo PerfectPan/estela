@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import type { EventDetail, TraceViewResult } from '@rivus/estela-rpc'
+import type { EventDetail, TraceViewResult } from '@rivus/estela-core'
 import type { Trace } from '@rivus/estela-schema'
 import type { WorkspaceSource } from './index.ts'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'

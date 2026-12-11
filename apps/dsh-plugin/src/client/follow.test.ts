@@ -1,4 +1,4 @@
-import type { TraceViewAppend, TraceViewResult } from '@rivus/estela-rpc/trace-store'
+import type { TraceViewAppend, TraceViewResult } from '@rivus/estela-core'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
 // `@rivus/estela-web/embed` extends `HTMLElement` and delegates Solid click events on `window.document`.

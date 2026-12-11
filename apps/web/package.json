@@ -19,6 +19,7 @@
     "@kobalte/core": "^0.13.14",
     "@solid-primitives/i18n": "2.2.1",
     "@tanstack/solid-virtual": "3.13.55",
+    "@rivus/estela-core": "workspace:*",
     "@rivus/estela-kernel": "workspace:*",
     "@rivus/estela-rpc": "workspace:*",
     "@rivus/estela-schema": "workspace:*",

@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import type { SessionSummary } from '@rivus/agent-kit/transcript'
-import type { ReportTrace, TraceFollowEvent, TraceViewAppend } from '@rivus/estela-rpc'
+import type { ReportTrace, TraceViewAppend } from '@rivus/estela-core'
+import type { TraceFollowEvent } from '@rivus/estela-rpc'
 import type { Trace } from '@rivus/estela-schema'
 import type { LoadClient } from './load-session.ts'
 import { createSignal } from 'solid-js'

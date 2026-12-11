@@ -1,4 +1,5 @@
-import type { LoadProgress, TraceFollowEvent } from '@rivus/estela-rpc'
+import type { LoadProgress } from '@rivus/estela-core'
+import type { TraceFollowEvent } from '@rivus/estela-rpc'
 import type { LoadClient } from '@/workspace/load-session.ts'
 import { devframeClient, scopedClient } from '@/shell/client.ts'
 import { connectionLost } from '@/shell/connection.ts'

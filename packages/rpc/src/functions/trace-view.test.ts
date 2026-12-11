@@ -1,14 +1,13 @@
+import type { LoadProgress, ReportTrace } from '@rivus/estela-core'
 import type { Trace } from '@rivus/estela-schema'
 import type { StreamSink } from 'devframe/utils/streaming-channel'
 import type { SessionsSignal } from '../sessions/list-state.ts'
-import type { ReportTrace } from '../report/build.ts'
-import type { LoadProgress } from '../store/trace-store.ts'
 import type { TraceRpcContext } from './trace-view.ts'
+import { CURRENT_TRACE_ID, TraceStore } from '@rivus/estela-core'
 import { fold } from '@rivus/estela-kernel'
 import { createStreamSink } from 'devframe/utils/streaming-channel'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { createReportFunctions, createReportSource, createServerFunctions, createSessionPublisher } from '../index.ts'
-import { CURRENT_TRACE_ID, TraceStore } from '../store/trace-store.ts'
 import { SUBSCRIBE_GRACE_MS } from './stream-lifecycle.ts'
 
 const SIZE = 1000

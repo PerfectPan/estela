@@ -1,5 +1,5 @@
 import { dirname, join } from 'node:path'
-import type { ExpectedFileStamp, FileStamp, ResolvedSession } from '@rivus/estela-rpc/trace-store'
+import type { ExpectedFileStamp, FileStamp, ResolvedSession } from '@rivus/estela-core'
 import { traceIdOf, type EstelaCore } from '@rivus/estela-server/core'
 import * as z from 'zod/mini'
 import type { ChannelErrorCode } from '../contract/channel.ts'

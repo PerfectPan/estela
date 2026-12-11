@@ -1,8 +1,9 @@
+import type { Trace } from '@rivus/estela-schema'
 import type { ListSessionsQuery } from '../sessions/list-state.ts'
 import type { ExportReportInput } from './report.ts'
+import { TraceStore } from '@rivus/estela-core'
 import { describe, expect, it } from 'vite-plus/test'
 import * as z from 'zod/mini'
-import { fixture, storeOf } from '../../test/support/store-fixture.ts'
 import { createReportFunctions, createReportSource, createServerFunctions } from '../index.ts'
 
 /**
@@ -23,8 +24,16 @@ async function wire(definition: { setup?: unknown }) {
 }
 
 function emptyStore() {
-  const f = fixture()
-  return storeOf({ fs: f.fs, parse: f.parse }).store
+  return new TraceStore({
+    resolve: () => undefined,
+    load: async () => {
+      throw new Error('unused in input validation tests')
+    },
+    fs: {
+      stat: async () => undefined,
+      async *read() {},
+    },
+  })
 }
 
 describe('list-sessions input', () => {
@@ -113,11 +122,43 @@ describe('absent optional services', () => {
   })
 })
 
+function sampleStore() {
+  const trace = (id: string, text: string): Trace => ({
+    schema: 'estela',
+    agent: 'test',
+    session: { id },
+    capabilities: ['requests'],
+    agents: [{ id: 'main' }],
+    events: [
+      {
+        id: 'e1',
+        seq: 0,
+        ts: 0,
+        kind: 'user',
+        payload: { text },
+        source: { file: id, offset: 0, length: 1, line: 1 },
+        original: { id: 'e1', text },
+      },
+    ],
+    skipped: [],
+  })
+  const traces: Record<string, Trace> = {
+    '/logs/a.jsonl': trace('/logs/a.jsonl', 'hi'),
+    '/logs/current.jsonl': trace('/logs/current.jsonl', 'launch'),
+  }
+  return new TraceStore({
+    resolve: traceId =>
+      traceId.startsWith('missing') ? undefined : { key: traceId, target: { path: `/logs/${traceId}.jsonl` } },
+    load: async session => ({ trace: traces[session.target.path]!, canonical: true }),
+    fs: {
+      stat: async path => (path in traces ? { kind: 'file', size: 1, mtimeMs: 1 } : undefined),
+      async *read() {},
+    },
+  })
+}
+
 describe('trace handler input', () => {
-  const f = fixture()
-  f.write('/logs/a.jsonl', [{ id: 'e1', kind: 'user', text: 'hi' }])
-  f.write('/logs/current.jsonl', [{ id: 'e1', kind: 'user', text: 'launch' }])
-  const { store } = storeOf({ fs: f.fs, parse: f.parse })
+  const store = sampleStore()
   const [, loadTrace, getTraceView, getEvent, reconstructAt] = createServerFunctions({
     store,
     reportSource: createReportSource(),

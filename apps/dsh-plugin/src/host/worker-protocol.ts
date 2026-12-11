@@ -1,4 +1,4 @@
-import type { LoadHandle, ResolvedSession, WatchedTarget } from '@rivus/estela-rpc/trace-store'
+import type { LoadHandle, ResolvedSession, WatchedTarget } from '@rivus/estela-core'
 import * as z from 'zod/mini'
 import {
   encodedEventDetailSchema,

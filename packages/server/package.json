@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@rivus/agent-kit": "catalog:",
+    "@rivus/estela-core": "workspace:*",
     "@rivus/estela-kernel": "workspace:*",
     "@rivus/estela-rpc": "workspace:*",
     "@rivus/estela-runtime-node": "workspace:*",

@@ -1,4 +1,4 @@
-import type { ReportTrace } from '@rivus/estela-rpc'
+import type { ReportTrace } from '@rivus/estela-core'
 import type * as z from 'zod/mini'
 import { describe, expect, expectTypeOf, it } from 'vite-plus/test'
 import { parseReportTrace, type reportTraceSchema } from './report.ts'

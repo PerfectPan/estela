@@ -1,5 +1,5 @@
 import type { RpcStreamingChannel, RpcStreamingChannelOptions } from 'devframe'
-import type { TraceViewAppend } from '../trace/view-delta.ts'
+import type { TraceViewAppend } from '@rivus/estela-core'
 import type { RpcSessionContext } from './stream-lifecycle.ts'
 import { createDefineWrapperWithContext } from 'devframe/rpc'
 import * as z from 'zod/mini'

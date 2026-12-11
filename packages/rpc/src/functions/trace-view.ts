@@ -1,10 +1,10 @@
 import type { ReconstructResult } from '@rivus/estela-schema'
 import type { RpcStreamingChannel, RpcStreamingChannelOptions } from 'devframe'
-import type { EventDetail, LoadProgress, TraceStore, TraceViewResult } from '../store/trace-store.ts'
+import type { EventDetail, LoadProgress, TraceStore, TraceViewResult } from '@rivus/estela-core'
 import type { RpcSessionContext } from './stream-lifecycle.ts'
 import { createDefineWrapperWithContext } from 'devframe/rpc'
 import * as z from 'zod/mini'
-import { CURRENT_TRACE_ID } from '../store/trace-store.ts'
+import { CURRENT_TRACE_ID } from '@rivus/estela-core'
 import { parseInput } from './parse-input.ts'
 import { bindStreamLifecycle, ownerOf } from './stream-lifecycle.ts'
 

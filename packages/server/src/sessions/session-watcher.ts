@@ -1,11 +1,5 @@
-import {
-  LoadCancelledError,
-  type TraceFollowEvent,
-  type TraceFollowHandle,
-  type TraceFollowSource,
-  type TraceRefreshResult,
-  type WatchedTarget,
-} from '@rivus/estela-rpc'
+import { LoadCancelledError, type TraceRefreshResult, type WatchedTarget } from '@rivus/estela-core'
+import type { TraceFollowEvent, TraceFollowHandle, TraceFollowSource } from '@rivus/estela-rpc'
 import { defaultWatch, SessionDirWatcher, type WatchFactory } from './watcher-dirs.ts'
 
 /** @internal */

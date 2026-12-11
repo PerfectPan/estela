@@ -1,4 +1,4 @@
-import type { ReportTrace } from '@rivus/estela-rpc'
+import type { ReportTrace } from '@rivus/estela-core'
 import type { Trace } from '@rivus/estela-schema'
 import type { SessionTarget } from '@rivus/agent-kit/transcript'
 import { checkReportOutDir, reportOf, sessionTargetLabel } from '@rivus/estela-server'

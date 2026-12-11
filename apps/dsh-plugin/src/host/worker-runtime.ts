@@ -1,13 +1,7 @@
 import { Buffer } from 'node:buffer'
 import { isMainThread, parentPort, workerData } from 'node:worker_threads'
 import { gzipSync } from 'node:zlib'
-import type {
-  EventDetail,
-  LoadHandle,
-  ResolvedSession,
-  TraceViewAppend,
-  TraceViewResult,
-} from '@rivus/estela-rpc/trace-store'
+import type { EventDetail, LoadHandle, ResolvedSession, TraceViewAppend, TraceViewResult } from '@rivus/estela-core'
 import { createEstelaCore } from '@rivus/estela-server/core'
 import * as z from 'zod/mini'
 import {

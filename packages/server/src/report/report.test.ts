@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os'
 import { join, parse } from 'node:path'
 import type { EventOf, Trace } from '@rivus/estela-schema'
-import type { LoadedEvents } from '@rivus/estela-rpc'
+import type { LoadedEvents } from '@rivus/estela-core'
 import type { HomeRedaction } from '../sessions/redaction.ts'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { checkReportOutDir, reportOf, ReportOutDirError } from './report.ts'

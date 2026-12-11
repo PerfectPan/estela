@@ -1,4 +1,4 @@
-import type { EventDetail, TraceViewAppend, TraceViewResult } from '@rivus/estela-rpc/trace-store'
+import type { EventDetail, TraceViewAppend, TraceViewResult } from '@rivus/estela-core'
 import {
   isTrace,
   laneSchema,

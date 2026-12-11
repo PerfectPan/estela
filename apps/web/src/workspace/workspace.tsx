@@ -1,4 +1,4 @@
-import type { ReportTrace } from '@rivus/estela-rpc'
+import type { ReportTrace } from '@rivus/estela-core'
 import type { JSX } from 'solid-js'
 import type { LoadClient } from './load-session.ts'
 import { Match, Show, Switch, onCleanup, onMount } from 'solid-js'

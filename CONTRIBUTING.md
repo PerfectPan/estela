@@ -219,7 +219,7 @@ The shared lint config adds three file rules: kebab-case names, at most 1000 lin
 
 ## Repository Architecture
 
-- `packages/schema` and `packages/kernel` are domain rules. They must not import DevFrame or UI.
+- `packages/schema`, `packages/kernel`, and `packages/core` are domain rules and cross-host session state. They must not import DevFrame or UI.
 - Session reading is the external `@rivus/agent-kit`; `packages/server` reads sessions through it at runtime, and `apps/cli` imports only its `redact` and `node` entries at runtime, and the kernel only the import-free `@rivus/agent-kit/cost` and `@rivus/agent-kit/cost/prices` (see the rule in `AGENTS.md`). Other packages may use its types with `import type`.
 - `@rivus/estela-server` (`packages/server`) composes the server (`createEstelaServer` returns the DevFrame definition whose `setup` builds and binds the services, and `./core` exports the DevFrame-free `createEstelaCore`). `@rivus/estela` (`apps/cli`) and `@rivus/dsh-estela` (`apps/dsh-plugin`) are the published packages; each bundles the private workspace packages it depends on. The Solid SPA and embeddable workspace element live in `@rivus/estela-web` (`apps/web`).
 - Fixtures live in `fixtures/` (`fixtures/sessions/<agent>/` for the session logs the conformance suites read).
@@ -228,10 +228,10 @@ The shared lint config adds three file rules: kebab-case names, at most 1000 lin
 
 ## Runtime checks
 
-`schema`, `kernel`, and `rpc` must not import `node:*` outside tests. Two checks enforce the rule, and the CI test job runs both:
+`schema`, `kernel`, `core`, and `rpc` must not import `node:*` outside tests, and `core` must also stay free of `devframe`. Two checks enforce the rule, and the CI test job runs both:
 
-1. oxlint `no-restricted-imports` on `node:*` in the root `vite.config.ts` (test files are excluded).
-2. `node scripts/check-browser-bundle.mjs` bundles kernel and rpc with vite-plus's tsdown for platform `browser` and fails when the bundle imports anything but `devframe`, such as an unresolved `node:*` import.
+1. oxlint `no-restricted-imports` on `node:*` (and `devframe` in `core`) in the root `vite.config.ts` (test files are excluded).
+2. `node scripts/check-browser-bundle.mjs` bundles `kernel` and `core` with vite-plus's tsdown for platform `browser` with zero external imports allowed, and bundles `rpc` allowing only `devframe` external imports.
 
 See [`docs/architecture/overview.md`](docs/architecture/overview.md).
 

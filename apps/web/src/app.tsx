@@ -1,4 +1,4 @@
-import type { ReportTrace } from '@rivus/estela-rpc'
+import type { ReportTrace } from '@rivus/estela-core'
 import { Match, Switch } from 'solid-js'
 import { SessionBrowser } from '@/browser/session-browser.tsx'
 import { AppShell } from '@/shell/app-shell.tsx'

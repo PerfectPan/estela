@@ -1,4 +1,4 @@
-import type { EventDetail, TraceIds } from '@rivus/estela-rpc'
+import type { EventDetail, TraceIds } from '@rivus/estela-core'
 import type { ContextSlot, ContextTokens, ReconstructResult } from '@rivus/estela-schema'
 import { capStrings } from '@rivus/estela-kernel'
 import {

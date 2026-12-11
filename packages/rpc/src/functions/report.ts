@@ -1,7 +1,7 @@
-import type { ReportLocale, ReportTrace } from '../report/build.ts'
+import type { ReportLocale, ReportTrace } from '@rivus/estela-core'
 import { defineRpcFunction } from 'devframe'
 import * as z from 'zod/mini'
-import { REPORT_LOCALES } from '../report/build.ts'
+import { REPORT_LOCALES } from '@rivus/estela-core'
 import { parseInput } from './parse-input.ts'
 
 export interface ExportReportInput {

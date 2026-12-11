@@ -1,7 +1,7 @@
 import type { Trace } from '@rivus/estela-schema'
 import { redact, redactText } from '@rivus/agent-kit/redact'
 import { diffContext } from '@rivus/estela-kernel'
-import { TraceIds } from '@rivus/estela-rpc'
+import { TraceIds } from '@rivus/estela-core'
 import { describe, expect, it } from 'vite-plus/test'
 import { FIELD_CHARS, jsonChars, RESULT_CHARS } from './bounds.ts'
 import { diffContextResult } from './context-diff.ts'

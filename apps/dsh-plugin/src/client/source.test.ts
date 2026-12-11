@@ -1,4 +1,4 @@
-import type { EventDetail, TraceViewResult } from '@rivus/estela-rpc/trace-store'
+import type { EventDetail, TraceViewResult } from '@rivus/estela-core'
 import { afterAll, describe, expect, it, vi } from 'vite-plus/test'
 
 // `@rivus/estela-web/embed` defines `EstelaWorkspaceElement extends HTMLElement` and delegates

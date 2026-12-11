@@ -1,4 +1,4 @@
-import type { EventDetail, TraceViewAppend, TraceViewResult } from '@rivus/estela-rpc'
+import type { EventDetail, TraceViewAppend, TraceViewResult } from '@rivus/estela-core'
 export { NoLogError, StaleError } from '@/workspace/load-errors.ts'
 
 /** Host-provided data source for `<estela-workspace>`. */

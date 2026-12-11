@@ -12,9 +12,10 @@ import process from 'node:process'
 const HELP = `Usage:
   node scripts/check-browser-bundle.mjs [--help]
 
-Bundles @rivus/estela-kernel and @rivus/estela-rpc with "vp pack"
-(tsdown) for platform "browser". Fails when the bundle imports anything but
-devframe, such as an unresolved node:* import, or when the bundler warns.
+Bundles @rivus/estela-kernel, @rivus/estela-core, and @rivus/estela-rpc with "vp pack"
+(tsdown) for platform "browser". Fails when kernel or core imports any external module
+(such as node:* or devframe), when rpc imports anything other than devframe, or when
+the bundler warns.
 `
 
 if (process.argv.includes('--help') || process.argv.includes('-h')) {
@@ -37,6 +38,22 @@ try {
     cwd: root,
     entry: {
       kernel: 'packages/kernel/src/index.ts',
+      core: 'packages/core/src/index.ts',
+    },
+    format: 'esm',
+    platform: 'browser',
+    target: 'es2022',
+    outDir,
+    dts: false,
+    report: false,
+    logLevel: 'warn',
+    failOnWarn: true,
+    deps: { neverBundle: [], onlyImport: [] },
+  })
+  await build({
+    config: false,
+    cwd: root,
+    entry: {
       rpc: 'packages/rpc/src/index.ts',
     },
     format: 'esm',

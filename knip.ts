@@ -94,7 +94,8 @@ const config = {
     },
     'packages/runtime-node': {},
     'packages/kernel': {},
-    'packages/rpc': { project: projectWithout(['test/support']) },
+    'packages/core': { project: projectWithout(['test/support']) },
+    'packages/rpc': {},
     'packages/schema': {},
     'packages/server': {
       // The report export's test site is an HTML page that loads a script nothing imports: an entry, as the root's fixtures are.

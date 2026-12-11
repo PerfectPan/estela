@@ -1,16 +1,9 @@
-import type {
-  ExportReportInput,
-  ExportReportResult,
-  LoadedEvents,
-  ReportLocale,
-  ReportSource,
-  ReportTrace,
-  TraceStore,
-} from '@rivus/estela-rpc'
+import type { LoadedEvents, ReportLocale, ReportTrace, TraceStore } from '@rivus/estela-core'
+import type { ExportReportInput, ExportReportResult, ReportSource } from '@rivus/estela-rpc'
 import { lstat, mkdir, readdir, readFile, realpath } from 'node:fs/promises'
 import { join, parse, resolve } from 'node:path'
 import process from 'node:process'
-import { buildReport, loadedReport } from '@rivus/estela-rpc'
+import { buildReport, loadedReport } from '@rivus/estela-core'
 import { homeDir } from '@rivus/estela-runtime-node'
 import type { DevframeDefinition } from 'devframe'
 import { createBuild } from 'devframe/adapters/build'

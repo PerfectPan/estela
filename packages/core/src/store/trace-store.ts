@@ -49,7 +49,7 @@ export type {
   TraceViewResult,
   WatchedTarget,
 }
-export { LoadCancelledError, SnapshotChangedError, VIEW_BYTES }
+export { LoadCancelledError, SnapshotChangedError }
 
 export const CURRENT_TRACE_ID = 'current' // Trace id of the launch session.
 const READ_BATCH = 32 // Concurrent source-pointer reads in `withEvents`.

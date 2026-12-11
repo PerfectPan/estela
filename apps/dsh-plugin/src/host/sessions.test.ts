@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, rm, stat, utimes, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { LoadHandle } from '@rivus/estela-rpc/trace-store'
+import type { LoadHandle } from '@rivus/estela-core'
 import { createEstelaCore, traceIdOf, type EstelaCore } from '@rivus/estela-server/core'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { createChannelHost } from './channel.ts'
