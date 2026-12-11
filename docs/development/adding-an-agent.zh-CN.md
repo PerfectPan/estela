@@ -1,6 +1,6 @@
 > 中文阅读版。以英文原文 docs/development/adding-an-agent.md 为准。
 
-<!-- source-blob: a196a5b54fa2d278abbd2aaa16d3823fd8439d87 -->
+<!-- source-blob: 57f7d89d9cce72f4e5de001f938786b2f832a0cc -->
 
 # 添加代理
 
@@ -52,11 +52,11 @@
 ### 复制一致性测试夹具并注册套件
 
 1. 将套件读取器的一致性测试夹具复制到 `fixtures/sessions/<agent>/conformance/`（保留代理原有文件名）。如果读取器会拒绝未知格式代次，也一并添加 `fixtures/sessions/<agent>/unknown-generation/` 夹具。
-2. 在 `packages/server/test/conformance.test.ts` 中注册该代理：
+2. 在 `packages/server/test/support/conformance-suites.ts` 中注册该代理（未知代次用例注册在 `packages/server/test/conformance.test.ts` 中）：
    - 添加 `ConformanceSession[]` 列表，列出每条夹具的路径、`records` 数量、`capabilities`，按需填写 `files`（子代理附属日志）和 `sessionId` / `recordKeys`（SQLite 数据库或压缩日志）。
    - 将 `[agent, sessions]` 加入 `SUITES`。`covers every built-in adapter` 测试会强制要求每个内置适配器都出现在 `SUITES` 中。
-   - 若发现根目录位于一致性目录的子目录中，添加到 `DISCOVERY_ROOTS`；若测试超大文件拒绝行为，添加到 `OVERSIZED_LINES`。
-   - 若有未知代次夹具，添加到 `unknown generations fail loud on the repo fixtures`。
+   - 若发现根目录位于一致性目录的子目录中，添加到 `DISCOVERY_ROOTS`；若测试超大文件拒绝行为，添加到 `OVERSIZED`。
+   - 若有未知代次夹具，添加到 `packages/server/test/conformance.test.ts` 中的 `unknown generations fail loud on the repo fixtures`。
 
 ### 添加 Web 界面与站点元数据
 

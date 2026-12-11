@@ -48,11 +48,11 @@ Once the new `@rivus/agent-kit` version is published to npm, adopt it in Estela 
 ### Copy conformance fixtures and register the suite
 
 1. Copy the kit reader's conformance fixtures into `fixtures/sessions/<agent>/conformance/` (keeping the agent's native filenames). If the reader rejects an unknown format generation, add a fixture under `fixtures/sessions/<agent>/unknown-generation/` as well.
-2. Register the agent in `packages/server/test/conformance.test.ts`:
+2. Register the agent in `packages/server/test/support/conformance-suites.ts` (and unknown-generation cases in `packages/server/test/conformance.test.ts`):
    - Add a `ConformanceSession[]` list naming each fixture path, `records` count, `capabilities`, optional `files` (for sidecar subagent logs), and `sessionId` / `recordKeys` (for SQLite databases or compressed logs).
    - Add `[agent, sessions]` to `SUITES`. The test `covers every built-in adapter` fails until every built-in adapter appears in `SUITES`.
-   - Add an entry to `DISCOVERY_ROOTS` if discovery starts below the conformance folder, and add a line to `OVERSIZED_LINES` when testing oversized-file rejection.
-   - Add the unknown-generation fixture to `unknown generations fail loud on the repo fixtures` when present.
+   - Add an entry to `DISCOVERY_ROOTS` if discovery starts below the conformance folder, and add an entry to `OVERSIZED` when testing oversized-file rejection.
+   - Add the unknown-generation fixture to `unknown generations fail loud on the repo fixtures` in `packages/server/test/conformance.test.ts` when present.
 
 ### Add web UI and site metadata
 
