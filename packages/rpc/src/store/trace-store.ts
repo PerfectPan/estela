@@ -17,7 +17,7 @@ import type {
 } from './types.ts'
 import { VIEW_BYTES } from './types.ts'
 import { fitView, fold, reconstruct, summaryOf } from '@rivus/estela-kernel'
-import { TraceCache, unavailableLanesOf, watchedFilesOf, type TraceEntry } from './cache.ts'
+import { TraceCache, TraceIdMaps, unavailableLanesOf, watchedFilesOf, type TraceEntry } from './cache.ts'
 import {
   viewAppendSince,
   type TraceRefreshResult,
@@ -27,7 +27,7 @@ import {
 import { LoadCancelledError, SnapshotChangedError, TraceLoads } from './loads.ts'
 import { snapshotOf, TraceRefresher } from './refresh.ts'
 import { checkedOriginal, watchStampsMatch } from './source-check.ts'
-import { TraceIdMaps, type TraceIds } from '../trace/ids.ts'
+import type { TraceIds } from '../trace/ids.ts'
 import { canonicalRecord, compressedRecord, reloadOnce, reloadShared } from './original-reload.ts'
 
 export type {

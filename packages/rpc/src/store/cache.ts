@@ -1,9 +1,10 @@
 import type { FittedView, SessionFs } from '@rivus/estela-kernel'
 import type { Trace } from '@rivus/estela-schema'
-import type { ResolvedSession, LoadedTrace } from './types.ts'
+import type { LoadedTrace, ResolvedSession, TraceRedaction } from './types.ts'
 import type { FileStamp } from './source-check.ts'
 import { fingerprints, stampFiles, stampWatchFiles } from './source-check.ts'
 import { withoutOriginals, type Reloadable } from './original-reload.ts'
+import { TraceIds } from '../trace/ids.ts'
 
 const CAPACITY = 3 // Loaded traces kept in memory, without originals.
 
@@ -135,4 +136,29 @@ export function unavailableLanesOf(entry?: TraceEntry): string[] {
         && !/[/\\\0]/.test(lane.id),
     )
     .map(lane => lane.id)
+}
+
+/**
+ * The `TraceIds` of each loaded trace a reader sends, built once per trace and redaction: the reader's own, or
+ * one a caller names. Without a redaction there are none: ids are sent as recorded and looked up as recorded.
+ */
+export class TraceIdMaps {
+  private readonly maps = new Map<TraceRedaction | undefined, WeakMap<Trace, TraceIds>>()
+
+  of(trace: Trace, redact: TraceRedaction | undefined): TraceIds | undefined {
+    if (!redact) {
+      return undefined
+    }
+    let traces = this.maps.get(redact)
+    if (!traces) {
+      traces = new WeakMap<Trace, TraceIds>()
+      this.maps.set(redact, traces)
+    }
+    let ids = traces.get(trace)
+    if (!ids) {
+      ids = new TraceIds(trace, id => redact.text(id) === id)
+      traces.set(trace, ids)
+    }
+    return ids
+  }
 }
