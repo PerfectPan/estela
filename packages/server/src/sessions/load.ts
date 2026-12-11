@@ -7,7 +7,7 @@ import { loadTranscript } from '@rivus/agent-kit/transcript'
 import { isTrace } from '@rivus/estela-schema'
 import { hardenPlatform, MAX_CANONICAL_TRACE_BYTES, MAX_CANONICAL_TRACE_MB } from './node-platform.ts'
 import { loadErrorMessage } from './read-failure.ts'
-import { sessionTargetLabel } from './session-target.ts'
+import { sessionTargetLabel } from './target.ts'
 import { transcriptToTrace } from './transcript-trace.ts'
 import { sessionProviders } from './adapters.ts'
 

@@ -9,7 +9,7 @@ import type { DevframeDefinition } from 'devframe'
 import { createBuild } from 'devframe/adapters/build'
 import * as z from 'zod/mini'
 import { homeRedaction, type HomeRedaction } from '../sessions/redaction.ts'
-import { packForFile } from './report-site.ts'
+import { packForFile } from './pack-for-file.ts'
 
 /**
  * The report payload of one loaded session: its view is built from `trace` and its full events come from `full`

@@ -1,6 +1,6 @@
 import { mountHost } from './mount.ts'
 import type { HostContext } from './rpc.ts'
-import { startWorkerIfRequested } from './worker-runtime.ts'
+import { startWorkerIfRequested } from './worker/runtime.ts'
 
 startWorkerIfRequested()
 

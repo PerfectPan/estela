@@ -6,7 +6,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vite-plus/test'
-import type { ShellPlatform } from '../sessions/load-session.ts'
+import type { ShellPlatform } from '../sessions/load.ts'
 import { homeRedaction } from '../sessions/redaction.ts'
 import { SessionCatalog, type AgentProgress } from './session-catalog.ts'
 

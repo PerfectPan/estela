@@ -4,10 +4,10 @@ import type { ListSessionsQuery, SessionError, SessionListRow } from '@rivus/est
 import type { SessionAdapters, SessionHead, SessionRef } from '@rivus/agent-kit/sessions'
 import { PROMPT_CHARS, PROMPT_LIMIT } from '@rivus/estela-runtime-node'
 import { summarizeSession } from '@rivus/agent-kit/transcript'
-import type { ShellPlatform } from '../sessions/load-session.ts'
+import type { ShellPlatform } from '../sessions/load.ts'
 import { serverRedaction, type Redactor } from '../sessions/redaction.ts'
 import { loadFailure } from '../sessions/read-failure.ts'
-import { projectName, toKitPath, traceIdOf, sessionTargetLabel } from '../sessions/session-target.ts'
+import { projectName, toKitPath, traceIdOf, sessionTargetLabel } from '../sessions/target.ts'
 import { keepsSessionsInDatabase, sessionProviders } from '../sessions/adapters.ts'
 
 /** Server-side row. `path` never leaves the server; the browser gets `traceId`. */

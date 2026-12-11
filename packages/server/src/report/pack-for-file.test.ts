@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { NAMESPACE } from '@rivus/estela-rpc'
 import { describe, expect, it } from 'vite-plus/test'
-import { packForFile } from './report-site.ts'
+import { packForFile } from './pack-for-file.ts'
 
 async function pack(record: unknown): Promise<void> {
   const outDir = await mkdtemp(join(tmpdir(), 'at-report-record-'))

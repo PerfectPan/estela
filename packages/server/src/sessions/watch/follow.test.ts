@@ -2,7 +2,7 @@ import type { TraceRefreshResult, TraceViewAppend, WatchedTarget } from '@rivus/
 import type { TraceFollowEvent } from '@rivus/estela-rpc'
 import { EventEmitter } from 'node:events'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
-import { createSessionWatcher, type WatchableTraceStore, type WatchFactory } from './session-watcher.ts'
+import { createSessionWatcher, type WatchableTraceStore, type WatchFactory } from './follow.ts'
 
 function fakeWatchFactory() {
   const listeners = new Map<string, (eventType: string, filename: string | Buffer | null) => void>()

@@ -11,7 +11,7 @@ import { decodeEventDetail, decodeTraceView } from '../src/contract/view-codec.t
 import { createChannelHost } from '../src/host/channel.ts'
 import type { EffectDisposer, HostContext, HostPeer, HostSessionPersistence, RpcHandler } from '../src/host/rpc.ts'
 import { createSessionRegistry } from '../src/host/sessions.ts'
-import { createWorkerTraceStore, type WorkerTraceStore } from '../src/host/worker-store.ts'
+import { createWorkerTraceStore, type WorkerTraceStore } from '../src/host/worker/store-proxy.ts'
 
 const pluginDir = dirname(dirname(fileURLToPath(import.meta.url)))
 export const hostEntryUrl = new URL('../src/host/index.ts', import.meta.url)

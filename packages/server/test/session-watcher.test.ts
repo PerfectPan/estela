@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { createNodePlatform } from '@rivus/agent-kit/node'
 import { afterEach, describe, expect, it } from 'vite-plus/test'
 import { createEstelaCore } from '../src/core/estela-core.ts'
-import { createSessionWatcher, type WatchFactory } from '../src/sessions/session-watcher.ts'
+import { createSessionWatcher, type WatchFactory } from '../src/sessions/watch/follow.ts'
 
 function failingWatchFactory(failDir: string): WatchFactory {
   return dir => {

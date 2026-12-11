@@ -7,7 +7,7 @@ import {
   type SessionListError,
   type SessionRef,
 } from '@rivus/agent-kit/sessions'
-import type { ShellPlatform } from '../sessions/load-session.ts'
+import type { ShellPlatform } from '../sessions/load.ts'
 import { serverRedaction, type Redactor } from '../sessions/redaction.ts'
 import { adapterDisplayName, keepsSessionsInDatabase } from '../sessions/adapters.ts'
 import { errorMessage, listError } from '../sessions/read-failure.ts'

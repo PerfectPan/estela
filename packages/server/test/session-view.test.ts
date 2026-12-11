@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vite-plus/test'
 import * as z from 'zod/mini'
 import { summarizeRow } from '../src/catalog/rows.ts'
 import { createEstelaServer, type EstelaServer } from '../src/index.ts'
-import { loadSession } from '../src/sessions/load-session.ts'
+import { loadSession } from '../src/sessions/load.ts'
 import { transcriptToTrace } from '../src/sessions/transcript-trace.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))

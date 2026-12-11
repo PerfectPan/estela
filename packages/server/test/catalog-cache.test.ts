@@ -13,8 +13,8 @@ import { CURRENT_TRACE_ID } from '@rivus/estela-core'
 import { openSessionIndex } from '@rivus/estela-runtime-node'
 import { afterEach, describe, expect, it } from 'vite-plus/test'
 import { SessionCatalog } from '../src/catalog/session-catalog.ts'
-import { loadSession } from '../src/sessions/load-session.ts'
-import { oneLine, toKitPath } from '../src/sessions/session-target.ts'
+import { loadSession } from '../src/sessions/load.ts'
+import { oneLine, toKitPath } from '../src/sessions/target.ts'
 import { createTraceStore } from '../src/store/trace-store.ts'
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '../../..')

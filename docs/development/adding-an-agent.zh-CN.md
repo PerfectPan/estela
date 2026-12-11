@@ -1,6 +1,6 @@
 > 中文阅读版。以英文原文 docs/development/adding-an-agent.md 为准。
 
-<!-- source-blob: e685f51709a430503ea89c45031344234a544b43 -->
+<!-- source-blob: a196a5b54fa2d278abbd2aaa16d3823fd8439d87 -->
 
 # 添加代理
 
@@ -47,12 +47,12 @@
 `packages/server/src/sessions/adapters.ts` 会自动将每个导出 `.sessions` 的内置套件提供方加载到 `builtinAdapters`。检查该文件中的两张表：
 
 - `PRODUCT_NAMES`：当套件适配器的 `displayName` 只是原始 id 而非产品名时添加条目（例如 `opencode: 'OpenCode'`）。
-- `DATABASE_AGENTS`（`keepsSessionsInDatabase`）：当该代理将所有会话作为行保存在单个 SQLite 数据库中，且其 `lastActiveAt` 会随该会话的每次写入而更新时加入其代理 id——目录会将 session id 放入 trace id，并以各会话自身的 `lastActiveAt` 而非共享数据库时间戳作为缓存键，从而避免写入单个会话使其他会话的缓存摘要失效。`packages/server/src/sessions/conformance.test.ts` 会校验 `keepsSessionsInDatabase(agent)` 与适配器事件是否携带 `source.sqlite` 保持一致。
+- `DATABASE_AGENTS`（`keepsSessionsInDatabase`）：当该代理将所有会话作为行保存在单个 SQLite 数据库中，且其 `lastActiveAt` 会随该会话的每次写入而更新时加入其代理 id——目录会将 session id 放入 trace id，并以各会话自身的 `lastActiveAt` 而非共享数据库时间戳作为缓存键，从而避免写入单个会话使其他会话的缓存摘要失效。`packages/server/test/conformance.test.ts` 会校验 `keepsSessionsInDatabase(agent)` 与适配器事件是否携带 `source.sqlite` 保持一致。
 
 ### 复制一致性测试夹具并注册套件
 
 1. 将套件读取器的一致性测试夹具复制到 `fixtures/sessions/<agent>/conformance/`（保留代理原有文件名）。如果读取器会拒绝未知格式代次，也一并添加 `fixtures/sessions/<agent>/unknown-generation/` 夹具。
-2. 在 `packages/server/src/sessions/conformance.test.ts` 中注册该代理：
+2. 在 `packages/server/test/conformance.test.ts` 中注册该代理：
    - 添加 `ConformanceSession[]` 列表，列出每条夹具的路径、`records` 数量、`capabilities`，按需填写 `files`（子代理附属日志）和 `sessionId` / `recordKeys`（SQLite 数据库或压缩日志）。
    - 将 `[agent, sessions]` 加入 `SUITES`。`covers every built-in adapter` 测试会强制要求每个内置适配器都出现在 `SUITES` 中。
    - 若发现根目录位于一致性目录的子目录中，添加到 `DISCOVERY_ROOTS`；若测试超大文件拒绝行为，添加到 `OVERSIZED_LINES`。

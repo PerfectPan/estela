@@ -4,7 +4,7 @@ import { CHANNEL } from '../contract/channel.ts'
 import { createChannelHost } from './channel.ts'
 import { resolveConnectionRpc, type HostContext } from './rpc.ts'
 import { createSessionRegistry } from './sessions.ts'
-import { createWorkerTraceStore, type WorkerTraceStore } from './worker-store.ts'
+import { createWorkerTraceStore, type WorkerTraceStore } from './worker/store-proxy.ts'
 
 interface MountHostOptions {
   readonly platform?: EstelaCoreOptions['platform']

@@ -26,11 +26,11 @@ import {
   type LiveRow,
   type SummarizeResult,
 } from './rows.ts'
-import type { ShellPlatform } from '../sessions/load-session.ts'
+import type { ShellPlatform } from '../sessions/load.ts'
 import { serverRedaction, type HomeRedaction, type Redactor } from '../sessions/redaction.ts'
 import { createShellPlatform, hardenPlatform } from '../sessions/node-platform.ts'
 import { errorMessage, parseReadFailure } from '../sessions/read-failure.ts'
-import { oneLine, traceIdOf } from '../sessions/session-target.ts'
+import { oneLine, traceIdOf } from '../sessions/target.ts'
 import { SummaryQueue } from './summary-queue.ts'
 import { snapshotPricing } from '@rivus/estela-kernel'
 import { adapterDisplayName, builtinAdapters, keepsSessionsInDatabase } from '../sessions/adapters.ts'

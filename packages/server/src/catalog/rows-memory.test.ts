@@ -1,4 +1,4 @@
-import type { ShellPlatform } from '../sessions/load-session.ts'
+import type { ShellPlatform } from '../sessions/load.ts'
 import v8 from 'node:v8'
 import vm from 'node:vm'
 import { loadTranscript } from '@rivus/agent-kit/transcript'

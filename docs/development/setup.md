@@ -38,7 +38,7 @@ node scripts/check-budgets.mjs
 `node scripts/check-budgets.mjs` runs after `pnpm build` and uses `apps/cli/dist` and `apps/dsh-plugin/dist`. It generates its data into a temp directory and deletes it (`ESTELA_BUDGETS_KEEP=1` keeps it); nothing generated is committed. It measures:
 
 - First rows: a synthetic home with 2,500 Claude Code and 2,500 Codex sessions (about 190 MB, `scripts/budgets/synthetic-home.mjs`). The clock runs from spawning `dist/bin.mjs` to the first `list-sessions({})` response that holds every session, called through DevFrame's own client as the session browser does. The server listens only after the catalog has rows, so this is the moment the browser can show them. Cold has no index; warm reuses the index the cold run wrote after every summary finished, and fails unless the CLI reports that its rows came from the index.
-- Large session: a 100 MB Codex rollout from `packages/server/src/testsupport/large-session.ts` (the S12 generator), given on the command line; the clock runs to the `get-trace-view` response, and peak RSS is the CLI process's `maxRSS`.
+- Large session: a 100 MB Codex rollout from `packages/server/test/support/large-session.ts` (the S12 generator), given on the command line; the clock runs to the `get-trace-view` response, and peak RSS is the CLI process's `maxRSS`.
 - Sizes: the web bundle's JS and CSS raw and gzip, `dist/cli.mjs`, the CLI `pnpm pack` tarball, and the dsh plugin's `dist/client.js` (raw and gzip), `dist/host.mjs`, and `pnpm pack` tarball.
 
 It prints a measured-vs-budget table, appends it to `$GITHUB_STEP_SUMMARY` when set, and exits 1 when an enforced budget is exceeded. The budgets, which ones are enforced, and the reason for each number live in `scripts/budgets/budgets.mjs`. A PR that grows a size past its budget raises the number there in the same PR, with the new measurement in the reason and in its Validation section. CI runs it in the `test` job after the tarball smoke step, on that step's build.
@@ -54,10 +54,10 @@ The CLI opens the browser with the one-time code, or open the `#devframe_otp=` l
 
 With no path the app opens the session browser over every registered agent. A positional path (or `ESTELA_PATH`) is loaded before the server listens and opens `#/s/<traceId>`. `--pick` lists the sessions in the terminal. `build` still defaults to `fixtures/demo.trace.json`; `mcp` without a path serves every session.
 
-`fixtures/demo.trace.json` is generated: an invented Claude Code session on a small book catalog API (five turns, 34 main requests with cache token counts, a `/compact`, two subagent lanes, three failed tool calls, hooks, and prompt snapshots), written by `packages/server/src/testsupport/demo-session.ts` and read through the kit into canonical JSON. `demo-trace.test.ts` fails when the committed file and the generator disagree, for example after a kit upgrade; regenerate it with:
+`fixtures/demo.trace.json` is generated: an invented Claude Code session on a small book catalog API (five turns, 34 main requests with cache token counts, a `/compact`, two subagent lanes, three failed tool calls, hooks, and prompt snapshots), written by `packages/server/test/support/demo-session.ts` and read through the kit into canonical JSON. `demo-trace.test.ts` fails when the committed file and the generator disagree, for example after a kit upgrade; regenerate it with:
 
 ```bash
-node packages/server/src/testsupport/demo-trace.ts fixtures/demo.trace.json
+node packages/server/test/support/demo-trace.ts fixtures/demo.trace.json
 ```
 
 For demos and screenshots, `apps/e2e/src/demo/demo-home.ts <dir>` builds a home with that session plus eight small ones from Claude Code, Codex, Gemini CLI, and Grok on three invented projects. `apps/e2e/src/demo/record-demo.ts` builds that home, starts `apps/cli/dist/bin.mjs` on it (run `pnpm build` first), and writes the README and showcase screenshots and the walkthrough video (MP4, WebM, and a short looping WebP and GIF) to `--out` (default `/tmp/estela-media`). It needs ffmpeg, `cwebp`, and `img2webp` on `PATH`; `--help` lists the outputs.
@@ -183,7 +183,7 @@ pnpm run test:e2e
 ESTELA_E2E_CHANNEL=chrome pnpm run test:e2e   # use the installed Google Chrome instead
 ```
 
-S8 runs `scripts/generate-trace.mjs` and S12 runs `packages/server/src/testsupport/large-session.ts` by path, both into the run's temp directory, and delete the output; nothing generated is committed. `ESTELA_E2E_S12_BYTES` changes the S12 size for a quick local try; the default, and the value CI uses, is 350 MiB (367,001,600 bytes). `ESTELA_E2E_KEEP=1` keeps the temp directory. With `CI` set, the suite also writes an HTML report to `apps/e2e/playwright-report/`, which the CI job uploads when a test fails. CI runs the suite in the `test` job on Node.js `^26.13.1` only.
+S8 runs `scripts/generate-trace.mjs` and S12 runs `packages/server/test/support/large-session.ts` by path, both into the run's temp directory, and delete the output; nothing generated is committed. `ESTELA_E2E_S12_BYTES` changes the S12 size for a quick local try; the default, and the value CI uses, is 350 MiB (367,001,600 bytes). `ESTELA_E2E_KEEP=1` keeps the temp directory. With `CI` set, the suite also writes an HTML report to `apps/e2e/playwright-report/`, which the CI job uploads when a test fails. CI runs the suite in the `test` job on Node.js `^26.13.1` only.
 
 ## dsh plugin smoke test
 
@@ -238,7 +238,7 @@ For S12, write the 350 MB Codex-format file into a second home and open it from 
 
 ```bash
 mkdir -p "$TMPDIR/estela-big/.codex/sessions/2026/09/25"
-node -e "import('./packages/server/src/testsupport/large-session.ts').then(m => m.writeLargeCodexSession(process.argv[1], { targetBytes: 350e6 }))" \
+node -e "import('./packages/server/test/support/large-session.ts').then(m => m.writeLargeCodexSession(process.argv[1], { targetBytes: 350e6 }))" \
   "$TMPDIR/estela-big/.codex/sessions/2026/09/25"
 HOME="$TMPDIR/estela-big" XDG_CACHE_HOME="$TMPDIR/estela-cache-big" node apps/cli/bin.mjs --no-auth --no-open --port 7464
 ```

@@ -1,12 +1,12 @@
 import type { ResolvedSession, TraceStore } from '@rivus/estela-core'
 import type { Trace } from '@rivus/estela-schema'
-import type { ShellPlatform } from '../sessions/load-session.ts'
+import type { ShellPlatform } from '../sessions/load.ts'
 import type { Redactor } from '../sessions/redaction.ts'
 import { createShellPlatform, hardenPlatform } from '../sessions/node-platform.ts'
 import { serverRedaction } from '../sessions/redaction.ts'
 import { createTraceStore } from '../store/trace-store.ts'
 
-export { traceIdOf } from '../sessions/session-target.ts'
+export { traceIdOf } from '../sessions/target.ts'
 
 export interface EstelaCoreOptions {
   /** Reads, the home directory, and the environment. Defaults to `createShellPlatform()`. */

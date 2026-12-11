@@ -43,12 +43,12 @@ Once the new `@rivus/agent-kit` version is published to npm, adopt it in Estela 
 `packages/server/src/sessions/adapters.ts` automatically loads every built-in kit provider that exports `.sessions` into `builtinAdapters`. Check two maps in that file:
 
 - `PRODUCT_NAMES`: add an entry if the kit adapter's `displayName` is its raw id rather than its product name (for example `opencode: 'OpenCode'`).
-- `DATABASE_AGENTS` (`keepsSessionsInDatabase`): add the agent id if it stores all sessions as rows of one SQLite database and its `lastActiveAt` moves with every write to that session — the catalog puts the session id in the trace id and keys each row by its own `lastActiveAt` rather than the shared database stamp, so a write to one session leaves the others' cached summaries alone. `packages/server/src/sessions/conformance.test.ts` verifies that `keepsSessionsInDatabase(agent)` matches whether the adapter's events carry `source.sqlite`.
+- `DATABASE_AGENTS` (`keepsSessionsInDatabase`): add the agent id if it stores all sessions as rows of one SQLite database and its `lastActiveAt` moves with every write to that session — the catalog puts the session id in the trace id and keys each row by its own `lastActiveAt` rather than the shared database stamp, so a write to one session leaves the others' cached summaries alone. `packages/server/test/conformance.test.ts` verifies that `keepsSessionsInDatabase(agent)` matches whether the adapter's events carry `source.sqlite`.
 
 ### Copy conformance fixtures and register the suite
 
 1. Copy the kit reader's conformance fixtures into `fixtures/sessions/<agent>/conformance/` (keeping the agent's native filenames). If the reader rejects an unknown format generation, add a fixture under `fixtures/sessions/<agent>/unknown-generation/` as well.
-2. Register the agent in `packages/server/src/sessions/conformance.test.ts`:
+2. Register the agent in `packages/server/test/conformance.test.ts`:
    - Add a `ConformanceSession[]` list naming each fixture path, `records` count, `capabilities`, optional `files` (for sidecar subagent logs), and `sessionId` / `recordKeys` (for SQLite databases or compressed logs).
    - Add `[agent, sessions]` to `SUITES`. The test `covers every built-in adapter` fails until every built-in adapter appears in `SUITES`.
    - Add an entry to `DISCOVERY_ROOTS` if discovery starts below the conformance folder, and add a line to `OVERSIZED_LINES` when testing oversized-file rejection.

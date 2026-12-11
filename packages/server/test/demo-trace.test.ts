@@ -5,9 +5,9 @@ import { fileURLToPath } from 'node:url'
 import type { Trace } from '@rivus/estela-schema'
 import { assertTrace } from '@rivus/estela-schema'
 import { describe, expect, it } from 'vite-plus/test'
-import { writeDemoTrace } from './demo-trace.ts'
+import { writeDemoTrace } from './support/demo-trace.ts'
 
-const committed = join(dirname(fileURLToPath(import.meta.url)), '../../../../fixtures/demo.trace.json')
+const committed = join(dirname(fileURLToPath(import.meta.url)), '../../../fixtures/demo.trace.json')
 
 describe('demo trace', () => {
   it('the committed fixtures/demo.trace.json is what the generator writes', async () => {
@@ -15,7 +15,7 @@ describe('demo trace', () => {
     try {
       await writeDemoTrace(join(dir, 'demo.trace.json'))
       const fresh = await readFile(join(dir, 'demo.trace.json'), 'utf8')
-      // On a mismatch, regenerate: node packages/server/src/testsupport/demo-trace.ts fixtures/demo.trace.json
+      // On a mismatch, regenerate: node packages/server/test/support/demo-trace.ts fixtures/demo.trace.json
       expect(fresh === (await readFile(committed, 'utf8'))).toBe(true)
     } finally {
       await rm(dir, { recursive: true, force: true })

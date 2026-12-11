@@ -1,7 +1,7 @@
 import { Worker } from 'node:worker_threads'
 import type { LoadHandle, ResolvedSession } from '@rivus/estela-core'
 import * as z from 'zod/mini'
-import type { EventDetailPayload, TraceViewPayload } from '../contract/view-codec.ts'
+import type { EventDetailPayload, TraceViewPayload } from '../../contract/view-codec.ts'
 import {
   cloneResolvedSession,
   WORKER_MARKER,
@@ -11,7 +11,7 @@ import {
   type WorkerBootstrap,
   type WorkerRequest,
   type WorkerResponse,
-} from './worker-protocol.ts'
+} from './protocol.ts'
 
 export interface WorkerTraceStoreOptions {
   readonly entryUrl: string | URL
