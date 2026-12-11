@@ -40,13 +40,14 @@ In `dsh web`, a blank session (before a turn has started) shows no View tabs, so
 
 If a session has started but its log has not been written to disk yet, the View shows "This session has no log on disk yet." If a log cannot be read (missing, unreadable, unknown format generation, or over the 512 MB decompression limit) or a transport error occurs, the failure stays inside the Estela View with a "Try again" button while Chat, Trajectory, and `dsh web` keep working.
 
-## Snapshots and running sessions
+## Live follow and running sessions
 
-The Estela View shows a snapshot of the session log as it was on disk when the View loaded. It does not live-follow a running session.
+The Estela View follows a running session automatically by default through `dsh`'s own live session stream, without adding extra ports, custom WebSockets, or idle polling. New turns, requests, tool calls, compactions, subagent lanes, and costs appear without reloading `dsh web`, while keeping your filter, layout, selection, inspector tab, and scroll position.
 
-To pick up new turns or events written while a session is running, reload the `dsh web` page and open the Estela tab again.
+- Use the **Live** / **Paused** button in the ledger toolbar to pause updates or resume and catch up immediately.
+- If a newly started session has not flushed its first log frames to disk yet, the View stays on "This session has no log on disk yet." and transitions automatically to the workspace as soon as the first durable events are written.
 
-The plugin never mixes two states of a log: if an event can no longer be read back from the loaded snapshot because the log changed on disk, the View reloads the current log from disk instead of mixing old and new records. Up to three recently opened snapshots stay in memory inside the `dsh` process. If a tab stays open while other tabs open many snapshots, selecting an event in the older tab may fail; select "Try again" to reload the session.
+The plugin never mixes two states of a log: each update validates its file stamp before reading, and if an event can no longer be read back from the loaded snapshot because the log changed on disk, the View reloads the current log from disk instead of mixing old and new records. Up to three recently opened snapshots stay in memory inside the `dsh` process. If a tab stays open while other tabs open many snapshots, selecting an event in the older tab may fail; select "Try again" to reload the session.
 
 ## Redaction
 

@@ -37,7 +37,7 @@ The ledger lists the events. The chips at the top show all events, only requests
 - **Turns** groups events under one header per turn, with the turn's prompt, request count, duration, output speed (when recorded), and cost. A subagent's events sit behind one row at the tool call that started it; expand it to see them.
 - **Agents** groups events under one header per lane, with that lane's cost.
 
-"Dim events hidden from the model" greys out events a compaction removed. A compaction is its own row, with the tokens before and after it and how many events it removed.
+"Dim events hidden from the model" greys out events a compaction removed. A compaction is its own row, with the tokens before and after it and how many events it removed. On live hosts (the local dev server and `@rivus/dsh-estela`), the **Live** / **Paused** button beside it controls [live follow](#live-follow); static reports omit it.
 
 ## Inspector
 
@@ -91,6 +91,14 @@ For agents that record per-request duration alongside output tokens (OpenCode, Z
 - **Per turn and per session** (in the turn header, the session header, and the session browser's preview): `sum(outputTokens) * 1000 / sum(durationMs)` over the request-level records that carry both a valid output count and a positive duration. Requests missing either value, turn- or session-level usage records, and turn-duration markers (which include tool time) are excluded.
 
 When no request in a turn or session pairs output tokens with its own duration, output speed is omitted rather than shown as 0 or estimated.
+
+## Live follow
+
+On the local dev server (and in `@rivus/dsh-estela`), an open workspace follows a running session by default so new turns, requests, tool calls, compactions, subagents, and cost updates appear without reloading the page.
+
+- **Pause and resume:** Use the **Live** / **Paused** button in the ledger toolbar. Pausing stops refreshes and releases file watchers once no tab is following; clicking it again resumes watching and catches up on writes made while paused. Static `file://` reports show no follow control.
+- **UI state and scroll preservation:** Live updates keep your active filter chip, layout (**Turns** or **Agents**), **Dim hidden** switch, collapsed or expanded groups, timeline brush range, selected event, inspector tab, and Compare pick. When following and pinned at the bottom of the ledger (and not inspecting an earlier event), new rows auto-tail into view; when scrolled up or inspecting an earlier row, scroll position does not jump.
+- **Transient read errors:** If a background read hits a partial mid-write line or a temporary lock, the open workspace stays interactive on its last good snapshot and the **Live** button flags the error in its tooltip until a later read succeeds.
 
 ## Connection
 

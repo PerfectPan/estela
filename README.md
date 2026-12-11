@@ -45,7 +45,7 @@ Anything a log does not record is shown as `unavailable`, never estimated.
 ## Features
 
 - **Session browser.** Every session on this machine in one list, newest first, with turns, requests, tokens, duration, and marks for compaction, subagents, and failed tool calls. Filter by agent, project, and flag; search titles and your own prompts.
-- **Timeline and ledger.** One bar per request (height is the input tokens), one row per subagent, compactions marked with the tokens before and after; every event in order, by turn or by agent.
+- **Timeline and ledger.** One bar per request (height is the input tokens), one row per subagent, compactions marked with the tokens before and after; every event in order, by turn or by agent, with live follow for running sessions.
 - **Model saw.** The context at any event, slot by slot, with the token counts the agent recorded and the events a compaction removed.
 - **Compare.** The context of two requests side by side: what entered, what a compaction hid, and whether the system prompt or tools changed.
 - **Cost.** The list price of the recorded tokens per request, turn, subagent, and session, with cache shares; partial sums say how many requests they leave out.

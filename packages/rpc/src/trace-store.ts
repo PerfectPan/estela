@@ -1,5 +1,6 @@
 import type { ReconstructResult, Trace, TraceEvent } from '@rivus/estela-schema'
-import type { FileStamp } from './source-check.ts'
+import type { FittedView } from '@rivus/estela-kernel'
+import type { ExpectedFileStamp, FileStamp } from './source-check.ts'
 import type {
   EventDetail,
   EventRead,
@@ -12,17 +13,27 @@ import type {
   TraceRedaction,
   TraceStoreDeps,
   TraceViewResult,
+  WatchedTarget,
 } from './trace-store-types.ts'
 import { VIEW_BYTES } from './trace-store-types.ts'
 import { fitView, fold, reconstruct, summaryOf } from '@rivus/estela-kernel'
-import { TraceCache, type TraceEntry } from './trace-cache.ts'
-import { checkedOriginal, stampMatches } from './source-check.ts'
+import { TraceCache, unavailableLanesOf, watchedFilesOf, type TraceEntry } from './trace-cache.ts'
+import {
+  viewAppendSince,
+  type TraceRefreshResult,
+  type TraceRefreshUpdate,
+  type TraceViewAppend,
+} from './trace-delta.ts'
+import { LoadCancelledError, SnapshotChangedError, TraceLoads } from './trace-loads.ts'
+import { snapshotOf, TraceRefresher } from './trace-refresh.ts'
+import { checkedOriginal, watchStampsMatch } from './source-check.ts'
 import { TraceIdMaps, type TraceIds } from './trace-ids.ts'
 import { canonicalRecord, compressedRecord, reloadOnce, reloadShared } from './original-reload.ts'
 
 export type {
   EventDetail,
   EventRead,
+  ExpectedFileStamp,
   FileStamp,
   LoadedEvents,
   LoadedTrace,
@@ -31,40 +42,17 @@ export type {
   LoadProgress,
   ResolvedSession,
   TraceRedaction,
+  TraceRefreshResult,
+  TraceRefreshUpdate,
   TraceStoreDeps,
+  TraceViewAppend,
   TraceViewResult,
+  WatchedTarget,
 }
-export { VIEW_BYTES }
+export { LoadCancelledError, SnapshotChangedError, VIEW_BYTES }
 
 export const CURRENT_TRACE_ID = 'current' // Trace id of the launch session.
 const READ_BATCH = 32 // Concurrent source-pointer reads in `withEvents`.
-/** What a hold needs. It does not reach the loaded trace, so an evicted trace can be collected. */
-interface HoldState {
-  controller: AbortController
-  holders: number
-  settled: boolean
-  progress: LoadProgress
-  listeners: Set<(progress: LoadProgress) => void>
-}
-
-interface Pending {
-  state: HoldState
-  promise: Promise<TraceEntry>
-}
-
-export class LoadCancelledError extends Error {
-  constructor(traceId: string) {
-    super(`load of ${traceId} was cancelled`)
-    this.name = 'LoadCancelledError'
-  }
-}
-
-export class SnapshotChangedError extends Error {
-  constructor(traceId: string) {
-    super(`snapshot of ${traceId} changed`)
-    this.name = 'SnapshotChangedError'
-  }
-}
 
 /**
  * Server side of `get-trace-view`, `get-event`, and `reconstruct`: resolves
@@ -83,7 +71,10 @@ export class TraceStore {
    * the first time: a caller holds one snapshot for a whole report and does not replace `events` on it.
    */
   private readonly indexOf = new WeakMap<Trace, Map<string, TraceEvent>>()
-  private readonly pending = new Map<string, Pending>()
+  private readonly loads: TraceLoads
+  private readonly refresher: TraceRefresher
+  /** Store-wide monotonic revision assigned once per committed snapshot. */
+  private nextRev = 0
   private readonly owners = new WeakMap<object, { key: string; handle: LoadHandle }>()
   /** Latest `open` per owner, counted before any await, so a slower earlier open cannot win. */
   private readonly generations = new WeakMap<object, number>()
@@ -91,6 +82,20 @@ export class TraceStore {
   constructor(deps: TraceStoreDeps) {
     this.deps = deps
     this.cache = new TraceCache(deps.fs)
+    this.loads = new TraceLoads({
+      fs: deps.fs,
+      cache: this.cache,
+      load: deps.load,
+      commit: entry => this.commitEntry(entry),
+      scrub: error => this.scrub(error),
+    })
+    this.refresher = new TraceRefresher({
+      cache: this.cache,
+      load: deps.load,
+      ensureView: (traceId, entry) => this.ensureView(traceId, entry),
+      peekNextRevision: () => this.nextRev + 1,
+      commit: entry => this.commitEntry(entry),
+    })
   }
 
   /** Keys of cached traces, least recently used first. */
@@ -98,9 +103,33 @@ export class TraceStore {
     return this.cache.cachedKeys()
   }
 
+  private commitEntry(entry: TraceEntry): number {
+    entry.revision = ++this.nextRev
+    this.refresher.markSuperseded(entry.session.key)
+    this.cache.add(entry)
+    return entry.revision
+  }
+
+  private ensureView(traceId: string, entry: TraceEntry): FittedView {
+    if (!entry.view) {
+      // Ids are shown before the text is redacted, since a shown id must come from the recorded one.
+      const ids = this.ids.of(entry.trace, this.deps.redact)
+      entry.view = fitView(this.show(ids?.shown(entry.trace) ?? entry.trace), {
+        maxString: this.deps.maxString,
+        maxBytes: VIEW_BYTES,
+      })
+      if (entry.view.trace.view?.withinBudget === false) {
+        this.deps.log?.(
+          `view of ${traceId} is ${entry.view.bytes} bytes at the 256-character floor, over the ${VIEW_BYTES}-byte budget`,
+        )
+      }
+    }
+    return entry.view
+  }
+
   /** Put an already loaded trace in the cache (the shell loads the launch session before listening). */
   async seed(session: ResolvedSession, loaded: LoadedTrace): Promise<void> {
-    this.cache.add(await this.cache.of(session, loaded))
+    this.commitEntry(await this.cache.of(session, loaded, 0))
   }
 
   /**
@@ -116,7 +145,7 @@ export class TraceStore {
     const current = (): boolean => !owner || this.generations.get(owner) === generation
     return this.guard(async () => {
       const session = await this.resolveOrThrow(traceId)
-      const handle = await this.hold(traceId, session, current)
+      const handle = await this.loads.hold(traceId, session, current)
       if (owner) {
         if (!current()) {
           // A later `open` from this connection started while this one waited.
@@ -144,21 +173,76 @@ export class TraceStore {
   async view(traceId: string, owner?: object): Promise<TraceViewResult> {
     return this.guard(async () => {
       const entry = await this.entryFor(traceId, owner)
-      if (!entry.view) {
-        // Ids are shown before the text is redacted, since a shown id must come from the recorded one.
-        const ids = this.ids.of(entry.trace, this.deps.redact)
-        entry.view = fitView(this.show(ids?.shown(entry.trace) ?? entry.trace), {
-          maxString: this.deps.maxString,
-          maxBytes: VIEW_BYTES,
-        })
-        if (entry.view.trace.view?.withinBudget === false) {
-          this.deps.log?.(
-            `view of ${traceId} is ${entry.view.bytes} bytes at the 256-character floor, over the ${VIEW_BYTES}-byte budget`,
-          )
-        }
+      const fitted = this.ensureView(traceId, entry)
+      return {
+        traceId,
+        trace: fitted.trace,
+        summary: summaryOf(fold(entry.trace)),
+        bytes: fitted.bytes,
+        revision: entry.revision,
       }
-      return { traceId, trace: entry.view.trace, summary: summaryOf(fold(entry.trace)), bytes: entry.view.bytes }
     })
+  }
+
+  /** Like `view(traceId)`, returning a compact `TraceViewAppend` delta when `sinceTraceId` is still cached. */
+  async viewSince(traceId: string, sinceTraceId: string, owner?: object): Promise<TraceViewResult | TraceViewAppend> {
+    return this.guard(async () => {
+      const entry = await this.entryFor(traceId, owner)
+      const fitted = this.ensureView(traceId, entry)
+      const summary = summaryOf(fold(entry.trace))
+      const prevSession = await this.deps.resolve(sinceTraceId)
+      const prev = prevSession ? this.cache.peek(prevSession.key) : undefined
+      const delta = prev?.view
+        ? viewAppendSince(snapshotOf(prev, prev.view), snapshotOf(entry, fitted), {
+            traceId,
+            baseRevision: prev.revision,
+            nextRevision: entry.revision,
+            summary,
+          })
+        : undefined
+      return delta ?? { traceId, trace: fitted.trace, summary, bytes: fitted.bytes, revision: entry.revision }
+    })
+  }
+
+  /**
+   * Reloads `traceId` from disk without disturbing the cached snapshot on failure, computes whether
+   * the view stayed unchanged, strictly tail-appended (`append`), or needs a full pull (`reset`),
+   * and atomically swaps the cache entry when changed (never overwriting a newer concurrent commit).
+   */
+  async refresh(traceId: string, signal?: AbortSignal): Promise<TraceRefreshResult> {
+    return this.guard(async () => {
+      const session = await this.resolveOrThrow(traceId)
+      return this.refresher.refresh(traceId, session, signal)
+    })
+  }
+
+  /** Resolved session paths and latest revision for a file watcher. */
+  async watchedTarget(traceId: string): Promise<WatchedTarget> {
+    return this.guard(async () => {
+      const session = await this.resolveOrThrow(traceId)
+      const entry = this.cache.peek(session.key)
+      return {
+        key: session.key,
+        targetPath: session.target.path,
+        agent: session.target.agent ?? entry?.trace.agent,
+        files: watchedFilesOf(session.target.path, entry),
+        unavailableLanes: unavailableLanesOf(entry),
+        revision: entry?.revision ?? 0,
+      }
+    })
+  }
+
+  /** True when the trace is no longer cached or any stamped watch input (primary, subagents, SQLite `-wal`) changed. */
+  async isStale(traceId: string): Promise<boolean> {
+    const session = await this.deps.resolve(traceId)
+    if (!session) {
+      return false
+    }
+    const entry = this.cache.peek(session.key)
+    if (!entry) {
+      return true
+    }
+    return !(await watchStampsMatch(this.deps.fs, entry.watchStamps))
   }
 
   /**
@@ -168,7 +252,20 @@ export class TraceStore {
    */
   async event(traceId: string, id: string, read: EventRead = {}): Promise<EventDetail> {
     return this.guard(async () => {
-      const entry = await this.entryFor(traceId, read.owner)
+      let entry: TraceEntry
+      if (read.revision !== undefined) {
+        const session = await this.resolveOrThrow(traceId)
+        const cached = this.cache.get(session.key)
+        if (!cached || cached.revision !== read.revision) {
+          throw new SnapshotChangedError(
+            traceId,
+            'the session changed since this snapshot; resume live follow or reload to inspect the original record',
+          )
+        }
+        entry = cached
+      } else {
+        entry = await this.entryFor(traceId, read.owner)
+      }
       const ids = this.ids.of(entry.trace, read.redact ?? this.deps.redact)
       return this.shown(await this.detail(traceId, entry, id, ids), ids)
     })
@@ -208,6 +305,9 @@ export class TraceStore {
       entry.pinned -= 1
       if (entry.pinned === 0) {
         entry.reload = undefined
+        if (entry.detached) {
+          entry.evicted.abort()
+        }
       }
     }
   }
@@ -313,7 +413,7 @@ export class TraceStore {
     if (owned?.key === session.key) {
       await owned.handle.done
     } else {
-      const handle = await this.hold(traceId, session)
+      const handle = await this.loads.hold(traceId, session)
       try {
         await handle.done
       } finally {
@@ -325,135 +425,6 @@ export class TraceStore {
       throw new Error(`${traceId} was evicted before it could be read`)
     }
     return entry
-  }
-
-  private async totalBytes(session: ResolvedSession): Promise<number> {
-    const info = await this.deps.fs.stat(session.target.path, { followSymlinks: true })
-    return info?.size ?? 0
-  }
-
-  private cachedHandle(total: number): LoadHandle {
-    const progress = { bytesRead: total, totalBytes: total }
-    return {
-      cached: true,
-      progress: () => progress,
-      onProgress: () => () => {},
-      done: Promise.resolve(),
-      release: () => {},
-    }
-  }
-
-  private activePending(key: string): Pending | undefined {
-    const pending = this.pending.get(key)
-    return pending && !pending.state.controller.signal.aborted ? pending : undefined
-  }
-
-  /** `current` is checked before a new load starts, so a superseded `open` never starts one. */
-  private async hold(
-    traceId: string,
-    session: ResolvedSession,
-    current: () => boolean = () => true,
-  ): Promise<LoadHandle> {
-    if (this.cache.get(session.key)) {
-      return this.cachedHandle(await this.totalBytes(session))
-    }
-    let pending = this.activePending(session.key)
-    if (!pending) {
-      const total = await this.totalBytes(session)
-      if (this.cache.get(session.key)) {
-        return this.cachedHandle(total)
-      }
-      pending = this.activePending(session.key)
-      if (!pending) {
-        if (!current()) {
-          throw new LoadCancelledError(traceId)
-        }
-        pending = this.start(traceId, session, total)
-      }
-    }
-    const state = pending.state
-    state.holders += 1
-    let released = false
-    const done = pending.promise.then(() => undefined)
-    // Marked handled: a released holder may never await it.
-    done.catch(() => {})
-    return {
-      cached: false,
-      progress: () => state.progress,
-      onProgress: listener => {
-        if (state.settled) {
-          return () => {}
-        }
-        state.listeners.add(listener)
-        return () => state.listeners.delete(listener)
-      },
-      done,
-      release: () => {
-        if (released) {
-          return
-        }
-        released = true
-        state.holders -= 1
-        if (state.holders <= 0 && !state.settled) {
-          state.controller.abort(new LoadCancelledError(traceId))
-        }
-      },
-    }
-  }
-
-  private start(traceId: string, session: ResolvedSession, totalBytes: number): Pending {
-    const state: HoldState = {
-      controller: new AbortController(),
-      holders: 0,
-      settled: false,
-      progress: { bytesRead: 0, totalBytes },
-      listeners: new Set(),
-    }
-    const onProgress = (bytes: number): void => {
-      state.progress = { bytesRead: totalBytes > 0 ? Math.min(bytes, totalBytes) : bytes, totalBytes }
-      for (const listener of state.listeners) {
-        listener(state.progress)
-      }
-    }
-    const promise = (async () => {
-      try {
-        const loaded = await this.deps.load(session, { signal: state.controller.signal, onProgress })
-        state.controller.signal.throwIfAborted()
-        const entry = await this.cache.of(session, loaded)
-        state.controller.signal.throwIfAborted()
-        if (session.expect && !(await stampMatches(this.deps.fs, session.target.path, session.expect))) {
-          throw new SnapshotChangedError(traceId)
-        }
-        state.controller.signal.throwIfAborted()
-        this.cache.add(entry)
-        onProgress(totalBytes)
-        return entry
-      } catch (error) {
-        if (state.controller.signal.aborted) {
-          throw new LoadCancelledError(traceId)
-        }
-        if (
-          !(error instanceof SnapshotChangedError)
-          && session.expect
-          && !(await stampMatches(this.deps.fs, session.target.path, session.expect))
-        ) {
-          throw new SnapshotChangedError(traceId)
-        }
-        throw this.scrub(error)
-      } finally {
-        state.settled = true
-        state.listeners.clear()
-        if (this.pending.get(session.key)?.state === state) {
-          this.pending.delete(session.key)
-        }
-      }
-    })()
-    promise.catch(() => {})
-    const pending = { state, promise }
-    if (!state.settled) {
-      this.pending.set(session.key, pending)
-    }
-    return pending
   }
 
   /** Load a canonical or compressed file again for its originals; the entry's pin keeps it while a batch runs. */

@@ -6,6 +6,7 @@ import {
   cloneResolvedSession,
   WORKER_MARKER,
   workerResponseSchema,
+  type ClonedResolvedSession,
   type HostTraceStore,
   type WorkerBootstrap,
   type WorkerRequest,
@@ -30,11 +31,13 @@ type PendingCall =
   | {
       readonly kind: 'open'
       readonly traceId: string
+      readonly sinceTraceId?: string
       readonly resolve: () => void
       readonly reject: (error: Error) => void
     }
   | {
       readonly kind: 'view'
+      readonly traceId: string
       readonly resolve: (value: TraceViewPayload) => void
       readonly reject: (error: Error) => void
     }
@@ -65,7 +68,33 @@ export function createWorkerTraceStore(options: WorkerTraceStoreOptions): Worker
   let cachedKeys: string[] = []
   const pending = new Map<number, PendingCall>()
   const openHolds = new Set<number>()
-  const prefetchedViews = new Map<number, { readonly traceId: string; readonly view: TraceViewPayload }>()
+  const prefetchedViews = new Map<
+    number,
+    { readonly traceId: string; readonly sinceTraceId?: string; readonly view: TraceViewPayload }
+  >()
+  const watchedInfoByTrace = new Map<
+    string,
+    { readonly files?: readonly string[]; readonly unavailableLanes?: readonly string[] }
+  >()
+
+  function rememberWatchedInfo(
+    traceId: string,
+    files: readonly string[] | undefined,
+    unavailableLanes: readonly string[] | undefined,
+  ): void {
+    if (!files && !unavailableLanes) {
+      return
+    }
+    watchedInfoByTrace.delete(traceId)
+    watchedInfoByTrace.set(traceId, { files, unavailableLanes })
+    while (watchedInfoByTrace.size > 32) {
+      const oldest = watchedInfoByTrace.keys().next().value
+      if (oldest === undefined) {
+        break
+      }
+      watchedInfoByTrace.delete(oldest)
+    }
+  }
 
   function syncRef(): void {
     if (!worker) {
@@ -83,6 +112,7 @@ export function createWorkerTraceStore(options: WorkerTraceStoreOptions): Worker
     pending.clear()
     openHolds.clear()
     prefetchedViews.clear()
+    watchedInfoByTrace.clear()
     cachedKeys = []
     for (const entry of entries) {
       entry.reject(error)
@@ -95,9 +125,9 @@ export function createWorkerTraceStore(options: WorkerTraceStoreOptions): Worker
     void created.terminate().catch(() => {})
   }
 
-  function consumePrefetchedView(traceId: string): TraceViewPayload | undefined {
+  function consumePrefetchedView(traceId: string, sinceTraceId?: string): TraceViewPayload | undefined {
     for (const [reqId, entry] of prefetchedViews) {
-      if (entry.traceId === traceId) {
+      if (entry.traceId === traceId && entry.sinceTraceId === sinceTraceId) {
         prefetchedViews.delete(reqId)
         return entry.view
       }
@@ -124,13 +154,19 @@ export function createWorkerTraceStore(options: WorkerTraceStoreOptions): Worker
     }
     syncRef()
     if (message.type === 'open-done' && call.kind === 'open') {
+      rememberWatchedInfo(call.traceId, message.watchedFiles, message.unavailableLanes)
       if (message.view !== undefined && openHolds.has(message.reqId)) {
-        prefetchedViews.set(message.reqId, { traceId: call.traceId, view: message.view })
+        prefetchedViews.set(message.reqId, {
+          traceId: call.traceId,
+          sinceTraceId: call.sinceTraceId,
+          view: message.view,
+        })
       }
       call.resolve()
       return
     }
     if (message.type === 'view-ok' && call.kind === 'view') {
+      rememberWatchedInfo(call.traceId, message.watchedFiles, message.unavailableLanes)
       call.resolve(message.value)
       return
     }
@@ -199,7 +235,7 @@ export function createWorkerTraceStore(options: WorkerTraceStoreOptions): Worker
     syncRef()
   }
 
-  function requireSession(traceId: string): ResolvedSession {
+  function requireSession(traceId: string): ClonedResolvedSession {
     const found = options.resolve(traceId)
     if (!found) {
       throw new Error(`unknown trace id: ${traceId}`)
@@ -207,9 +243,79 @@ export function createWorkerTraceStore(options: WorkerTraceStoreOptions): Worker
     return cloneResolvedSession(found)
   }
 
+  async function openTrace(traceId: string, sinceTraceId?: string): Promise<LoadHandle> {
+    const session = requireSession(traceId)
+    const active = ensureWorker()
+    const reqId = nextReqId++
+    const wasCached = cachedKeys.includes(session.key)
+    let released = false
+
+    const done = new Promise<void>((resolve, reject) => {
+      pending.set(reqId, { kind: 'open', traceId, sinceTraceId, resolve, reject })
+    })
+    // Marked handled: a released holder may never await `done`, matching `TraceStore`.
+    done.catch(() => {})
+    openHolds.add(reqId)
+    post(active, {
+      type: 'open',
+      reqId,
+      traceId,
+      session,
+      ...(sinceTraceId === undefined ? {} : { sinceTraceId }),
+    })
+
+    return {
+      cached: wasCached,
+      progress: () => ({ bytesRead: 0, totalBytes: 0 }),
+      onProgress: () => () => {},
+      done,
+      release: () => {
+        if (released) {
+          return
+        }
+        released = true
+        openHolds.delete(reqId)
+        prefetchedViews.delete(reqId)
+        if (pending.has(reqId) && worker === active && !disposed) {
+          post(active, { type: 'release', reqId })
+        } else {
+          syncRef()
+        }
+      },
+    }
+  }
+
+  async function loadView(traceId: string, sinceTraceId?: string): Promise<TraceViewPayload> {
+    const prefetched = consumePrefetchedView(traceId, sinceTraceId)
+    if (prefetched !== undefined) {
+      return prefetched
+    }
+    const session = requireSession(traceId)
+    const active = ensureWorker()
+    const reqId = nextReqId++
+    return new Promise<TraceViewPayload>((resolve, reject) => {
+      pending.set(reqId, { kind: 'view', traceId, resolve, reject })
+      post(active, {
+        type: 'view',
+        reqId,
+        traceId,
+        session,
+        ...(sinceTraceId === undefined ? {} : { sinceTraceId }),
+      })
+    })
+  }
+
   return {
     cachedKeys(): string[] {
       return [...cachedKeys]
+    },
+
+    watchedFiles(traceId: string): readonly string[] | undefined {
+      return watchedInfoByTrace.get(traceId)?.files
+    },
+
+    unavailableLanes(traceId: string): readonly string[] | undefined {
+      return watchedInfoByTrace.get(traceId)?.unavailableLanes
     },
 
     async isCached(key: string): Promise<boolean> {
@@ -231,54 +337,20 @@ export function createWorkerTraceStore(options: WorkerTraceStoreOptions): Worker
       }
     },
 
-    async open(traceId: string): Promise<LoadHandle> {
-      const session = requireSession(traceId)
-      const active = ensureWorker()
-      const reqId = nextReqId++
-      const wasCached = cachedKeys.includes(session.key)
-      let released = false
-
-      const done = new Promise<void>((resolve, reject) => {
-        pending.set(reqId, { kind: 'open', traceId, resolve, reject })
-      })
-      // Marked handled: a released holder may never await `done`, matching `TraceStore`.
-      done.catch(() => {})
-      openHolds.add(reqId)
-      post(active, { type: 'open', reqId, traceId, session })
-
-      return {
-        cached: wasCached,
-        progress: () => ({ bytesRead: 0, totalBytes: 0 }),
-        onProgress: () => () => {},
-        done,
-        release: () => {
-          if (released) {
-            return
-          }
-          released = true
-          openHolds.delete(reqId)
-          prefetchedViews.delete(reqId)
-          if (pending.has(reqId) && worker === active && !disposed) {
-            post(active, { type: 'release', reqId })
-          } else {
-            syncRef()
-          }
-        },
-      }
+    open(traceId: string): Promise<LoadHandle> {
+      return openTrace(traceId)
     },
 
-    async view(traceId: string): Promise<TraceViewPayload> {
-      const prefetched = consumePrefetchedView(traceId)
-      if (prefetched !== undefined) {
-        return prefetched
-      }
-      const session = requireSession(traceId)
-      const active = ensureWorker()
-      const reqId = nextReqId++
-      return new Promise<TraceViewPayload>((resolve, reject) => {
-        pending.set(reqId, { kind: 'view', resolve, reject })
-        post(active, { type: 'view', reqId, traceId, session })
-      })
+    openSince(traceId: string, sinceTraceId: string): Promise<LoadHandle> {
+      return openTrace(traceId, sinceTraceId)
+    },
+
+    view(traceId: string): Promise<TraceViewPayload> {
+      return loadView(traceId)
+    },
+
+    viewSince(traceId: string, sinceTraceId: string): Promise<TraceViewPayload> {
+      return loadView(traceId, sinceTraceId)
     },
 
     async event(traceId: string, id: string): Promise<EventDetailPayload> {

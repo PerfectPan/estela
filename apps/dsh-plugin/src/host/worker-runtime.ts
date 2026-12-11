@@ -1,11 +1,18 @@
 import { Buffer } from 'node:buffer'
 import { isMainThread, parentPort, workerData } from 'node:worker_threads'
 import { gzipSync } from 'node:zlib'
-import type { EventDetail, LoadHandle, ResolvedSession, TraceViewResult } from '@rivus/estela-rpc/trace-store'
+import type {
+  EventDetail,
+  LoadHandle,
+  ResolvedSession,
+  TraceViewAppend,
+  TraceViewResult,
+} from '@rivus/estela-rpc/trace-store'
 import { createEstelaCore } from '@rivus/estela-server/core'
 import * as z from 'zod/mini'
 import {
   isEventDetail,
+  isTraceViewAppend,
   isTraceViewResult,
   type EventDetailPayload,
   type TraceViewPayload,
@@ -58,7 +65,19 @@ function runWorker(bootstrap: WorkerBootstrap): void {
   const encodedViews = new WeakMap<object, { readonly traceId: string; readonly encoded: TraceViewPayload }>()
   const core = createCoreForWorker(bootstrap, traceId => sessions.get(traceId))
 
-  function encodeView(view: TraceViewResult): TraceViewPayload {
+  function compressPayload<T extends TraceViewResult | TraceViewAppend>(value: T): TraceViewPayload {
+    const raw = Buffer.from(JSON.stringify(value), 'utf8')
+    const data = gzipSync(raw, { level: 1 }).toString('base64')
+    // Never inflate a view past its raw JSON byte size: incompressible high-entropy strings can grow
+    // under gzip+base64, so fall back to raw JSON (preserving the 12 MB budget whenever fitView fits,
+    // and keeping withinBudget=false floor views at or below raw JSON size).
+    return data.length + 48 <= raw.byteLength ? { encoding: 'gzip-base64', data } : value
+  }
+
+  function encodeView(view: TraceViewResult | TraceViewAppend): TraceViewPayload {
+    if (isTraceViewAppend(view)) {
+      return compressPayload(view)
+    }
     if (!isTraceViewResult(view)) {
       throw new Error('incomplete trace view from store')
     }
@@ -66,14 +85,18 @@ function runWorker(bootstrap: WorkerBootstrap): void {
     if (cached?.traceId === view.traceId) {
       return cached.encoded
     }
-    const raw = Buffer.from(JSON.stringify(view), 'utf8')
-    const data = gzipSync(raw, { level: 1 }).toString('base64')
-    // Never inflate a view past its raw JSON byte size: incompressible high-entropy strings can grow
-    // under gzip+base64, so fall back to raw JSON (preserving the 12 MB budget whenever fitView fits,
-    // and keeping withinBudget=false floor views at or below raw JSON size).
-    const encoded: TraceViewPayload = data.length + 48 <= raw.byteLength ? { encoding: 'gzip-base64', data } : view
+    const encoded = compressPayload(view)
     encodedViews.set(view.trace, { traceId: view.traceId, encoded })
     return encoded
+  }
+
+  async function watchedInfoOf(traceId: string): Promise<{ watchedFiles?: string[]; unavailableLanes?: string[] }> {
+    try {
+      const target = await core.store.watchedTarget(traceId)
+      return { watchedFiles: [...target.files], unavailableLanes: [...target.unavailableLanes] }
+    } catch {
+      return {}
+    }
   }
 
   function encodeEvent(event: EventDetail): EventDetailPayload {
@@ -110,11 +133,24 @@ function runWorker(bootstrap: WorkerBootstrap): void {
     if (core.store.cachedKeys().includes(session.key) || hasActiveStoreOpen(session.key)) {
       return
     }
-    const info = await core.platform.fs.stat(session.target.path, { followSymlinks: true })
-    if (!info || info.size !== session.expect.size || info.mtimeMs !== session.expect.mtimeMs) {
+    const failStale = (): never => {
       const error = new Error(`snapshot of ${traceId} changed`)
       error.name = 'SnapshotChangedError'
       throw error
+    }
+    const info = await core.platform.fs.stat(session.target.path, { followSymlinks: true })
+    if (!info || info.size !== session.expect.size || info.mtimeMs !== session.expect.mtimeMs) {
+      failStale()
+    }
+    for (const extra of session.expectFiles ?? []) {
+      const extraInfo = await core.platform.fs.stat(extra.path, { followSymlinks: true })
+      if (extra.stamp === null) {
+        if (extraInfo !== undefined) {
+          failStale()
+        }
+      } else if (!extraInfo || extraInfo.size !== extra.stamp.size || extraInfo.mtimeMs !== extra.stamp.mtimeMs) {
+        failStale()
+      }
     }
   }
 
@@ -188,13 +224,25 @@ function runWorker(bootstrap: WorkerBootstrap): void {
         reply({ type: 'open-done', reqId: req.reqId, cachedKeys: core.store.cachedKeys() })
         return
       }
-      // Build and gzip-encode the view before replying so neither eviction nor structured clone touches dsh's loop.
-      const view = encodeView(await core.store.view(req.traceId))
+      // Build and gzip-encode the view (or incremental delta) before replying so neither eviction nor
+      // structured clone touches dsh's event loop.
+      const loadedView =
+        req.sinceTraceId !== undefined
+          ? await core.store.viewSince(req.traceId, req.sinceTraceId)
+          : await core.store.view(req.traceId)
+      const view = encodeView(loadedView)
+      const watched = await watchedInfoOf(req.traceId)
       if (isReleased(entry)) {
         reply({ type: 'open-done', reqId: req.reqId, cachedKeys: core.store.cachedKeys() })
         return
       }
-      reply({ type: 'open-done', reqId: req.reqId, view, cachedKeys: core.store.cachedKeys() })
+      reply({
+        type: 'open-done',
+        reqId: req.reqId,
+        view,
+        ...watched,
+        cachedKeys: core.store.cachedKeys(),
+      })
     } catch (error) {
       replyError(req.reqId, error)
     } finally {
@@ -246,8 +294,13 @@ function runWorker(bootstrap: WorkerBootstrap): void {
   function handleView(req: Extract<WorkerRequest, { type: 'view' }>): Promise<void> {
     return runPinned(req.reqId, req.traceId, req.session, async () => {
       await assertExpectedStampIfCold(req.traceId, req.session)
-      const value = encodeView(await core.store.view(req.traceId))
-      return { type: 'view-ok', reqId: req.reqId, value, cachedKeys: core.store.cachedKeys() }
+      const loadedView =
+        req.sinceTraceId !== undefined
+          ? await core.store.viewSince(req.traceId, req.sinceTraceId)
+          : await core.store.view(req.traceId)
+      const value = encodeView(loadedView)
+      const watched = await watchedInfoOf(req.traceId)
+      return { type: 'view-ok', reqId: req.reqId, value, ...watched, cachedKeys: core.store.cachedKeys() }
     })
   }
 

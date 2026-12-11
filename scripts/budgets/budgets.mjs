@@ -93,10 +93,10 @@ export const BUDGETS = [
     id: 'tarball',
     label: 'Packed tarball (pnpm pack)',
     unit: 'bytes',
-    limit: 790 * KB,
+    limit: 910 * KB,
     enforced: true,
     reason:
-      '654.7 kB, mostly the gzipped cli.mjs, web bundle, fonts, notices, and the demo trace (570.2 kB before the demo session, MCP tools, and cost); same headroom as cli.mjs.',
+      '793.6 kB with @rivus/agent-kit 0.30.0 (eighteen agents), ten MCP tools, bundled SKILL.md, and live-follow server watcher and delta RPC; about 15 % of headroom.',
   },
   {
     id: 'dsh-client-raw',
@@ -127,9 +127,9 @@ export const BUDGETS = [
     id: 'dsh-tarball',
     label: 'dsh plugin tarball (pnpm pack)',
     unit: 'bytes',
-    limit: 430 * KB,
+    limit: 500 * KB,
     enforced: true,
     reason:
-      '354.4 kB (354,396 B), mostly the gzipped host.mjs, client.js, third-party notices, icon, and cordis.patch.yml; about 20 % of headroom.',
+      '432.3 kB with @rivus/agent-kit 0.30.0 (eighteen built-in agents), live-follow ctx.sessions binding, worker delta codec, third-party notices, icon, and cordis.patch.yml; about 15 % of headroom.',
   },
 ]

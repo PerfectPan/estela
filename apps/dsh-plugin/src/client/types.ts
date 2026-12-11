@@ -22,6 +22,42 @@ export interface ClientRpc {
   ): Promise<ClientRpcResult<ChannelResult<E>>>
 }
 
+/** Minimal `ObservableSnapshot<T>` shape shared by dsh's session and event stores. */
+interface ObservableSnapshotLike<T> {
+  getSnapshot(): T
+  subscribe(listener: () => void): () => void
+}
+
+/** Minimal `SessionEventChange` shape from `@deepseek-ai/dsh-api-session-controller`. */
+type SessionEventChangeLike =
+  | { readonly kind: 'replace'; readonly entries: readonly { readonly type: string }[] }
+  | { readonly kind: 'prepend'; readonly entries: readonly { readonly type: string }[] }
+  | { readonly kind: 'append'; readonly entries: readonly { readonly type: string }[] }
+  | { readonly kind: 'settle-assistant' }
+
+export interface SessionEventWindowLike {
+  readonly entries: readonly { readonly type: string }[]
+  readonly revision: number
+  readonly change: SessionEventChangeLike
+}
+
+/** @internal */
+export interface SessionSnapshotLike {
+  readonly running: boolean
+  readonly openState: string
+}
+
+export interface SessionBindingLike {
+  readonly sessionId: string
+  readonly session: ObservableSnapshotLike<SessionSnapshotLike>
+  readonly eventSource: ObservableSnapshotLike<SessionEventWindowLike>
+}
+
+/** Minimal `ctx.sessions` slice injected from `@deepseek-ai/dsh-api-session-controller`. */
+export interface ClientSessions {
+  binding(id: string): SessionBindingLike | undefined
+}
+
 interface ConversationViewEntry<P> {
   readonly name: 'conversation.view'
   readonly id: string
@@ -46,4 +82,5 @@ export interface AppearanceContext {
 export interface DshClientContext extends AppearanceContext {
   readonly slots: ClientSlots
   readonly connection: { readonly rpc: ClientRpc }
+  readonly sessions?: ClientSessions
 }

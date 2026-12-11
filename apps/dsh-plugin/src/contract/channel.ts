@@ -25,7 +25,7 @@ const boundedId = z.string().check(
 
 export const channelInputs = {
   'session/open': z.object({ sessionId: boundedId }),
-  'trace/view': z.object({ traceId: boundedId }),
+  'trace/view': z.object({ traceId: boundedId, sinceTraceId: z.optional(boundedId) }),
   'trace/event': z.object({ traceId: boundedId, id: boundedId }),
 } as const
 

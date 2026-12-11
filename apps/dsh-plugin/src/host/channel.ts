@@ -103,9 +103,10 @@ export function createChannelHost(deps: ChannelHostDeps): ChannelHost {
 
   async function handleTraceView(
     traceId: string,
+    sinceTraceId: string | undefined,
     signal: AbortSignal,
   ): Promise<RpcHandlerResult<ChannelResult<'trace/view'>>> {
-    return withReadySession(traceId, async () => {
+    return withReadySession(traceId, async session => {
       if (isAborted(signal)) {
         return refusal('estela/failed', FIXED_FAILURE_MESSAGE)
       }
@@ -117,7 +118,10 @@ export function createChannelHost(deps: ChannelHostDeps): ChannelHost {
       signal.addEventListener('abort', onAbort, { once: true })
 
       try {
-        const handle: LoadHandle = await deps.core.store.open(traceId)
+        const handle: LoadHandle =
+          sinceTraceId !== undefined && deps.core.store.openSince !== undefined
+            ? await deps.core.store.openSince(traceId, sinceTraceId)
+            : await deps.core.store.open(traceId)
         let released = false
         const release = (): void => {
           if (released) {
@@ -146,13 +150,23 @@ export function createChannelHost(deps: ChannelHostDeps): ChannelHost {
         if (isAborted(signal)) {
           return refusal('estela/failed', FIXED_FAILURE_MESSAGE)
         }
-        const view = await deps.core.store.view(traceId)
+        const view =
+          sinceTraceId !== undefined && deps.core.store.viewSince !== undefined
+            ? await deps.core.store.viewSince(traceId, sinceTraceId)
+            : await deps.core.store.view(traceId)
         if (isDisposed()) {
           return closedRefusal()
         }
         if (isAborted(signal)) {
           return refusal('estela/failed', FIXED_FAILURE_MESSAGE)
         }
+        const watchedTarget =
+          deps.core.store.watchedFiles === undefined && deps.core.store.watchedTarget
+            ? await deps.core.store.watchedTarget(traceId).catch(() => undefined)
+            : undefined
+        const files = deps.core.store.watchedFiles?.(traceId) ?? watchedTarget?.files
+        const unavailableLanes = deps.core.store.unavailableLanes?.(traceId) ?? watchedTarget?.unavailableLanes
+        deps.sessions.rememberSourceFiles(session, files, unavailableLanes)
         return { ok: true, value: view }
       } catch (error) {
         return storeFailure(error, traceId, signal)
@@ -212,7 +226,7 @@ export function createChannelHost(deps: ChannelHostDeps): ChannelHost {
         if (!parsed.success) {
           return refusal('estela/bad-request', 'invalid request payload')
         }
-        return handleTraceView(parsed.data.traceId, signal)
+        return handleTraceView(parsed.data.traceId, parsed.data.sinceTraceId, signal)
       }
       case 'trace/event': {
         const parsed = z.safeParse(channelInputs['trace/event'], payload)

@@ -18,7 +18,7 @@ const LAYOUTS: { id: LedgerLayout; label: MessageKey; testId: string }[] = [
   { id: 'lanes', label: 'ledger.layoutLanes', testId: 'layout-lanes' },
 ]
 
-/** 42 px bar over the ledger: kind chips, the layout toggle, and the "dim hidden events" switch. */
+/** 42 px bar over the ledger: kind chips, the layout toggle, dim-hidden, and (on live hosts) Live/Paused. */
 export function LedgerToolbar(props: {
   filter: LedgerFilter
   onFilter: (filter: LedgerFilter) => void
@@ -27,14 +27,19 @@ export function LedgerToolbar(props: {
   onLayout: (layout: LedgerLayout) => void
   dim: boolean
   onDim: (dim: boolean) => void
+  follow?: {
+    following: boolean
+    error?: string
+    onToggle: () => void
+  }
   embedded?: boolean
 }) {
   const chipPad = () => (props.embedded ? 'px-2 text-[12.5px]' : 'px-2.5 text-[13px]')
   return (
     <div
       class={cx(
-        'flex h-[42px] shrink-0 items-center justify-between border-b border-border',
-        props.embedded ? 'gap-2 px-4' : 'gap-3 pr-4 pl-5',
+        'flex min-h-[42px] shrink-0 flex-wrap items-center justify-between border-b border-border py-1',
+        props.embedded ? 'gap-x-2 gap-y-1 px-4' : 'gap-x-3 gap-y-1 pr-4 pl-5',
       )}
     >
       <div
@@ -91,6 +96,7 @@ export function LedgerToolbar(props: {
         <button
           type="button"
           aria-pressed={props.dim}
+          title={props.embedded ? t('ledger.dimHidden') : undefined}
           class={cx(
             'flex items-center rounded-[7px] border px-2 py-1 text-[12.5px] whitespace-nowrap',
             props.embedded ? 'gap-1.5' : 'gap-2',
@@ -102,8 +108,41 @@ export function LedgerToolbar(props: {
           onClick={() => props.onDim(!props.dim)}
         >
           <EyeIcon />
-          {t('ledger.dimHidden')}
+          {t(props.embedded ? 'ledger.dimHiddenCompact' : 'ledger.dimHidden')}
         </button>
+        <Show when={props.follow}>
+          {follow => (
+            <button
+              type="button"
+              aria-pressed={follow().following}
+              title={
+                follow().error
+                  ? t('ledger.followError', { reason: follow().error! })
+                  : t(follow().following ? 'ledger.followPauseHint' : 'ledger.followResumeHint')
+              }
+              class={cx(
+                'flex items-center gap-1.5 rounded-[7px] border px-2 py-1 text-[12.5px] whitespace-nowrap',
+                follow().error
+                  ? 'border-destructive/60 bg-muted text-foreground'
+                  : follow().following
+                    ? 'border-input bg-muted text-foreground'
+                    : 'border-transparent text-muted-foreground hover:text-foreground',
+              )}
+              data-testid="follow-toggle"
+              data-state={follow().error ? 'error' : follow().following ? 'live' : 'paused'}
+              onClick={() => follow().onToggle()}
+            >
+              <span
+                aria-hidden="true"
+                class={cx(
+                  'size-1.5 shrink-0 rounded-full',
+                  follow().error ? 'bg-destructive' : follow().following ? 'bg-kind-user' : 'bg-subtle',
+                )}
+              />
+              {t(follow().following ? 'ledger.followLive' : 'ledger.followPaused')}
+            </button>
+          )}
+        </Show>
       </div>
     </div>
   )

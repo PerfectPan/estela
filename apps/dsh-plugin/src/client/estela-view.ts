@@ -20,7 +20,7 @@ export function createEstelaView(ctx: DshClientContext): ComponentType<EstelaVie
       if (!element) {
         return
       }
-      element.source = createEstelaSource(ctx.connection.rpc, sessionId)
+      element.source = createEstelaSource(ctx.connection.rpc, sessionId, ctx.sessions)
     }, [sessionId])
 
     useEffect(() => {

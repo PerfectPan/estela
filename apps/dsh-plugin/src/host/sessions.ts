@@ -1,4 +1,5 @@
-import type { FileStamp, ResolvedSession } from '@rivus/estela-rpc/trace-store'
+import { dirname, join } from 'node:path'
+import type { ExpectedFileStamp, FileStamp, ResolvedSession } from '@rivus/estela-rpc/trace-store'
 import { traceIdOf, type EstelaCore } from '@rivus/estela-server/core'
 import * as z from 'zod/mini'
 import type { ChannelErrorCode } from '../contract/channel.ts'
@@ -19,6 +20,8 @@ const formatUnsupportedErrorSchema = z.object({
 
 export interface IssuedSession extends ResolvedSession {
   readonly expect: FileStamp
+  /** Host dsh session id that produced this trace id, used to associate discovered subagent files. */
+  readonly sessionId?: string
 }
 
 type OpenSessionOutcome =
@@ -51,6 +54,15 @@ export interface SessionRegistry {
    */
   checkUnavailableEvent: (traceId: string, session: IssuedSession) => Promise<RpcFailureResult | undefined>
   invalidate: (traceId: string) => void
+  /**
+   * Records any extra source files (subagent logs) and unavailable child lane ids observed while
+   * reading `session` so later `session/open` calls fold them into its stamp and discover newly created child logs.
+   */
+  rememberSourceFiles: (
+    session: IssuedSession,
+    files: readonly string[] | undefined,
+    unavailableLanes?: readonly string[],
+  ) => void
   resolve: (traceId: string) => ResolvedSession | undefined
   /** Keeps an in-flight load resolvable if concurrent opens push its id past the 16-id window. */
   pin: (traceId: string, session: IssuedSession) => () => void
@@ -90,21 +102,140 @@ async function statFile(fs: EstelaCore['platform']['fs'], path: string): Promise
   }
 }
 
+const SAFE_CHILD_ID_RE = /^[^/\\\0]+$/
+
+function isSafeChildId(segment: string): boolean {
+  return segment !== '.' && segment !== '..' && SAFE_CHILD_ID_RE.test(segment)
+}
+
+const DSH_LOG_RE = /\.jsonl(?:\.zstd?)?$/i
+
 /**
  * Maps dsh session ids to opaque trace ids keyed by log path, size, and mtime, keeps the 16 most
- * recently issued ids, and attaches each id's expected stamp for TraceStore's cache invariant.
+ * recently issued ids, and attaches each id's expected stamps (main + subagents) for TraceStore's cache invariant.
  */
 function isStaleStat(current: Exclude<StatOutcome, { readonly kind: 'error' }>, expect: FileStamp): boolean {
   return current.kind === 'missing' || current.stamp.size !== expect.size || current.stamp.mtimeMs !== expect.mtimeMs
+}
+
+async function checkAllStamps(
+  fs: EstelaCore['platform']['fs'],
+  entry: IssuedSession,
+): Promise<'ok' | 'stale' | 'error'> {
+  const main = await statFile(fs, entry.target.path)
+  if (main.kind === 'error') {
+    return 'error'
+  }
+  if (isStaleStat(main, entry.expect)) {
+    return 'stale'
+  }
+  for (const extra of entry.expectFiles ?? []) {
+    const sub = await statFile(fs, extra.path)
+    if (sub.kind === 'error') {
+      return 'error'
+    }
+    if (extra.stamp === null) {
+      if (sub.kind !== 'missing') {
+        return 'stale'
+      }
+    } else if (isStaleStat(sub, extra.stamp)) {
+      return 'stale'
+    }
+  }
+  return 'ok'
+}
+
+async function resolveChildLogPath(
+  persistence: HostSessionPersistence,
+  fs: EstelaCore['platform']['fs'],
+  mainPath: string,
+  childId: string,
+): Promise<string | undefined> {
+  if (!isSafeChildId(childId)) {
+    return undefined
+  }
+  try {
+    const snap = await persistence.stat(childId)
+    if (snap?.location?.path) {
+      return snap.location.path
+    }
+  } catch {
+    // Fall through to sibling directory probe when host persistence does not index the child session.
+  }
+  const projectDir = dirname(dirname(mainPath))
+  const childDir = join(projectDir, childId)
+  try {
+    const entries = await fs.list(childDir)
+    const logs = entries
+      .filter(entry => entry.kind === 'file' && DSH_LOG_RE.test(entry.name))
+      .map(entry => entry.name)
+      .toSorted()
+    const latest = logs.at(-1)
+    return latest ? join(childDir, latest) : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function capMap<K, V>(map: Map<K, V>, max: number): void {
+  while (map.size > max) {
+    const oldest = map.keys().next().value
+    if (oldest === undefined) {
+      break
+    }
+    map.delete(oldest)
+  }
 }
 
 export function createSessionRegistry(deps: SessionRegistryDeps): SessionRegistry {
   let closed = false
   const issued = new Map<string, IssuedSession>()
   const pinned = new Map<string, { session: IssuedSession; count: number }>()
+  const knownSubagents = new Map<string, readonly string[]>()
+  const knownUnavailable = new Map<string, readonly string[]>()
 
   function isClosed(): boolean {
     return closed
+  }
+
+  async function compositeStamp(
+    sessionId: string,
+    mainPath: string,
+    mainStamp: FileStamp,
+  ): Promise<{ readonly stamp: string; readonly expectFiles: ExpectedFileStamp[] }> {
+    const extras = new Set<string>(knownSubagents.get(sessionId) ?? [])
+    const unavailable = knownUnavailable.get(sessionId) ?? []
+    const stillMissing: string[] = []
+    for (const childId of unavailable) {
+      const childPath = await resolveChildLogPath(deps.persistence, deps.fs, mainPath, childId)
+      if (childPath && childPath !== mainPath) {
+        extras.add(childPath)
+      } else {
+        stillMissing.push(childId)
+      }
+    }
+    extras.delete(mainPath)
+    if (extras.size === 0 && stillMissing.length === 0) {
+      return { stamp: `${mainStamp.size}:${mainStamp.mtimeMs}`, expectFiles: [] }
+    }
+    const parts = [`${mainStamp.size}:${mainStamp.mtimeMs}`]
+    const expectFiles: ExpectedFileStamp[] = []
+    for (const file of [...extras].toSorted()) {
+      const sub = await statFile(deps.fs, file)
+      if (sub.kind === 'ok') {
+        parts.push(`${file}:${sub.stamp.size}:${sub.stamp.mtimeMs}`)
+        expectFiles.push({ path: file, stamp: sub.stamp })
+      } else if (sub.kind === 'missing') {
+        parts.push(`${file}:missing`)
+        expectFiles.push({ path: file, stamp: null })
+      } else {
+        parts.push(`${file}:error`)
+      }
+    }
+    for (const childId of stillMissing.toSorted()) {
+      parts.push(`missing:${childId}`)
+    }
+    return { stamp: parts.join('|'), expectFiles }
   }
 
   function remember(traceId: string, entry: IssuedSession): void {
@@ -166,8 +297,22 @@ export function createSessionRegistry(deps: SessionRegistryDeps): SessionRegistr
         return { ok: false, result: refusal('estela/failed', FIXED_FAILURE_MESSAGE) }
       }
 
-      const traceId = traceIdOf({ agent: 'dsh', path, sessionId: `${info.stamp.size}:${info.stamp.mtimeMs}` })
-      remember(traceId, { key: traceId, target: { path }, expect: info.stamp })
+      const composite = await compositeStamp(sessionId, path, info.stamp)
+      if (isClosed()) {
+        return { ok: false, result: refusal('estela/closed', 'the plugin is closed') }
+      }
+      if (signal?.aborted) {
+        return { ok: false, result: refusal('estela/failed', FIXED_FAILURE_MESSAGE) }
+      }
+
+      const traceId = traceIdOf({ agent: 'dsh', path, sessionId: composite.stamp })
+      remember(traceId, {
+        key: traceId,
+        target: { path },
+        expect: info.stamp,
+        ...(composite.expectFiles.length > 0 ? { expectFiles: composite.expectFiles } : {}),
+        sessionId,
+      })
       return { ok: true, traceId }
     },
 
@@ -179,11 +324,11 @@ export function createSessionRegistry(deps: SessionRegistryDeps): SessionRegistr
       if (deps.store.cachedKeys().includes(entry.key)) {
         return { ok: true, session: entry }
       }
-      const current = await statFile(deps.fs, entry.target.path)
-      if (current.kind === 'error') {
+      const status = await checkAllStamps(deps.fs, entry)
+      if (status === 'error') {
         return { ok: false, result: refusal('estela/failed', FIXED_FAILURE_MESSAGE) }
       }
-      if (isStaleStat(current, entry.expect)) {
+      if (status === 'stale') {
         if (deps.store.isCached && (await deps.store.isCached(entry.key))) {
           if (isClosed()) {
             return { ok: false, result: refusal('estela/closed', 'the plugin is closed') }
@@ -200,11 +345,8 @@ export function createSessionRegistry(deps: SessionRegistryDeps): SessionRegistr
     },
 
     async checkUnavailableEvent(traceId, session) {
-      const current = await statFile(deps.fs, session.target.path)
-      if (current.kind === 'error') {
-        return undefined
-      }
-      if (isStaleStat(current, session.expect)) {
+      const status = await checkAllStamps(deps.fs, session)
+      if (status === 'stale') {
         issued.delete(traceId)
         return refusal('estela/stale', STALE_MESSAGE)
       }
@@ -213,6 +355,28 @@ export function createSessionRegistry(deps: SessionRegistryDeps): SessionRegistr
 
     invalidate(traceId) {
       issued.delete(traceId)
+    },
+
+    rememberSourceFiles(session, files, unavailableLanes) {
+      if (closed || !session.sessionId) {
+        return
+      }
+      if (files) {
+        const extras = [...new Set(files.filter(file => file !== session.target.path))].toSorted()
+        knownSubagents.delete(session.sessionId)
+        if (extras.length > 0) {
+          knownSubagents.set(session.sessionId, extras)
+          capMap(knownSubagents, MAX_ISSUED_IDS)
+        }
+      }
+      if (unavailableLanes) {
+        const safe = [...new Set(unavailableLanes.filter(isSafeChildId))].toSorted()
+        knownUnavailable.delete(session.sessionId)
+        if (safe.length > 0) {
+          knownUnavailable.set(session.sessionId, safe)
+          capMap(knownUnavailable, MAX_ISSUED_IDS)
+        }
+      }
     },
 
     resolve(traceId) {
@@ -250,6 +414,8 @@ export function createSessionRegistry(deps: SessionRegistryDeps): SessionRegistr
       closed = true
       issued.clear()
       pinned.clear()
+      knownSubagents.clear()
+      knownUnavailable.clear()
     },
   }
 }

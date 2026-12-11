@@ -5,23 +5,25 @@ const EVENT_CACHE_SIZE = 20
  * `load` behind a small LRU of `size` promises. A hit moves the entry to the newest end; a
  * failed load is forgotten so the next call retries.
  */
-export function createEventCache<T>(
-  load: (id: string) => Promise<T>,
+export function createEventCache<T, K = string>(
+  load: (item: K) => Promise<T>,
   size = EVENT_CACHE_SIZE,
-): (id: string) => Promise<T> {
+  keyOf: (item: K) => string = item => String(item),
+): (item: K) => Promise<T> {
   const entries = new Map<string, Promise<T>>()
-  return id => {
-    const found = entries.get(id)
+  return item => {
+    const key = keyOf(item)
+    const found = entries.get(key)
     if (found) {
-      entries.delete(id)
-      entries.set(id, found)
+      entries.delete(key)
+      entries.set(key, found)
       return found
     }
-    const next = load(id)
-    entries.set(id, next)
+    const next = load(item)
+    entries.set(key, next)
     next.catch(() => {
-      if (entries.get(id) === next) {
-        entries.delete(id)
+      if (entries.get(key) === next) {
+        entries.delete(key)
       }
     })
     while (entries.size > size) {

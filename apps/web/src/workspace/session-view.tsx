@@ -1,4 +1,4 @@
-import type { LoadedSession } from './load-session.ts'
+import type { FollowControl, LoadedSession } from './load-session.ts'
 import { Show } from 'solid-js'
 import { locale, translate as t } from '@/i18n/locale.ts'
 import { compareChoices, compareTarget } from '@/lib/context-compare.ts'
@@ -13,27 +13,28 @@ import { createWorkspaceState } from './workspace-state.ts'
 const DEFAULT_MAX_STRING = 4096
 
 export function SessionView(props: {
-  session: LoadedSession
+  session: () => LoadedSession
   report: boolean
+  follow?: FollowControl
   embedded?: boolean
   onJump?: () => void
 }) {
-  const state = createWorkspaceState(props.session)
-  const view = () => props.session.trace.view
-  const start = state.timeline.start
+  const state = createWorkspaceState(() => props.session())
+  const view = () => props.session().trace.view
+  const start = () => state.timeline().start
   /** The compared request while the Compare tab is open, so the ring and the tab say the same thing. */
   const compareId = () => {
     const selected = state.selectedEventId()
     return selected && state.tab() === 'compare'
-      ? compareTarget(compareChoices(state.model, selected), state.comparePick())
+      ? compareTarget(compareChoices(state.model(), selected), state.comparePick())
       : undefined
   }
   return (
     <div class="flex min-h-0 flex-1 flex-col">
       <SessionHeader
-        trace={props.session.trace}
-        summary={props.session.summary}
-        cost={state.cost}
+        trace={props.session().trace}
+        summary={props.session().summary}
+        cost={state.cost()}
         embedded={props.embedded}
         onJump={props.onJump}
       />
@@ -50,7 +51,7 @@ export function SessionView(props: {
         </p>
       </Show>
       <Timeline
-        data={state.timeline}
+        data={state.timeline()}
         range={state.range()}
         onRange={state.setRange}
         count={state.eventCount()}
@@ -60,8 +61,8 @@ export function SessionView(props: {
         onCompare={state.compareWith}
       />
       <div class="flex min-h-0 flex-1">
-        <Ledger state={state} start={start} embedded={props.embedded} />
-        <Inspector state={state} start={start} embedded={props.embedded} />
+        <Ledger state={state} start={start()} follow={props.follow} embedded={props.embedded} />
+        <Inspector state={state} start={start()} embedded={props.embedded} />
       </div>
     </div>
   )

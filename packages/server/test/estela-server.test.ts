@@ -19,9 +19,11 @@ const compaction = join(repo, 'fixtures/sessions/claude-code/conformance/compact
 
 /** The slice of each RPC result this test reads. */
 const loaded = z.object({ loadId: z.string(), cached: z.boolean() })
+const followed = z.object({ followId: z.string(), revision: z.number() })
 const view = z.object({
   traceId: z.string(),
   trace: z.object({ agent: z.string(), events: z.array(z.object({ id: z.string() })) }),
+  revision: z.optional(z.number()),
 })
 const detail = z.object({ id: z.string(), original: z.unknown() })
 const listed = z.object({ rows: z.array(z.object({ traceId: z.string() })) })
@@ -108,8 +110,12 @@ describe('the Estela server from its factory alone', () => {
 
   it('resolves the launch session by its list-row trace id too', async () => {
     const launched = (await server.openLaunch())!
-    const { trace } = z.parse(view, await call('get-trace-view', { traceId: launched.traceId }))
+    const { trace, revision } = z.parse(view, await call('get-trace-view', { traceId: launched.traceId }))
     expect(trace.events.length).toBe(launched.trace.events.length)
+    expect(revision).toBeGreaterThanOrEqual(1)
+    const follow = z.parse(followed, await call('follow-trace', { traceId: launched.traceId }))
+    expect(follow.followId.length).toBeGreaterThan(0)
+    expect(follow.revision).toBe(revision)
     const { rows } = z.parse(listed, await call('list-sessions', {}))
     expect(rows).toEqual([])
   })

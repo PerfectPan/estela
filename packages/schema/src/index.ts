@@ -3,8 +3,12 @@ import { traceSchema, type Trace } from './types.ts'
 
 export {
   TRACE_SCHEMA,
+  laneSchema,
+  skippedEntrySchema,
   traceEventSchema,
   traceSchema,
+  traceSessionSchema,
+  viewInfoSchema,
   type ContextSlot,
   type ContextSlotName,
   type ContextTokens,

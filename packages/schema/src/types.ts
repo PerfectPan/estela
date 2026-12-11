@@ -242,7 +242,7 @@ export const traceEventSchema = z.discriminatedUnion('kind', [
 ]) satisfies z.ZodMiniType<TraceEvent, TraceEvent>
 
 /** One entry of `Trace.agents`: the kit's `Lane`, which the `satisfies` ties it to. */
-const laneSchema = z.object({
+export const laneSchema = z.object({
   id: z.string(),
   parentId: z.optional(z.string()),
   spawnEventId: z.optional(z.string()),
@@ -259,7 +259,7 @@ export interface TraceSession extends TranscriptSession {
   $truncated?: TruncatedPath[]
 }
 
-const traceSessionSchema = z.object({
+export const traceSessionSchema = z.object({
   id: z.string(),
   title: z.optional(z.string()),
   cwd: z.optional(z.string()),
@@ -274,7 +274,7 @@ const traceSessionSchema = z.object({
  * One entry of `Trace.skipped`: a log record that became no event, named by file and line. The kit's `SkippedRecord`
  * carries a whole source pointer instead; a view trace merges the entries of one file and reason into one.
  */
-const skippedEntrySchema = z.object({
+export const skippedEntrySchema = z.object({
   line: z.number(),
   file: z.string(),
   reason: z.string(),
@@ -283,7 +283,7 @@ const skippedEntrySchema = z.object({
 })
 export type SkippedEntry = z.infer<typeof skippedEntrySchema>
 
-const viewInfoSchema = z.object({
+export const viewInfoSchema = z.object({
   /** String cap used: 4,096 unless the view would exceed `budgetBytes`. */
   maxString: z.number(),
   /** Set by `fitView`: the byte budget the view was fitted to. */

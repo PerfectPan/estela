@@ -1,4 +1,4 @@
-import type { ReportTrace } from '@rivus/estela-rpc'
+import type { ReportTrace, TraceFollowEvent, TraceViewAppend, TraceViewResult } from '@rivus/estela-rpc'
 import type { Trace } from '@rivus/estela-schema'
 import type { LoadClient } from './load-session.ts'
 import { createRoot } from 'solid-js'
@@ -227,5 +227,244 @@ describe('createSessionLoad', () => {
     expect(await session.event('a')).toMatchObject({ payload: { text: 'full text' }, original: { raw: true } })
     expect(await session.event('b')).toMatchObject({ payload: { text: 'short' }, notInReport: true })
     await expect(session.event('c')).rejects.toThrow('unknown event c')
+  })
+})
+
+function followQueue() {
+  const queue: TraceFollowEvent[] = []
+  let wake: (() => void) | undefined
+  let done = false
+  let cancels = 0
+  return {
+    push(item: TraceFollowEvent) {
+      queue.push(item)
+      wake?.()
+      wake = undefined
+    },
+    end() {
+      done = true
+      wake?.()
+      wake = undefined
+    },
+    cancels: () => cancels,
+    stream: () => ({
+      cancel: () => {
+        cancels += 1
+        done = true
+        wake?.()
+        wake = undefined
+      },
+      async *[Symbol.asyncIterator]() {
+        while (true) {
+          if (queue.length > 0) {
+            yield queue.shift()!
+            continue
+          }
+          if (done) {
+            return
+          }
+          await new Promise<void>(resolve => {
+            wake = resolve
+          })
+        }
+      },
+    }),
+  }
+}
+
+function makeDelta(baseRevision: number, revision: number, id: string, text: string): TraceViewAppend {
+  return {
+    traceId: 'r',
+    baseRevision,
+    revision,
+    events: [event(id, text)],
+    session: trace.session,
+    agents: [],
+    skipped: [],
+    sourceFiles: ['s.jsonl'],
+    view: { maxString: 4096, withinBudget: true },
+    summary: { turns: revision },
+    bytes: 50 * revision,
+  }
+}
+
+describe('createSessionLoad live follow', () => {
+  it('applies matching append deltas in place and falls back to traceView on reset or revision gap', async () => {
+    const q = followQueue()
+    let viewCalls = 0
+    let currentView: TraceViewResult = {
+      traceId: 'r',
+      trace: { ...trace, events: [event('e1', 'first')], sourceFiles: ['s.jsonl'] },
+      summary: { turns: 1 },
+      bytes: 10,
+      revision: 1,
+    }
+    const client: LoadClient = {
+      status: 'connected',
+      onStatus: () => () => {},
+      loadTrace: async () => ({ loadId: 'l1', cached: true, totalBytes: 10 }),
+      traceView: async () => {
+        viewCalls += 1
+        return currentView
+      },
+      event: async () => {
+        throw new Error('unexpected')
+      },
+      subscribe: () => ({
+        cancel: () => {},
+        async *[Symbol.asyncIterator]() {},
+      }),
+      followTrace: async () => ({ followId: 'f1', revision: 1 }),
+      subscribeFollow: () => q.stream(),
+    }
+
+    const { load, dispose } = createRoot(stop => ({
+      load: createSessionLoad('r', async () => client),
+      dispose: stop,
+    }))
+    await tick()
+    expect(load.follow.supported()).toBe(true)
+    expect(load.follow.following()).toBe(true)
+    expect(viewCalls).toBe(1)
+
+    // Matching append delta applies directly without calling traceView.
+    q.push({ kind: 'append', revision: 2, updatedAt: 1, delta: makeDelta(1, 2, 'e2', 'second') })
+    await tick()
+    expect(viewCalls).toBe(1)
+    const afterAppend = load.state()
+    expect(afterAppend.status).toBe('ready')
+    if (afterAppend.status === 'ready') {
+      expect(afterAppend.session.trace.events.map(item => item.id)).toEqual(['e1', 'e2'])
+      expect(afterAppend.session.summary).toEqual({ turns: 2 })
+    }
+
+    // Missed baseRevision falls back to traceView.
+    currentView = {
+      ...currentView,
+      trace: { ...currentView.trace, events: [event('e1', 'first'), event('e2', 'second'), event('e4', 'fourth')] },
+      summary: { turns: 4 },
+      revision: 4,
+    }
+    q.push({ kind: 'append', revision: 4, updatedAt: 2, delta: makeDelta(3, 4, 'e4', 'fourth') })
+    await tick()
+    expect(viewCalls).toBe(2)
+    const afterGap = load.state()
+    expect(afterGap.status === 'ready' && afterGap.session.trace.events.map(item => item.id)).toEqual([
+      'e1',
+      'e2',
+      'e4',
+    ])
+
+    // Explicit reset pulls traceView.
+    currentView = { ...currentView, summary: { turns: 5 }, revision: 5 }
+    q.push({ kind: 'reset', revision: 5, updatedAt: 3 })
+    await tick()
+    expect(viewCalls).toBe(3)
+    expect(
+      load.state().status === 'ready'
+        && (load.state() as { status: 'ready'; session: { summary: unknown } }).session.summary,
+    ).toEqual({ turns: 5 })
+
+    dispose()
+    expect(q.cancels()).toBe(1)
+  })
+
+  it('keeps the open view on transient errors, supports pause/resume, and recovers from NoLogError', async () => {
+    const queues: ReturnType<typeof followQueue>[] = []
+    let noLog = true
+    let pullFails = false
+    let followCalls = 0
+    let viewRev = 1
+    const client: LoadClient = {
+      status: 'connected',
+      onStatus: () => () => {},
+      loadTrace: async () => ({ loadId: 'l1', cached: false, totalBytes: 0 }),
+      traceView: async () => {
+        if (noLog) {
+          throw new NoLogError()
+        }
+        if (pullFails) {
+          throw new Error('sqlite busy')
+        }
+        return {
+          traceId: 'r',
+          trace: { ...trace, events: [event(`e${viewRev}`, `msg-${viewRev}`)] },
+          summary: { turns: viewRev },
+          bytes: 10,
+          revision: viewRev,
+        }
+      },
+      event: async () => {
+        throw new Error('unexpected')
+      },
+      subscribe: () => ({
+        cancel: () => {},
+        async *[Symbol.asyncIterator]() {},
+      }),
+      followTrace: async () => {
+        followCalls += 1
+        return { followId: `f-${followCalls}`, revision: viewRev }
+      },
+      subscribeFollow: () => {
+        const q = followQueue()
+        queues.push(q)
+        return q.stream()
+      },
+    }
+
+    const { load, dispose } = createRoot(stop => ({
+      load: createSessionLoad('r', async () => client),
+      dispose: stop,
+    }))
+    await tick()
+    expect(load.state()).toEqual({
+      status: 'error',
+      failure: { reason: 'This session has no log on disk yet.', noLog: true },
+    })
+    expect(queues).toHaveLength(1)
+
+    // Still no log on first signal -> stays on no-log without flashing loading.
+    queues[0]!.push({ kind: 'reset', revision: 1, updatedAt: 1 })
+    await tick()
+    expect(load.state().status).toBe('error')
+
+    // Log appears -> transitions directly into ready + active follow.
+    noLog = false
+    queues[0]!.push({ kind: 'reset', revision: 1, updatedAt: 2 })
+    await tick()
+    await tick()
+    expect(load.state().status).toBe('ready')
+    expect(queues).toHaveLength(2)
+
+    // Server error event keeps view interactive and records non-blocking follow error.
+    queues[1]!.push({ kind: 'error', revision: 1, updatedAt: 3, reason: 'partial line' })
+    await tick()
+    expect(load.state().status).toBe('ready')
+    expect(load.follow.error()).toBe('partial line')
+
+    // Failed reset pull also preserves last good view.
+    pullFails = true
+    queues[1]!.push({ kind: 'reset', revision: 2, updatedAt: 4 })
+    await tick()
+    expect(load.state().status).toBe('ready')
+    expect(load.follow.error()).toBe('sqlite busy')
+
+    // Pause cancels stream and clears error; resume re-subscribes and catches up.
+    load.follow.setFollowing(false)
+    expect(load.follow.following()).toBe(false)
+    expect(load.follow.error()).toBeUndefined()
+    expect(queues[1]!.cancels()).toBe(1)
+
+    pullFails = false
+    viewRev = 3
+    load.follow.setFollowing(true)
+    await tick()
+    expect(queues).toHaveLength(3)
+    const resumed = load.state()
+    expect(resumed.status).toBe('ready')
+    if (resumed.status === 'ready') {
+      expect(resumed.session.summary).toEqual({ turns: 3 })
+    }
+    dispose()
   })
 })

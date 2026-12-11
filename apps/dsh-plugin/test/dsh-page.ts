@@ -56,11 +56,24 @@ const profilePkgSchema = z.object({
   }),
 })
 
-function parseRpcOk(res: HttpResponse): unknown {
+export function parseRpcOk(res: HttpResponse): unknown {
   expect(res.status).toBe(200)
   const envelope = z.parse(rpcEnvelopeSchema, JSON.parse(res.text))
   expect(envelope.result.ok).toBe(true)
   return envelope.result.value
+}
+
+export function collectPageErrors(page: Page): string[] {
+  const errors: string[] = []
+  page.on('console', msg => {
+    if (msg.type() === 'error') {
+      errors.push(msg.text())
+    }
+  })
+  page.on('pageerror', error => {
+    errors.push(error.message)
+  })
+  return errors
 }
 
 export function parseOpenTraceId(res: HttpResponse): string {

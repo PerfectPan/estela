@@ -10,6 +10,12 @@ export interface FileStamp {
   mtimeMs: number
 }
 
+/** One secondary file stamp expected for a composite snapshot (`null` means the file must remain absent). */
+export interface ExpectedFileStamp {
+  readonly path: string
+  readonly stamp: FileStamp | null
+}
+
 const FNV_OFFSET = 0x811c9dc5
 const FNV_PRIME = 0x01000193
 const SHORT = 128
@@ -84,14 +90,100 @@ export async function stampFiles(trace: Trace, fs: SessionFs): Promise<Map<strin
   return stamps
 }
 
+const SQLITE_PATH_RE = /\.(?:db|sqlite|sqlite3)$/i
+
+async function statOptional(fs: SessionFs, path: string): Promise<FileStamp | null> {
+  const info = await fs.stat(path, { followSymlinks: true })
+  return info ? { size: info.size, mtimeMs: info.mtimeMs } : null
+}
+
+/**
+ * Stamps every file whose modification can change the loaded trace for `targetPath`: the primary
+ * file (including canonical JSON and 0-event logs), every event source file, and SQLite `-wal`
+ * sidecars (`null` when absent so WAL creation after pause is detected as stale).
+ */
+export async function stampWatchFiles(
+  targetPath: string,
+  trace: Trace,
+  fs: SessionFs,
+): Promise<Map<string, FileStamp | null>> {
+  const paths = new Set<string>([targetPath])
+  let hasSqlite = SQLITE_PATH_RE.test(targetPath)
+  for (const event of trace.events) {
+    paths.add(event.source.file)
+    if (event.source.sqlite !== undefined) {
+      hasSqlite = true
+      paths.add(`${event.source.file}-wal`)
+    }
+  }
+  if (hasSqlite) {
+    paths.add(`${targetPath}-wal`)
+  }
+  const stamps = new Map<string, FileStamp | null>()
+  for (const file of paths) {
+    stamps.set(file, await statOptional(fs, file))
+  }
+  if (!hasSqlite) {
+    const walPath = `${targetPath}-wal`
+    const wal = await statOptional(fs, walPath)
+    if (wal !== null) {
+      stamps.set(walPath, wal)
+    }
+  }
+  return stamps
+}
+
 /** True only when `path` exists and its current size and mtime still equal `expected`. */
-export async function stampMatches(fs: SessionFs, path: string, expected: FileStamp): Promise<boolean> {
+async function stampMatches(fs: SessionFs, path: string, expected: FileStamp): Promise<boolean> {
   try {
     const info = await fs.stat(path, { followSymlinks: true })
     return info !== undefined && info.size === expected.size && info.mtimeMs === expected.mtimeMs
   } catch {
     return false
   }
+}
+
+/** True only when `path` matches `expected` (`null` requires the file to still be absent). */
+async function optionalStampMatches(fs: SessionFs, path: string, expected: FileStamp | null): Promise<boolean> {
+  try {
+    const info = await fs.stat(path, { followSymlinks: true })
+    if (expected === null) {
+      return info === undefined
+    }
+    return info !== undefined && info.size === expected.size && info.mtimeMs === expected.mtimeMs
+  } catch {
+    return false
+  }
+}
+
+/** True only when the primary file and every secondary expected file still match their recorded stamps. */
+export async function stampsMatch(
+  fs: SessionFs,
+  primaryPath: string,
+  expect: FileStamp,
+  expectFiles?: readonly ExpectedFileStamp[],
+): Promise<boolean> {
+  if (!(await stampMatches(fs, primaryPath, expect))) {
+    return false
+  }
+  if (expectFiles) {
+    for (const extra of expectFiles) {
+      if (!(await optionalStampMatches(fs, extra.path, extra.stamp))) {
+        return false
+      }
+    }
+  }
+  return true
+}
+
+/** True only when every stamped watch input (primary, subagents, SQLite `-wal`) is unchanged on disk. */
+export async function watchStampsMatch(fs: SessionFs, stamps: ReadonlyMap<string, FileStamp | null>): Promise<boolean> {
+  for (const [file, expected] of stamps) {
+    if (!(await optionalStampMatches(fs, file, expected))) {
+      return false
+    }
+  }
+  return true
 }
 
 export type OriginalResult = { original: unknown } | { unavailable: string }

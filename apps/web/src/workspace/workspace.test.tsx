@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import type { SessionSummary } from '@rivus/agent-kit/transcript'
+import type { ReportTrace, TraceFollowEvent, TraceViewAppend } from '@rivus/estela-rpc'
 import type { Trace } from '@rivus/estela-schema'
 import type { LoadClient } from './load-session.ts'
 import { createSignal } from 'solid-js'
@@ -142,14 +143,14 @@ describe('Workspace shell split', () => {
     const host = document.body.appendChild(document.createElement('div'))
     const shadow = host.attachShadow({ mode: 'open' })
     mount(() => {
-      const state = createWorkspaceState({
+      const state = createWorkspaceState(() => ({
         traceId: 't1',
         trace,
         summary,
         event: async () => {
           throw new Error('unexpected get-event')
         },
-      })
+      }))
       state.setSelectedKey('e:r1')
       return <Inspector state={state} start={0} />
     }, shadow)
@@ -259,5 +260,177 @@ describe('embedded mode', () => {
     } finally {
       reload.mockRestore()
     }
+  })
+})
+
+describe('live follow UI and inspector cache', () => {
+  it('hides the follow button in static reports and toggles Live/Paused on live hosts without remounting', async () => {
+    const report: ReportTrace = {
+      trace: sample(),
+      summary: { turns: 2, requests: 2 },
+      events: [],
+      total: sample().events.length,
+      truncated: false,
+    }
+    const staticRoot = mount(() => <Workspace traceId="" report={report} />)
+    await tick()
+    expect(staticRoot.querySelector('[data-testid="follow-toggle"]')).toBeNull()
+    dispose?.()
+
+    let pushEvent: ((event: TraceFollowEvent) => void) | undefined
+    let cancels = 0
+    const base = sample()
+    const liveClient: LoadClient = {
+      status: 'connected',
+      onStatus: () => () => {},
+      loadTrace: async () => ({ loadId: 'l1', cached: true, totalBytes: 10 }),
+      traceView: async () => ({
+        traceId: 't1',
+        trace: base,
+        summary: { turns: 2, requests: 2 },
+        bytes: 100,
+        revision: 1,
+      }),
+      event: async () => {
+        throw new Error('unexpected')
+      },
+      subscribe: () => ({
+        cancel: () => {},
+        async *[Symbol.asyncIterator]() {},
+      }),
+      followTrace: async () => ({ followId: 'f1', revision: 1 }),
+      subscribeFollow: () => {
+        const queue: TraceFollowEvent[] = []
+        let wake: (() => void) | undefined
+        let done = false
+        pushEvent = event => {
+          queue.push(event)
+          wake?.()
+          wake = undefined
+        }
+        return {
+          cancel: () => {
+            cancels += 1
+            done = true
+            wake?.()
+          },
+          async *[Symbol.asyncIterator]() {
+            while (true) {
+              if (queue.length > 0) {
+                yield queue.shift()!
+                continue
+              }
+              if (done) {
+                return
+              }
+              await new Promise<void>(resolve => {
+                wake = resolve
+              })
+            }
+          },
+        }
+      },
+    }
+
+    const root = mount(() => <Workspace traceId="t1" connect={async () => liveClient} />)
+    await tick()
+    const toggle = root.querySelector<HTMLButtonElement>('[data-testid="follow-toggle"]')
+    const ledger = root.querySelector('[data-testid="ledger"]')
+    expect(toggle).not.toBeNull()
+    expect(toggle!.dataset.state).toBe('live')
+    expect(toggle!.getAttribute('aria-pressed')).toBe('true')
+
+    // Click Requests filter, then push an append delta: SessionView must stay mounted (same ledger node)
+    // and keep the active filter while showing the updated summary count.
+    const requestsChip = [...root.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find(btn =>
+      btn.textContent.includes('Requests'),
+    )
+    requestsChip!.click()
+    expect(requestsChip!.getAttribute('aria-checked')).toBe('true')
+
+    const delta: TraceViewAppend = {
+      traceId: 't1',
+      baseRevision: 1,
+      revision: 2,
+      events: [
+        {
+          id: 'r3',
+          seq: base.events.length,
+          ts: 9000,
+          kind: 'request',
+          payload: { model: 'claude-sonnet-4-6', usage: { inputTokens: 100, outputTokens: 20 } },
+          source: { file: '0', offset: 0, length: 1, line: 99 },
+        },
+      ],
+      session: base.session,
+      agents: base.agents,
+      skipped: base.skipped,
+      sourceFiles: base.sourceFiles ?? [],
+      view: base.view,
+      summary: { turns: 2, requests: 3 },
+      bytes: 120,
+    }
+    pushEvent!({ kind: 'append', revision: 2, updatedAt: 1, delta })
+    await tick()
+    expect(root.querySelector('[data-testid="ledger"]')).toBe(ledger)
+    expect(requestsChip!.getAttribute('aria-checked')).toBe('true')
+
+    // Transient error updates button state without replacing workspace.
+    pushEvent!({ kind: 'error', revision: 2, updatedAt: 2, reason: 'busy' })
+    await tick()
+    expect(toggle!.dataset.state).toBe('error')
+    expect(root.querySelector('[data-testid="ledger"]')).toBe(ledger)
+
+    // Clicking Pause switches to paused and cancels the follow stream.
+    toggle!.click()
+    expect(toggle!.dataset.state).toBe('paused')
+    expect(toggle!.getAttribute('aria-pressed')).toBe('false')
+    expect(cancels).toBe(1)
+  })
+
+  it('reuses Inspector cached events across unchanged revisions and invalidates when traceId or signature changes', async () => {
+    const base = sample()
+    const r1 = base.events.find(item => item.id === 'r1')!
+    let calls = 0
+    const makeSession = (traceId: string, trace: Trace) => ({
+      traceId,
+      trace,
+      summary: { turns: 2, requests: 2 },
+      event: async (id: string) => {
+        calls += 1
+        return { ...r1, id, original: { calls } }
+      },
+    })
+    const [session, setSession] = createSignal(makeSession('t1', base))
+    const host = document.body.appendChild(document.createElement('div'))
+    mount(() => {
+      const state = createWorkspaceState(session)
+      state.setSelectedKey('e:r1')
+      state.setTab('raw')
+      return <Inspector state={state} start={0} />
+    }, host)
+    await tick()
+    expect(calls).toBe(1)
+
+    // Same traceId and identical r1 signature (append elsewhere) -> cache hit, no extra get-event.
+    setSession(makeSession('t1', { ...base, events: [...base.events] }))
+    await tick()
+    expect(calls).toBe(1)
+
+    // Changed line in r1's source signature -> invalidates and re-fetches.
+    const moved = {
+      ...base,
+      events: base.events.map(item =>
+        item.id === 'r1' ? { ...item, source: { ...item.source, line: item.source.line + 5 } } : item,
+      ),
+    }
+    setSession(makeSession('t1', moved))
+    await tick()
+    expect(calls).toBe(2)
+
+    // Changed traceId (dsh stamp rotation) -> invalidates cache and re-fetches.
+    setSession(makeSession('t2', moved))
+    await tick()
+    expect(calls).toBe(3)
   })
 })

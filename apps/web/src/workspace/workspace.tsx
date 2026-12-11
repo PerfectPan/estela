@@ -73,7 +73,7 @@ export function Workspace(props: WorkspaceProps) {
 
   const baked = report ? ({ status: 'ready', session: reportSession(report) } as const) : undefined
   const load = baked
-    ? { state: () => baked, retry: () => {} }
+    ? { state: () => baked, retry: () => {}, follow: undefined }
     : createSessionLoad(props.traceId, props.connect!, { failOnEventError: props.embedded })
   const ready = () => {
     const state = load.state()
@@ -118,7 +118,7 @@ export function Workspace(props: WorkspaceProps) {
         <Match when={failure()}>
           {current => <ErrorPanel failure={current()} onRetry={load.retry} embedded={props.embedded} />}
         </Match>
-        <Match when={ready()} keyed>
+        <Match when={ready()}>
           {session => (
             <>
               {/* A loaded view stays readable after a drop; `get-event` would fail, so say so. */}
@@ -129,6 +129,7 @@ export function Workspace(props: WorkspaceProps) {
               <SessionView
                 session={session}
                 report={report !== undefined}
+                follow={load.follow}
                 embedded={props.embedded}
                 onJump={focusLedger}
               />

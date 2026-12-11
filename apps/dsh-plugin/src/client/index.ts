@@ -2,7 +2,7 @@ import { defineEstelaWorkspace } from '@rivus/estela-web/embed'
 import { createEstelaView } from './estela-view.ts'
 import type { DshClientContext } from './types.ts'
 
-export const inject = ['slots', 'connection', 'theme', 'locale'] as const
+export const inject = ['slots', 'connection', 'theme', 'locale', 'sessions'] as const
 
 export function apply(ctx: DshClientContext): void {
   defineEstelaWorkspace()

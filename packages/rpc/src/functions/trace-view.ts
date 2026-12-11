@@ -19,15 +19,20 @@ interface LoadProgressChannel {
   start: RpcStreamingChannel<LoadProgress>['start']
 }
 
+export interface RpcSessionContext {
+  rpc: {
+    getCurrentRpcSession: () => { meta: { subscribedStreams?: Set<string> } } | undefined
+  }
+}
+
 /**
  * The context slice the trace functions read: the calling connection and the `load-progress`
  * channel.
  */
-export interface TraceRpcContext {
-  rpc: {
+export interface TraceRpcContext extends RpcSessionContext {
+  rpc: RpcSessionContext['rpc'] & {
     /** `create` opens the `load-progress` channel. */
     streaming: { create: (name: string, opts?: RpcStreamingChannelOptions) => LoadProgressChannel }
-    getCurrentRpcSession: () => { meta: { subscribedStreams?: Set<string> } } | undefined
   }
 }
 
@@ -67,7 +72,7 @@ function subscribed(meta: { subscribedStreams?: Set<string> } | undefined, id: s
  * The calling browser connection, or `undefined` outside a WebSocket/SSE call
  * (MCP and in-process calls, where DevFrame throws DF0007 instead).
  */
-function ownerOf(ctx: TraceRpcContext): { subscribedStreams?: Set<string> } | undefined {
+export function ownerOf(ctx: RpcSessionContext): { subscribedStreams?: Set<string> } | undefined {
   try {
     return ctx.rpc.getCurrentRpcSession()?.meta
   } catch {
@@ -75,10 +80,33 @@ function ownerOf(ctx: TraceRpcContext): { subscribedStreams?: Set<string> } | un
   }
 }
 
+/** Abort a streaming sink if unsubscribed within `SUBSCRIBE_GRACE_MS` and run `onAbort` once it aborts. */
+export function bindStreamLifecycle(
+  owner: { subscribedStreams?: Set<string> } | undefined,
+  sink: { id: string; signal: AbortSignal; abort: (reason?: string) => void },
+  onAbort: () => void,
+): void {
+  const grace = setTimeout(() => {
+    if (!subscribed(owner, sink.id)) {
+      sink.abort('not subscribed')
+    }
+  }, SUBSCRIBE_GRACE_MS)
+  grace.unref()
+  sink.signal.addEventListener(
+    'abort',
+    () => {
+      clearTimeout(grace)
+      onAbort()
+    },
+    { once: true },
+  )
+}
+
 const LOAD_TRACE_ID = 'load-trace needs a trace id'
 const VIEW_TRACE_ID = 'get-trace-view needs a trace id'
 const EVENT_TRACE_ID = 'get-event needs a trace id'
 const EVENT_ID = 'get-event needs an event id'
+const EVENT_REVISION = 'get-event: revision must be a positive integer'
 const RECONSTRUCT_TRACE_ID = 'reconstruct: traceId must be a string; leave it out for the current session'
 const RECONSTRUCT_ID = 'reconstruct needs an event id'
 
@@ -86,7 +114,11 @@ const RECONSTRUCT_ID = 'reconstruct needs an event id'
 const loadTraceInput = z.object({ traceId: z.string({ error: LOAD_TRACE_ID }) }, { error: LOAD_TRACE_ID })
 const traceViewInput = z.object({ traceId: z.string({ error: VIEW_TRACE_ID }) }, { error: VIEW_TRACE_ID })
 const eventInput = z.object(
-  { traceId: z.string({ error: EVENT_TRACE_ID }), id: z.string({ error: EVENT_ID }) },
+  {
+    traceId: z.string({ error: EVENT_TRACE_ID }),
+    id: z.string({ error: EVENT_ID }),
+    revision: z.optional(z.int({ error: EVENT_REVISION }).check(z.minimum(1, { error: EVENT_REVISION }))),
+  },
   { error: `${EVENT_TRACE_ID} and an event id` },
 )
 /** Without a `traceId` (left out or null), reconstruct reads the launch session. */
@@ -142,21 +174,10 @@ export function createTraceFunctions(store: TraceStore) {
             last = now
             sink.write(progress)
           })
-          const grace = setTimeout(() => {
-            if (!subscribed(owner, sink.id)) {
-              sink.abort('not subscribed')
-            }
-          }, SUBSCRIBE_GRACE_MS)
-          grace.unref()
-          sink.signal.addEventListener(
-            'abort',
-            () => {
-              clearTimeout(grace)
-              off()
-              handle.release()
-            },
-            { once: true },
-          )
+          bindStreamLifecycle(owner, sink, () => {
+            off()
+            handle.release()
+          })
           handle.done.then(
             () => {
               off()
@@ -191,9 +212,12 @@ export function createTraceFunctions(store: TraceStore) {
     type: 'query',
     jsonSerializable: true,
     setup: (ctx: TraceRpcContext) => ({
-      handler: async (input: { traceId: string; id: string }): Promise<EventDetail> => {
-        const { traceId, id } = parseInput(eventInput, input)
-        return store.event(traceId, id, { owner: ownerOf(ctx) })
+      handler: async (input: { traceId: string; id: string; revision?: number }): Promise<EventDetail> => {
+        const { traceId, id, revision } = parseInput(eventInput, input)
+        return store.event(traceId, id, {
+          owner: ownerOf(ctx),
+          ...(revision === undefined ? {} : { revision }),
+        })
       },
     }),
   })

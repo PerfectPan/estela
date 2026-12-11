@@ -23,6 +23,7 @@ import {
   assertEmbeddedChromeAndJump,
   assertProfileHasNoPlugin,
   assertWorkspaceHeightBounds,
+  collectPageErrors,
   cookieHeaderOf,
   dismissNotices,
   openSidebarSession,
@@ -36,6 +37,8 @@ import {
   withDshPage,
   writeLightZhPatch,
 } from './dsh-page.ts'
+import { verifyDsh9LiveFollow } from './dsh-live.ts'
+import { startMockAnthropicServer, type MockAnthropicServer } from './mock-llm.ts'
 import { seedLargeSession } from './seed-large-session.mjs'
 import { appendTurnFrame, seedSession, type SeededSession } from './seed-session.mjs'
 
@@ -54,6 +57,7 @@ describe('@rivus/dsh-estela smoke on dsh web', () => {
   let tarball = ''
   let browser: Browser | undefined
   let activeDsh: RunningDsh | undefined
+  let mockLlm: MockAnthropicServer | undefined
 
   let mainDshHome = ''
   let mainFakeHome = ''
@@ -74,7 +78,13 @@ describe('@rivus/dsh-estela smoke on dsh web', () => {
       mkdir(mainFakeHome, { recursive: true }),
       mkdir(mainWorkspace, { recursive: true }),
     ])
-    mainEnv = createDshEnv(mainDshHome, mainFakeHome)
+    const sampleFile = join(mainWorkspace, 'hello.txt')
+    await writeFile(sampleFile, 'HELLO_FROM_DSH9_TOOL_EXECUTION\n', 'utf8')
+    mockLlm = await startMockAnthropicServer(sampleFile)
+    mainEnv = createDshEnv(mainDshHome, mainFakeHome, {
+      DEEPSEEK_API_KEY: 'sk-mock-estela-dsh9-smoke-key',
+      DEEPSEEK_BASE_URL: `http://127.0.0.1:${mockLlm.port}`,
+    })
 
     // Register the browser handle as soon as launch resolves and settle every task before throwing
     // so `afterAll` can close the browser and remove `rootTmp` cleanly on partial startup failure.
@@ -120,6 +130,10 @@ describe('@rivus/dsh-estela smoke on dsh web', () => {
       browser = undefined
     }
     await tracker.cleanupAll()
+    if (mockLlm) {
+      await mockLlm.close()
+      mockLlm = undefined
+    }
     if (rootTmp && process.env.ESTELA_SMOKE_KEEP !== '1') {
       await rm(rootTmp, { recursive: true, force: true })
     }
@@ -127,15 +141,7 @@ describe('@rivus/dsh-estela smoke on dsh web', () => {
 
   it('DSH-1, DSH-2, DSH-3, DSH-10, DSH-14: renders Estela workspace, redacts fake home, bounds height, and enforces channel admission', async () => {
     await withDshPage(browser!, activeDsh!.url, async (page, ctx) => {
-      const consoleErrors: string[] = []
-      page.on('console', msg => {
-        if (msg.type() === 'error') {
-          consoleErrors.push(msg.text())
-        }
-      })
-      page.on('pageerror', error => {
-        consoleErrors.push(error.message)
-      })
+      const consoleErrors = collectPageErrors(page)
 
       // DSH-3: a blank session shows no View tabs, opens the slash menu with built-in commands, and has no `/estela`.
       await page
@@ -280,49 +286,30 @@ describe('@rivus/dsh-estela smoke on dsh web', () => {
     })
   })
 
-  it('DSH-9: keeps snapshot steady after appending a frame and shows the new turn after page reload', async () => {
+  it('DSH-9: streams a real multi-step dsh prompt turn live with zero idle polling, worker deltas, Pause/Resume, and reload persistence', async () => {
     const appendedMarker = 'DSH9_APPENDED_MARKER_TEXT'
-    await withDshPage(browser!, activeDsh!.url, async page => {
-      await openSidebarSession(page, primarySession!.id, { selectEstela: true })
-      const before = await readWorkspaceGeometry(page)
-      expect(before.hasError).toBe(false)
-      expect(before.turns).toBe('2')
-      expect(before.requests).toBe('2')
-      expect(before.renderedRows).toBeGreaterThan(0)
-      expect(before.lastRowText).not.toBeNull()
-      expect(before.shadowText).not.toContain(appendedMarker)
-
-      appendTurnFrame(primarySession!.logPath, {
-        startSeq: primarySession!.lastSeq + 1,
-        turn: primarySession!.lastTurn + 1,
-        userText: appendedMarker,
-      })
-      await page.waitForTimeout(600)
-
-      const afterAppend = await readWorkspaceGeometry(page)
-      expect(afterAppend.hasError).toBe(false)
-      expect(afterAppend.turns).toBe(before.turns)
-      expect(afterAppend.requests).toBe(before.requests)
-      expect(afterAppend.renderedRows).toBe(before.renderedRows)
-      expect(afterAppend.lastRowText).toBe(before.lastRowText)
-      expect(afterAppend.shadowText).not.toContain(appendedMarker)
-
+    await withDshPage(browser!, activeDsh!.url, async (page, ctx) => {
+      await verifyDsh9LiveFollow(
+        activeDsh!.port,
+        page,
+        ctx,
+        primarySession!,
+        mockLlm!,
+        (startSeq, turn) =>
+          appendTurnFrame(primarySession!.logPath, {
+            startSeq,
+            turn,
+            userText: appendedMarker,
+          }),
+        appendedMarker,
+      )
       await page.reload({ waitUntil: 'networkidle' })
       await dismissNotices(page)
       await openSidebarSession(page, primarySession!.id, { selectEstela: true })
-
-      await page.evaluate(() => {
-        const ledger = document.querySelector('estela-workspace')?.shadowRoot?.querySelector('[data-testid="ledger"]')
-        if (ledger) {
-          ledger.scrollTop = ledger.scrollHeight
-        }
-      })
-      await page.waitForTimeout(300)
       const reloaded = await readWorkspaceGeometry(page)
       expect(reloaded.hasError).toBe(false)
-      expect(reloaded.turns).toBe('3')
-      expect(reloaded.requests).toBe('3')
-      expect(reloaded.shadowText).toContain(appendedMarker)
+      expect(reloaded.turns).toBe('4')
+      expect(reloaded.requests).toBe('5')
     })
   })
 

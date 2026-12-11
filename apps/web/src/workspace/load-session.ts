@@ -1,9 +1,19 @@
 import type { SessionSummary } from '@rivus/agent-kit/transcript'
-import type { EventDetail, LoadProgress, LoadTraceResult, ReportTrace, TraceViewResult } from '@rivus/estela-rpc'
+import type {
+  EventDetail,
+  FollowTraceResult,
+  LoadProgress,
+  LoadTraceResult,
+  ReportTrace,
+  TraceFollowEvent,
+  TraceViewAppend,
+  TraceViewResult,
+} from '@rivus/estela-rpc'
 import type { Trace } from '@rivus/estela-schema'
 import { createSignal, onCleanup } from 'solid-js'
 import { messageOf } from '@/lib/error-message.ts'
 import { NoLogError, StaleError } from './load-errors.ts'
+import { canFollow, createSessionFollow } from './session-follow.ts'
 
 /** Must match `LOAD_PROGRESS_CHANNEL` in `@rivus/estela-rpc` (the web app imports only its types). */
 const LOAD_PROGRESS_CHANNEL = 'load-progress'
@@ -16,8 +26,23 @@ export interface LoadedSession {
   /** The view trace: strings capped, no originals. */
   trace: Trace
   summary: SessionSummary
+  /** Incremented on initial load and full resets; preserved across verified tail-append deltas. */
+  resetGen?: number
   /** One event in full with its original record: `get-event`, or the report's included events. */
   event: (id: string) => Promise<SessionEvent>
+}
+
+/** Reactive live-follow state and toggle exposed to the workspace toolbar and ledger. */
+export interface FollowControl {
+  /** Whether the active host supports live follow (false for static reports and snapshot-only hosts). */
+  supported: () => boolean
+  /** Whether live follow is currently enabled (starts true on hosts that support it). */
+  following: () => boolean
+  /** Non-blocking reason of the last transient refresh failure; cleared on the next update or pause. */
+  error: () => string | undefined
+  /** Pause or resume live follow. Resuming re-subscribes and catches up on missed writes. */
+  setFollowing: (next: boolean) => void
+  toggle: () => void
 }
 
 /** A load failure split like the CLI's `agent: <file>:<line>: <reason>` message. */
@@ -59,9 +84,15 @@ export interface LoadClient {
   loadTrace: (traceId: string) => Promise<LoadTraceResult>
   /** `get-trace-view` */
   traceView: (traceId: string) => Promise<TraceViewResult>
-  /** `get-event` */
-  event: (traceId: string, id: string) => Promise<EventDetail>
+  /** Optional incremental pull used by embedded hosts (`WorkspaceSource.refresh`). */
+  refreshView?: (current: TraceViewResult) => Promise<TraceViewResult | TraceViewAppend | undefined>
+  /** `get-event`, optionally bound to the displayed snapshot revision so paused tabs cannot cross-read aliases. */
+  event: (traceId: string, id: string, revision?: number) => Promise<EventDetail>
   subscribe: (channel: string, id: string) => AsyncIterable<LoadProgress> & { cancel: () => void }
+  /** `follow-trace` (omitted by snapshot-only hosts and unit fakes that do not test follow). */
+  followTrace?: (traceId: string) => Promise<FollowTraceResult>
+  /** `trace-follow` stream subscription paired with `followTrace`. */
+  subscribeFollow?: (channel: string, id: string) => AsyncIterable<TraceFollowEvent> & { cancel: () => void }
 }
 
 function lostFailure(): LoadFailure {
@@ -78,11 +109,9 @@ export interface SessionLoadOptions {
 }
 
 /**
- * The workspace load flow: `load-trace(traceId)`, subscribe to `load-progress` with the
- * returned id at once (the server releases an unsubscribed hold after 5 s), then
- * `get-trace-view(traceId)`. Leaving the route cancels the stream, which releases the hold.
- * A closed DevFrame client never reconnects, by design, so a drop during the load ends it with
- * a "lost the connection" failure; the page offers a reload.
+ * The workspace load and live-follow flow: `load-trace(traceId)` + `load-progress` + `get-trace-view(traceId)`,
+ * then (when the host exposes `followTrace` / `subscribeFollow`) default-ON live follow via `createSessionFollow`.
+ * Leaving the route cancels both streams so server watchers release immediately.
  */
 export function createSessionLoad(
   traceId: string,
@@ -92,9 +121,17 @@ export function createSessionLoad(
   const [state, setState] = createSignal<LoadState>({ status: 'loading', bytesRead: 0, totalBytes: 0 })
   let reader: { cancel: () => void } | undefined
   let attempt = 0
+  let snapshotSeq = 0
+  let resetGen = 0
   /** Aborted by `onCleanup`: no state update or subscription may outlive the route. */
   const lifetime = new AbortController()
   let offStatus: (() => void) | undefined
+  let reloadRef: () => void = () => {}
+  let resetFollowRef: () => void = () => {}
+
+  const isAborted = (): boolean => lifetime.signal.aborted
+  const isCurrentSnapshot = (mine: number, seq: number): boolean =>
+    mine === attempt && seq === snapshotSeq && !isAborted()
 
   function stopReader(): void {
     reader?.cancel()
@@ -102,28 +139,76 @@ export function createSessionLoad(
   }
 
   function fail(failure: LoadFailure): void {
+    snapshotSeq += 1
     stopReader()
+    resetFollowRef()
     setState({ status: 'error', failure })
   }
 
+  function makeSession(live: LoadClient, mine: number, view: TraceViewResult, currentResetGen: number): LoadedSession {
+    const mySnapshot = ++snapshotSeq
+    const resolvedTraceId = view.traceId || traceId
+    // Standalone dev server binds `get-event` to the displayed revision; embedded hosts rotate `traceId` per stamp.
+    const revision = live.refreshView === undefined ? view.revision : undefined
+    return {
+      traceId: resolvedTraceId,
+      trace: view.trace,
+      summary: view.summary,
+      resetGen: currentResetGen,
+      event: async id => {
+        try {
+          return await live.event(resolvedTraceId, id, revision)
+        } catch (error) {
+          if (isCurrentSnapshot(mine, mySnapshot)) {
+            if (error instanceof StaleError) {
+              reloadRef()
+            } else if (options.failOnEventError) {
+              fail(parseFailure(messageOf(error)))
+            }
+          }
+          throw error
+        }
+      },
+    }
+  }
+
+  const follow = createSessionFollow({
+    traceId,
+    isAlive: mine => mine === attempt && !isAborted(),
+    onView: (live, mine, view, isReset) => {
+      if (isReset) {
+        resetGen += 1
+      }
+      setState({ status: 'ready', session: makeSession(live, mine, view, resetGen) })
+    },
+    onFatal: error => {
+      fail(parseFailure(messageOf(error)))
+    },
+  })
+  resetFollowRef = () => follow.reset()
+
   async function run(): Promise<void> {
     const mine = ++attempt
+    snapshotSeq += 1
     stopReader()
+    follow.reset()
     setState({ status: 'loading', bytesRead: 0, totalBytes: 0 })
     let client: LoadClient | undefined
     try {
       client = await connect()
-      if (mine !== attempt || lifetime.signal.aborted) {
+      if (mine !== attempt || isAborted()) {
         return
       }
+      follow.reset(client, mine)
       offStatus?.()
       offStatus = client.onStatus(status => {
-        if (
-          (status === 'disconnected' || status === 'error')
-          && state().status === 'loading'
-          && !lifetime.signal.aborted
-        ) {
+        if ((status !== 'disconnected' && status !== 'error') || isAborted()) {
+          return
+        }
+        if (state().status === 'loading') {
           fail(lostFailure())
+        } else if (state().status === 'ready') {
+          follow.stop()
         }
       })
       if (client.status === 'disconnected' || client.status === 'error') {
@@ -141,7 +226,7 @@ export function createSessionLoad(
       setState({ status: 'loading', bytesRead: 0, totalBytes: started.totalBytes })
       void (async () => {
         for await (const chunk of stream) {
-          if (mine !== attempt || lifetime.signal.aborted) {
+          if (mine !== attempt || isAborted()) {
             break
           }
           setState(current => (current.status === 'loading' ? { status: 'loading', ...chunk } : current))
@@ -154,36 +239,19 @@ export function createSessionLoad(
       if (mine !== attempt || state().status === 'error') {
         return
       }
-      const live = client
-      const resolvedTraceId = view.traceId || traceId
-      setState({
-        status: 'ready',
-        session: {
-          traceId: resolvedTraceId,
-          trace: view.trace,
-          summary: view.summary,
-          event: async id => {
-            try {
-              return await live.event(resolvedTraceId, id)
-            } catch (error) {
-              if (mine === attempt && !lifetime.signal.aborted) {
-                if (error instanceof StaleError) {
-                  void run()
-                } else if (options.failOnEventError) {
-                  fail(parseFailure(messageOf(error)))
-                }
-              }
-              throw error
-            }
-          },
-        },
-      })
+      resetGen += 1
+      setState({ status: 'ready', session: makeSession(client, mine, view, resetGen) })
+      follow.attachReady(client, mine, view)
     } catch (error) {
-      if (mine !== attempt || lifetime.signal.aborted || isCancelled(error) || state().status === 'error') {
+      if (mine !== attempt || isAborted() || isCancelled(error) || state().status === 'error') {
         return
       }
       if (error instanceof NoLogError) {
-        return fail({ reason: error.message, noLog: true })
+        fail({ reason: error.message, noLog: true })
+        if (client && canFollow(client)) {
+          void follow.watchNoLog(client, mine)
+        }
+        return
       }
       if (client && (client.status === 'disconnected' || client.status === 'error')) {
         return fail(lostFailure())
@@ -192,16 +260,20 @@ export function createSessionLoad(
     }
   }
 
+  reloadRef = () => {
+    void run()
+  }
   void run()
 
   onCleanup(() => {
     lifetime.abort()
     attempt += 1
     stopReader()
+    follow.stop()
     offStatus?.()
   })
 
-  return { state, retry: () => void run() }
+  return { state, retry: () => void run(), follow: follow.control }
 }
 
 /** Report mode: the baked `report-trace` is the whole session; nothing is loaded. */
