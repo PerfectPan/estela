@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vite-plus/test'
 import * as z from 'zod/mini'
 import { decodeTraceViewOrDelta, isTraceViewAppend, isTraceViewResult } from '../src/contract/view-codec.ts'
 import { createSessionRegistry } from '../src/host/sessions.ts'
-import type { WorkerTraceStore } from '../src/host/worker-store.ts'
+import type { WorkerTraceStore } from '../src/host/worker/store-proxy.ts'
 import {
   bumpMtime,
   createTempDirs,

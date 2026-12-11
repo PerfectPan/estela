@@ -8,7 +8,7 @@ import {
   traceViewBoundarySchema,
   type EventDetailPayload,
   type TraceViewPayload,
-} from '../contract/view-codec.ts'
+} from '../../contract/view-codec.ts'
 
 /** Minimal `TraceStore` surface used by the dsh plugin host (`sessions.ts` and `channel.ts`). */
 export interface HostTraceStore {

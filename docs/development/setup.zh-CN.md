@@ -1,6 +1,6 @@
 > 中文阅读版。以英文原文 docs/development/setup.md 为准。
 
-<!-- source-blob: 77eb28a7d0ccc78e99c017d3e44d674a8d3df843 -->
+<!-- source-blob: 0599a1a2c91762f4c6b17ec0ab92ff955a258821 -->
 
 # 开发
 
@@ -42,7 +42,7 @@ node scripts/check-budgets.mjs
 `node scripts/check-budgets.mjs` 在 `pnpm build` 之后运行，并使用 `apps/cli/dist` 和 `apps/dsh-plugin/dist`。它在临时目录中生成数据并随后删除（设置 `ESTELA_BUDGETS_KEEP=1` 可保留）；不会向仓库提交任何生成文件。它测量以下指标：
 
 - 首屏行耗时：包含 2,500 个 Claude Code 会话和 2,500 个 Codex 会话的合成主目录（约 190 MB，`scripts/budgets/synthetic-home.mjs`）。计时从启动 `dist/bin.mjs` 进程开始，到通过会话浏览器使用的同一 DevFrame 客户端收到首个包含全部会话的 `list-sessions({})` 响应为止。服务器只有在会话目录取得列表行后才开始监听，因此这一刻正是浏览器能够展示它们的时刻。冷启动没有索引；热启动复用冷启动在所有摘要完成后写下的索引，且如果 CLI 未报告行数据来自索引则判为失败。
-- 大型会话：通过命令行传入由 `packages/server/src/testsupport/large-session.ts`（S12 生成器）生成的 100 MB Codex rollout 文件；计时持续到收到 `get-trace-view` 响应，峰值 RSS 取 CLI 进程的 `maxRSS`。
+- 大型会话：通过命令行传入由 `packages/server/test/support/large-session.ts`（S12 生成器）生成的 100 MB Codex rollout 文件；计时持续到收到 `get-trace-view` 响应，峰值 RSS 取 CLI 进程的 `maxRSS`。
 - 体积：网页打包产物的 JS 与 CSS 原始体积和 gzip 体积、`dist/cli.mjs` 体积、CLI 的 `pnpm pack` tarball 体积，以及 dsh 插件的 `dist/client.js`（原始体积与 gzip 体积）、`dist/host.mjs` 和 `pnpm pack` tarball 体积。
 
 它会打印实测值与预算的对比表，在设置了 `$GITHUB_STEP_SUMMARY` 时将其追加到该文件中，并在任一强制预算超出时以 1 退出。各预算项、是否强制执行以及各项数字的依据均写在 `scripts/budgets/budgets.mjs` 中。使体积超出预算的 PR 需在同一个 PR 中上调该文件中的数字，并在依据和 PR 的 Validation 部分写明新测量值。CI 会在 `test` 作业的 tarball 冒烟步骤之后，基于该步骤的构建产物运行此检查。
@@ -58,10 +58,10 @@ CLI 会携带一次性验证码打开浏览器，也可以打开终端中打印�
 
 不传入路径时，应用会打开涵盖所有已注册代理的会话浏览器。传入位置参数（或设置 `ESTELA_PATH`）时，会在服务器监听前加载该会话并打开 `#/s/<traceId>`。`--pick` 在终端中列出所有会话。`build` 仍默认使用 `fixtures/demo.trace.json`；不带路径的 `mcp` 服务于所有会话。
 
-`fixtures/demo.trace.json` 是脚本生成的：一个虚构的、关于小型图书目录 API 的 Claude Code 会话（五个轮次、34 个带缓存 Token 计数的主请求、一次 `/compact`、两条子代理泳道、三次失败的工具调用、钩子以及提示词快照），由 `packages/server/src/testsupport/demo-session.ts` 写入并经由 kit 读取为规范 JSON。当提交的文件与生成器输出不一致时（例如升级 kit 之后），`demo-trace.test.ts` 会失败；此时使用以下命令重新生成：
+`fixtures/demo.trace.json` 是脚本生成的：一个虚构的、关于小型图书目录 API 的 Claude Code 会话（五个轮次、34 个带缓存 Token 计数的主请求、一次 `/compact`、两条子代理泳道、三次失败的工具调用、钩子以及提示词快照），由 `packages/server/test/support/demo-session.ts` 写入并经由 kit 读取为规范 JSON。当提交的文件与生成器输出不一致时（例如升级 kit 之后），`demo-trace.test.ts` 会失败；此时使用以下命令重新生成：
 
 ```bash
-node packages/server/src/testsupport/demo-trace.ts fixtures/demo.trace.json
+node packages/server/test/support/demo-trace.ts fixtures/demo.trace.json
 ```
 
 用于演示和截图时，`apps/e2e/src/demo/demo-home.ts <dir>` 会创建一个包含该会话以及来自 Claude Code、Codex、Gemini CLI 和 Grok 的八个小型会话（共三个虚构项目）的主目录。`apps/e2e/src/demo/record-demo.ts` 会创建该主目录、在其上启动 `apps/cli/dist/bin.mjs`（需先运行 `pnpm build`），并向 `--out`（默认 `/tmp/estela-media`）输出 README 与展示截图及演练视频（MP4、WebM，以及短循环 WebP 和 GIF）。它需要 `PATH` 中存在 ffmpeg、`cwebp` 和 `img2webp`；`--help` 可查看所有输出产物。
@@ -187,7 +187,7 @@ pnpm run test:e2e
 ESTELA_E2E_CHANNEL=chrome pnpm run test:e2e   # use the installed Google Chrome instead
 ```
 
-S8 运行 `scripts/generate-trace.mjs`，S12 按路径运行 `packages/server/src/testsupport/large-session.ts`，两者均写入本次运行的临时目录并在之后删除输出；不会向仓库提交任何生成文件。`ESTELA_E2E_S12_BYTES` 可在本地快速试用时修改 S12 的大小；默认值（也是 CI 使用的值）为 350 MiB（367,001,600 字节）。`ESTELA_E2E_KEEP=1` 保留临时目录。设置了 `CI` 时，测试套件还会向 `apps/e2e/playwright-report/` 写出 HTML 报告，测试失败时由 CI 作业上传。CI 仅在 `test` 作业中使用 Node.js `^26.13.1` 运行该套件。
+S8 运行 `scripts/generate-trace.mjs`，S12 按路径运行 `packages/server/test/support/large-session.ts`，两者均写入本次运行的临时目录并在之后删除输出；不会向仓库提交任何生成文件。`ESTELA_E2E_S12_BYTES` 可在本地快速试用时修改 S12 的大小；默认值（也是 CI 使用的值）为 350 MiB（367,001,600 字节）。`ESTELA_E2E_KEEP=1` 保留临时目录。设置了 `CI` 时，测试套件还会向 `apps/e2e/playwright-report/` 写出 HTML 报告，测试失败时由 CI 作业上传。CI 仅在 `test` 作业中使用 Node.js `^26.13.1` 运行该套件。
 
 ## dsh 插件冒烟测试
 
@@ -242,7 +242,7 @@ HOME="$H" XDG_CACHE_HOME="$TMPDIR/estela-cache" \
 
 ```bash
 mkdir -p "$TMPDIR/estela-big/.codex/sessions/2026/09/25"
-node -e "import('./packages/server/src/testsupport/large-session.ts').then(m => m.writeLargeCodexSession(process.argv[1], { targetBytes: 350e6 }))" \
+node -e "import('./packages/server/test/support/large-session.ts').then(m => m.writeLargeCodexSession(process.argv[1], { targetBytes: 350e6 }))" \
   "$TMPDIR/estela-big/.codex/sessions/2026/09/25"
 HOME="$TMPDIR/estela-big" XDG_CACHE_HOME="$TMPDIR/estela-cache-big" node apps/cli/bin.mjs --no-auth --no-open --port 7464
 ```

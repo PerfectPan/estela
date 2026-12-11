@@ -5,8 +5,8 @@ import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it } from 'vite-plus/test'
-import { loadSession } from '../sessions/load-session.ts'
-import { traceIdOf as sessionTraceIdOf } from '../sessions/session-target.ts'
+import { loadSession } from '../sessions/load.ts'
+import { traceIdOf as sessionTraceIdOf } from '../sessions/target.ts'
 import { createEstelaCore, traceIdOf } from './estela-core.ts'
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '../../../..')

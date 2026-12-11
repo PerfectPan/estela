@@ -8,7 +8,7 @@ import { createChannelHost } from '../src/host/channel.ts'
 import { encodedEventDetailSchema, encodedTraceViewSchema } from '../src/contract/view-codec.ts'
 import { mountHost } from '../src/host/mount.ts'
 import { createSessionRegistry } from '../src/host/sessions.ts'
-import { createWorkerTraceStore, type WorkerTraceStore } from '../src/host/worker-store.ts'
+import { createWorkerTraceStore, type WorkerTraceStore } from '../src/host/worker/store-proxy.ts'
 import { seedSession } from './seed-session.mjs'
 import {
   builtHostUrl,
@@ -78,7 +78,7 @@ describe('dsh plugin worker TraceStore (#187)', () => {
     }
     const { traceId } = z.parse(openSchema, opened.value)
 
-    // Exercise real worker-runtime.ts inFlightOpens + handleHasCache while cold load is running.
+    // Exercise real worker/runtime.ts inFlightOpens + handleHasCache while cold load is running.
     const coldHandle = await workerStore.open(traceId)
     const cachedDuringLoad = workerStore.isCached?.(traceId)
     await coldHandle.done

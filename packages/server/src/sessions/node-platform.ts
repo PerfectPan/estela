@@ -2,7 +2,7 @@ import type { Platform } from '@rivus/agent-kit/platform'
 import { createNodePlatform } from '@rivus/agent-kit/node'
 import { constants as zlibConstants, zstdDecompressSync } from 'node:zlib'
 import * as z from 'zod/mini'
-import type { ShellPlatform } from './load-session.ts'
+import type { ShellPlatform } from './load.ts'
 
 type Decompress = NonNullable<Platform['decompress']>
 type PlatformSqlite = NonNullable<Platform['sqlite']>

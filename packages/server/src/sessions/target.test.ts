@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
 import process from 'node:process'
-import { parseSessionTarget, toKitPath, traceIdOf } from './session-target.ts'
+import { parseSessionTarget, toKitPath, traceIdOf } from './target.ts'
 
 describe('traceIdOf', () => {
   // Pinned: URLs carry these ids, so a saved `#/s/<traceId>` link must keep opening the same session.

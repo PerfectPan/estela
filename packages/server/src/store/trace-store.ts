@@ -3,7 +3,7 @@ import type { ResolvedSession } from '@rivus/estela-core'
 import { isCanonicalTraceFile } from '@rivus/estela-kernel'
 import { readOriginal, type ReadOriginalError, type SessionAdapters } from '@rivus/agent-kit/sessions'
 import { CURRENT_TRACE_ID, TraceStore } from '@rivus/estela-core'
-import { loadSession, type ShellPlatform } from '../sessions/load-session.ts'
+import { loadSession, type ShellPlatform } from '../sessions/load.ts'
 import { serverRedaction } from '../sessions/redaction.ts'
 import { createShellPlatform, hardenPlatform } from '../sessions/node-platform.ts'
 

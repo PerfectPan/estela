@@ -10,7 +10,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import process from 'node:process'
 import { openSessionIndex } from '@rivus/estela-runtime-node'
-import type { ShellPlatform } from '../sessions/load-session.ts'
+import type { ShellPlatform } from '../sessions/load.ts'
 import { afterEach, describe, expect, it } from 'vite-plus/test'
 import { SessionCatalog, type AgentProgress } from './session-catalog.ts'
 

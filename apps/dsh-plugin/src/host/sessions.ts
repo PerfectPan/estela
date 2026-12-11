@@ -4,7 +4,7 @@ import { traceIdOf, type EstelaCore } from '@rivus/estela-server/core'
 import * as z from 'zod/mini'
 import type { ChannelErrorCode } from '../contract/channel.ts'
 import type { HostSessionPersistence, RpcFailureResult } from './rpc.ts'
-import type { HostTraceStore } from './worker-protocol.ts'
+import type { HostTraceStore } from './worker/protocol.ts'
 
 /** Maximum number of recently issued trace ids retained by the host (exceeds TraceStore's 3-slot cache). */
 const MAX_ISSUED_IDS = 16

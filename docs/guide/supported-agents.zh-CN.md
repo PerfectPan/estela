@@ -1,6 +1,6 @@
 > 中文阅读版。以英文原文 docs/guide/supported-agents.md 为准。
 
-<!-- source-blob: 297b99b4c2a849f7f12f1ec5102decf7aee01b90 -->
+<!-- source-blob: 8619f826eafadb0e5f01145bdd7bb0cf3ef269a7 -->
 
 # 支持的代理
 
@@ -37,7 +37,7 @@ Claude Code、Qoder CLI 和 Qwen Code 的子代理文件会显示在其父会话
 
 ## 各代理记录的内容
 
-Estela 能展示什么取决于代理写入日志的内容。下表依据各读取器声明的能力，以及 `packages/server/src/sessions/conformance.test.ts` 所运行的 `fixtures/sessions/<agent>/conformance/` 下的一致性测试夹具整理。「测试版本」在套件源码或 README 明确说明读取器已在该版本上验证或采集时列出代理版本，并附上一致性测试夹具中记录的日志格式版本；若两者均无记录，则标为「未记录」。能力列中的「未记录」表示该代理的日志不保存相应数据，「未读取」表示读取器不从日志中读取该数据，无论代理是否记录；两种情况下，该代理的所有会话在对应视图中均显示 `unavailable` 或「—」。
+Estela 能展示什么取决于代理写入日志的内容。下表依据各读取器声明的能力，以及 `packages/server/test/conformance.test.ts` 所运行的 `fixtures/sessions/<agent>/conformance/` 下的一致性测试夹具整理。「测试版本」在套件源码或 README 明确说明读取器已在该版本上验证或采集时列出代理版本，并附上一致性测试夹具中记录的日志格式版本；若两者均无记录，则标为「未记录」。能力列中的「未记录」表示该代理的日志不保存相应数据，「未读取」表示读取器不从日志中读取该数据，无论代理是否记录；两种情况下，该代理的所有会话在对应视图中均显示 `unavailable` 或「—」。
 
 | 代理 | 测试版本 | 系统提示词 | 工具定义 | 用量 | 缓存 Token 类别 | 子代理 | 上下文压缩 | 时长 | 钩子 |
 |---|---|---|---|---|---|---|---|---|---|

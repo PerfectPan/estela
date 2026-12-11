@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vite-plus/test'
 import * as z from 'zod/mini'
 import { mountHost } from '../src/host/mount.ts'
 import { FIXED_FAILURE_MESSAGE } from '../src/host/sessions.ts'
-import type { WorkerTraceStore } from '../src/host/worker-store.ts'
+import type { WorkerTraceStore } from '../src/host/worker/store-proxy.ts'
 import {
   bumpMtime,
   createFakeHostContext,

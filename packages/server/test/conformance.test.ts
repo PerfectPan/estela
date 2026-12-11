@@ -4,19 +4,19 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createNodePlatform } from '@rivus/agent-kit/node'
 import { projectTurns, reconstruct } from '@rivus/estela-kernel'
-import { builtinAdapters, keepsSessionsInDatabase } from './adapters.ts'
+import { builtinAdapters, keepsSessionsInDatabase } from '../src/sessions/adapters.ts'
 import {
   sessionAdapterConformance,
   type ConformanceSession,
   type SessionAdapterFixtures,
 } from '@rivus/agent-kit/testing'
 import { afterAll, describe, expect, it } from 'vite-plus/test'
-import { DISCOVERY_ROOTS, LISTS_NOT_ROOT, OVERSIZED, SUITES } from '../testsupport/conformance-suites.ts'
-import { loadSession } from './load-session.ts'
-import { toKitPath } from './session-target.ts'
+import { DISCOVERY_ROOTS, LISTS_NOT_ROOT, OVERSIZED, SUITES } from './support/conformance-suites.ts'
+import { loadSession } from '../src/sessions/load.ts'
+import { toKitPath } from '../src/sessions/target.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
-const repo = join(here, '../../../..')
+const repo = join(here, '../../..')
 /** A path in the form the server hands the kit: the kit's conformance runner calls the adapters directly. */
 const kitJoin = (...parts: string[]): string => toKitPath(join(...parts))
 const fixturesOf = (agent: string): string => kitJoin(repo, 'fixtures/sessions', agent, 'conformance')

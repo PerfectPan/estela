@@ -4,7 +4,7 @@ import { join, relative, resolve, sep } from 'node:path'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 import { createNodePlatform } from '@rivus/agent-kit/node'
-import { loadSession } from '../sessions/load-session.ts'
+import { loadSession } from '../../src/sessions/load.ts'
 import { writeDemoSession } from './demo-session.ts'
 
 /**
@@ -13,7 +13,7 @@ import { writeDemoSession } from './demo-session.ts'
  * kit exactly as a Claude Code log is, as canonical Estela JSON with originals. Source pointers
  * name the files relative to the session's project folder, so the output names no temp path.
  *
- *   node packages/server/src/testsupport/demo-trace.ts fixtures/demo.trace.json
+ *   node packages/server/test/support/demo-trace.ts fixtures/demo.trace.json
  */
 const DEMO_CWD = '/work/tinyshelf'
 

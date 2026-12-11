@@ -100,7 +100,7 @@ const config = {
     'packages/server': {
       // The report export's test site is an HTML page that loads a script nothing imports: an entry, as the root's fixtures are.
       entry: ['test/fixtures/**/*'],
-      project: projectWithout(['src/testsupport', 'test/support'])
+      project: projectWithout(['test/support'])
     }
   }
 };

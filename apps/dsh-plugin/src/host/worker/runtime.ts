@@ -10,14 +10,14 @@ import {
   isTraceViewResult,
   type EventDetailPayload,
   type TraceViewPayload,
-} from '../contract/view-codec.ts'
+} from '../../contract/view-codec.ts'
 import {
   workerBootstrapSchema,
   workerRequestSchema,
   type WorkerBootstrap,
   type WorkerRequest,
   type WorkerResponse,
-} from './worker-protocol.ts'
+} from './protocol.ts'
 
 /** Maximum number of recently resolved sessions remembered in the worker (exceeds the host's 16-id window). */
 const MAX_WORKER_SESSIONS = 32
