@@ -5,7 +5,7 @@ import type { WorkspaceSource } from './index.ts'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { applyLocale } from '@/i18n/locale.ts'
 import { REPORT_ISSUE_URL } from '@/lib/read-error.ts'
-import { sample } from '@/testsupport/ledger-trace.ts'
+import { sample } from '../../test/support/ledger-trace.ts'
 import { defineEstelaWorkspace, ESTELA_WORKSPACE_TAG, EstelaWorkspaceElement, NoLogError, StaleError } from './index.ts'
 
 const tick = () => new Promise(resolve => setTimeout(resolve, 0))

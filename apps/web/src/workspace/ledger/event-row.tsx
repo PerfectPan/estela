@@ -1,4 +1,4 @@
-import type { Entry } from '@/lib/ledger-model.ts'
+import type { Entry } from '@/workspace/model/ledger-model.ts'
 import { Show } from 'solid-js'
 import { locale, translate as t } from '@/i18n/locale.ts'
 import { isShortened, rowText } from '@/lib/event-text.ts'

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { event, LONG_EVENT_COUNT, LONG_TEST_TIMEOUT_MS, sample, view } from '@/testsupport/ledger-trace.ts'
-import { flattenLanes } from './ledger-lanes.ts'
-import { anchorIndex, buildLedgerModel, flattenLedger, ROW_SIZE } from './ledger-model.ts'
+import { event, LONG_EVENT_COUNT, LONG_TEST_TIMEOUT_MS, sample, view } from '../../../test/support/ledger-trace.ts'
+import { flattenLanes } from './flatten-lanes.ts'
+import { anchorIndex, buildLedgerModel, flattenLedger, ROW_SIZE } from '../model/ledger-model.ts'
 
 describe('flattenLanes', () => {
   it('keeps a failed spawn visible under Tools and Failures in both layouts', () => {

@@ -1,5 +1,5 @@
 import type { ContextDiffResult } from '@rivus/estela-kernel'
-import type { WorkspaceState } from '../workspace-state.ts'
+import type { WorkspaceState } from '../model/workspace-state.ts'
 import { For, Show } from 'solid-js'
 import { locale, translate as t } from '@/i18n/locale.ts'
 import { cx } from '@/lib/cva'

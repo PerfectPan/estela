@@ -59,7 +59,7 @@ Once the new `@rivus/agent-kit` version is published to npm, adopt it in Estela 
 | Surface | Files | What to add |
 |---|---|---|
 | Web display name | `apps/web/src/lib/agent-names.ts` | `AGENT_NAMES[<id>]`: English product name (never translated). |
-| Web agent chip | `apps/web/src/browser/agent-mark.tsx` | `LETTER[<id>]`: 1–2 letter mark. |
+| Web agent chip | `apps/web/src/components/agent-mark.tsx` | `LETTER[<id>]`: 1–2 letter mark. |
 | Web theme colors | `apps/web/src/styles.css` | `--agent-<id>` in both the dark (`:root, html[data-theme="dark"]`) and light (`html[data-theme="light"]`) token blocks. |
 | Site agent list | `apps/site/src/content/agents.ts` | Entry with `id`, `name`, `paths`, and `home` override variable. |
 | Site agent grid | `apps/site/src/landing/agents-grid.tsx` | Revisit the footnote `<li>` column spans (`sm:col-span-2 lg:col-span-4`), which assume twelve agents fill whole rows at every breakpoint. |

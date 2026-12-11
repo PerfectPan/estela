@@ -9,7 +9,7 @@ import {
   type LedgerModel,
   type LedgerView,
   type VirtualRow,
-} from './ledger-model.ts'
+} from '../model/ledger-model.ts'
 
 /** Keep the turn model's hook groups intact when moving entries onto their own lanes. */
 function entriesByLane(model: LedgerModel): Map<string, Entry[]> {

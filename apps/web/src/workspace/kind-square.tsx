@@ -1,4 +1,4 @@
-import type { RowKind } from '@/lib/ledger-model.ts'
+import type { RowKind } from '@/workspace/model/ledger-model.ts'
 import { cx } from '@/lib/cva'
 
 /**

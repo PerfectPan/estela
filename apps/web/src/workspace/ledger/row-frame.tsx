@@ -1,8 +1,8 @@
 import type { JSX } from 'solid-js'
 import type { CostTotal, TraceCost } from '@rivus/estela-kernel'
-import type { LedgerModel } from '@/lib/ledger-model.ts'
+import type { LedgerModel } from '@/workspace/model/ledger-model.ts'
 import { Show } from 'solid-js'
-import { KindMark } from '@/components/kind-mark.tsx'
+import { KindMark } from '@/workspace/kind-mark.tsx'
 import { cx } from '@/lib/cva'
 import { elapsedFrom } from '@/lib/format.ts'
 

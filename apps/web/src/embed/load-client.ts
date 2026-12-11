@@ -1,5 +1,5 @@
 import type { TraceFollowEvent } from '@rivus/estela-rpc'
-import type { LoadClient } from '@/workspace/load-session.ts'
+import type { LoadClient } from '@/workspace/model/load-session.ts'
 import type { WorkspaceSource } from './source.ts'
 
 /**

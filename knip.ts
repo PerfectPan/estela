@@ -90,7 +90,7 @@ const config = {
       // vite/client types resolve through the vite-plus core alias, and rolldown
       // pins the bundler version the Vite build uses.
       ignoreDependencies: ['vite', 'rolldown'],
-      project: projectWithout(['src/testsupport'], ['css'])
+      project: projectWithout(['test/support'], ['css'])
     },
     'packages/runtime-node': {},
     'packages/kernel': {},

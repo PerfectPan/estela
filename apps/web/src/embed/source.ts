@@ -1,5 +1,5 @@
 import type { EventDetail, TraceViewAppend, TraceViewResult } from '@rivus/estela-core'
-export { NoLogError, StaleError } from '@/workspace/load-errors.ts'
+export { NoLogError, StaleError } from '@/workspace/model/load-errors.ts'
 
 /** Host-provided data source for `<estela-workspace>`. */
 export interface WorkspaceSource {

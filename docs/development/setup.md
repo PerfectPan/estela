@@ -124,14 +124,14 @@ Context diff (the Compare tab; [workspace guide](../guide/workspace.md#compare))
 | ID | Behavior | Evidence |
 |---|---|---|
 | CD-S1 | Across a compaction (pre 3.5k, post 400), the first request after it is compared with the last request before it: input tokens `3k → 600` and `−2.4k`, one compaction row `3.5k → 400`, the compaction summary among the entered events, and as many events hidden by compaction as Model saw lists as dropped | `compare.e2e.ts`, `packages/kernel/src/context/diff.test.ts` |
-| CD-S2 | The last request compares with the previous one by default (no compaction, no hidden events); "Before the last compaction" picks the last request before it and shows one compaction row | `compare.e2e.ts`, `apps/web/src/lib/context-compare.test.ts` |
+| CD-S2 | The last request compares with the previous one by default (no compaction, no hidden events); "Before the last compaction" picks the last request before it and shows one compaction row | `compare.e2e.ts`, `apps/web/src/workspace/model/compare-choices.test.ts` |
 | CD-S3 | Shift-click on another main-lane request bar makes it the target, draws it with a dashed ring, and keeps the selection | `compare.e2e.ts` |
 | CD-S4 | A slot the log does not record is hatched and `unavailable` with no change listed; without both input-token counts no difference is shown | `compare.e2e.ts`, `context/diff.test.ts` |
 | CD-S5 | With prompt snapshots, the same recorded system prompt is "same" on the full and the view trace; tool names added and removed are listed, or "not recorded" when a definition has no name; tools first recorded after the earlier request are `unavailable` | `compare.e2e.ts`, `context/diff.test.ts` |
 | CD-S6 | A request diffed with itself: nothing entered, left, or hidden, and an input-token delta of 0 when recorded | `context/diff.test.ts` |
 | CD-S7 | In a report opened from `file://`, Compare gives the same diff, and switching to Chinese translates every label | `compare.e2e.ts` |
-| CD-S8 | On a subagent lane the diff covers only that lane; the picker never offers another lane's request, and the kernel rejects a cross-lane pair with `different-lanes` | `context/diff.test.ts`, `context-compare.test.ts` |
-| CD-S9 | With a non-request selected, or no other request on its lane, the tab says so in one line | `context-compare.test.ts` |
+| CD-S8 | On a subagent lane the diff covers only that lane; the picker never offers another lane's request, and the kernel rejects a cross-lane pair with `different-lanes` | `context/diff.test.ts`, `compare-choices.test.ts` |
+| CD-S9 | With a non-request selected, or no other request on its lane, the tab says so in one line | `compare-choices.test.ts` |
 
 ATIF export ([export formats](../reference/export-formats.md)):
 

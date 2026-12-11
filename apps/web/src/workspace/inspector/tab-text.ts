@@ -1,5 +1,5 @@
 import type { TraceEvent } from '@rivus/estela-schema'
-import type { Entry, LedgerModel } from '@/lib/ledger-model.ts'
+import type { Entry, LedgerModel } from '@/workspace/model/ledger-model.ts'
 import { pretty, rowLine } from '@/lib/event-text.ts'
 
 type Lookup = (id: string) => TraceEvent | undefined

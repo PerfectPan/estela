@@ -1,9 +1,18 @@
 import type { LaneDraw, TimelineData } from './timeline-data.ts'
-import type { TimeRange } from '@/lib/timeline-scale.ts'
+import type { TimeRange } from '@/workspace/model/timeline-scale.ts'
 import { For, Show, createMemo, createSignal, onCleanup, onMount } from 'solid-js'
 import { translate as t } from '@/i18n/locale.ts'
-import { fitMeasured, measureText } from '@/lib/measure-text.ts'
-import { edgeTo, inRange, isFullRange, makeScale, normalizeRange, stepEdge, tsOf, xOf } from '@/lib/timeline-scale.ts'
+import { fitMeasured, measureText } from '@/workspace/timeline/measure-text.ts'
+import {
+  edgeTo,
+  inRange,
+  isFullRange,
+  makeScale,
+  normalizeRange,
+  stepEdge,
+  tsOf,
+  xOf,
+} from '@/workspace/model/timeline-scale.ts'
 import { CompactionLayer } from './timeline-compactions.tsx'
 import { axisTop, LAYOUT } from './timeline-layout.ts'
 import { MainLane } from './timeline-marks.tsx'

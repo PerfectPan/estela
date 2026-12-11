@@ -3,7 +3,7 @@ import { CollapseChevron } from './collapse-chevron.tsx'
 import { locale, plural, translate as t } from '@/i18n/locale.ts'
 import { costBasisText, costShort } from '@/lib/cost-text.ts'
 import { formatNumber } from '@/lib/format.ts'
-import type { VirtualRow } from '@/lib/ledger-model.ts'
+import type { VirtualRow } from '@/workspace/model/ledger-model.ts'
 import { escapeBidi } from '@/lib/preview.ts'
 import type { RowContext } from './row-frame.tsx'
 

@@ -1,4 +1,4 @@
-import type { LoadFailure } from './load-session.ts'
+import type { LoadFailure } from './model/load-session.ts'
 import { Match, Show, Switch } from 'solid-js'
 import { UnknownFormatHint } from '@/components/unknown-format-hint.tsx'
 import { translate as t } from '@/i18n/locale.ts'

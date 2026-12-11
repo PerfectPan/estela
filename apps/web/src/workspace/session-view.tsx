@@ -1,13 +1,13 @@
-import type { FollowControl, LoadedSession } from './load-session.ts'
+import type { FollowControl, LoadedSession } from './model/load-session.ts'
 import { Show } from 'solid-js'
 import { locale, translate as t } from '@/i18n/locale.ts'
-import { compareChoices, compareTarget } from '@/lib/context-compare.ts'
+import { compareChoices, compareTarget } from '@/workspace/model/compare-choices.ts'
 import { formatNumber } from '@/lib/format.ts'
 import { Inspector } from './inspector/inspector.tsx'
 import { Ledger } from './ledger/ledger.tsx'
 import { SessionHeader } from './session-header.tsx'
 import { Timeline } from './timeline/timeline.tsx'
-import { createWorkspaceState } from './workspace-state.ts'
+import { createWorkspaceState } from './model/workspace-state.ts'
 
 /** The default string cap of the view trace (`toView`); a lower cap means `fitView` shortened more to fit 12 MB. */
 const DEFAULT_MAX_STRING = 4096

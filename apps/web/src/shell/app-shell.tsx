@@ -1,9 +1,9 @@
 import type { LoadProgress } from '@rivus/estela-core'
 import type { TraceFollowEvent } from '@rivus/estela-rpc'
-import type { LoadClient } from '@/workspace/load-session.ts'
+import type { LoadClient } from '@/workspace/model/load-session.ts'
 import { devframeClient, scopedClient } from '@/shell/client.ts'
 import { connectionLost } from '@/shell/connection.ts'
-import { ExportReport } from '@/workspace/export-report.tsx'
+import { ExportReport } from '@/shell/export-report.tsx'
 import { Workspace } from '@/workspace/workspace.tsx'
 
 async function connectDevframeClient(): Promise<LoadClient> {

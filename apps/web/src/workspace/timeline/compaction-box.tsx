@@ -1,4 +1,4 @@
-import type { LabelBox } from '@/lib/label-layout.ts'
+import type { LabelBox } from '@/workspace/timeline/label-layout.ts'
 import { Show } from 'solid-js'
 import { PAD, moreText } from './compaction-label.ts'
 

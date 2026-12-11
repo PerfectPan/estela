@@ -10,7 +10,7 @@ import {
   formatWhen,
 } from '@/lib/format.ts'
 import { ContextShape } from '@/browser/context-shape.tsx'
-import { AgentMark } from '@/browser/agent-mark.tsx'
+import { AgentMark } from '@/components/agent-mark.tsx'
 import { Metric } from '@/components/metric.tsx'
 import { UnknownFormatHint } from '@/components/unknown-format-hint.tsx'
 import { costBasisText, listCostText } from '@/lib/cost-text.ts'
