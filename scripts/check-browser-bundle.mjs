@@ -48,7 +48,7 @@ try {
     report: false,
     logLevel: 'warn',
     failOnWarn: true,
-    deps: { neverBundle: [], onlyImport: [] },
+    deps: { neverBundle: [DEVFRAME], onlyImport: [] },
   })
   await build({
     config: false,

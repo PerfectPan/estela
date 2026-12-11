@@ -14,7 +14,7 @@ agent roots
 agent log
   -> kit session adapter (platform fs, onProgress, AbortSignal)
   -> Trace { schema: estela, events[] with source pointers }
-  -> rpc TraceStore (traceId -> session catalog): last 3 traces, originals dropped, refresh/diff
+  -> core TraceStore (traceId -> session catalog): last 3 traces, originals dropped, refresh/diff
   -> kernel toView / fold / reconstruct / projections
   -> DevFrame load-trace (progress) + get-trace-view + follow-trace (append/reset stream) + get-event
   -> Solid workspace: header, SVG timeline, virtualized ledger, inspector (reactive live follow)

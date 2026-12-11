@@ -1,6 +1,6 @@
 > 中文阅读版。以英文原文 docs/architecture/overview.md 为准。
 
-<!-- source-blob: 1456f731f7da0397d2409c0f5092cff294e73542 -->
+<!-- source-blob: ae7c72c36a60efcdecc1a9ef631ded24d300d43f -->
 
 # 架构
 
@@ -18,7 +18,7 @@ agent roots
 agent log
   -> kit session adapter (platform fs, onProgress, AbortSignal)
   -> Trace { schema: estela, events[] with source pointers }
-  -> rpc TraceStore (traceId -> session catalog): last 3 traces, originals dropped, refresh/diff
+  -> core TraceStore (traceId -> session catalog): last 3 traces, originals dropped, refresh/diff
   -> kernel toView / fold / reconstruct / projections
   -> DevFrame load-trace (progress) + get-trace-view + follow-trace (append/reset stream) + get-event
   -> Solid workspace: header, SVG timeline, virtualized ledger, inspector (reactive live follow)

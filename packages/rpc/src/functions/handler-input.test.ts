@@ -147,8 +147,10 @@ function sampleStore() {
     '/logs/current.jsonl': trace('/logs/current.jsonl', 'launch'),
   }
   return new TraceStore({
-    resolve: traceId =>
-      traceId.startsWith('missing') ? undefined : { key: traceId, target: { path: `/logs/${traceId}.jsonl` } },
+    resolve: traceId => {
+      const path = `/logs/${traceId}.jsonl`
+      return path in traces ? { key: traceId, target: { path } } : undefined
+    },
     load: async session => ({ trace: traces[session.target.path]!, canonical: true }),
     fs: {
       stat: async path => (path in traces ? { kind: 'file', size: 1, mtimeMs: 1 } : undefined),
