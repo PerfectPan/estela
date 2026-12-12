@@ -47,8 +47,9 @@ afterAll(async () => {
 })
 
 describe('embed build artifact (dist-embed/index.js)', () => {
-  it('omits devframe, @font-face, and process.env from the bundle', () => {
+  it('omits DevFrame, standalone navigation, @font-face, and process.env from the bundle', () => {
     expect(bundleCode).not.toMatch(/devframe/i)
+    expect(bundleCode).not.toMatch(/#\/compare\/|Compare sessions|对比会话|session-picker|session-search/)
     expect(bundleCode).not.toMatch(/@font-face/i)
     expect(bundleCode).not.toContain('process.env')
   })

@@ -68,17 +68,19 @@ export const BUDGETS = [
     id: 'web-raw',
     label: 'Web bundle JS + CSS, raw',
     unit: 'bytes',
-    limit: 510 * KB,
+    limit: 600 * KB,
     enforced: true,
-    reason: '426.1 kB with the cost and context-diff views (350.6 kB before them); about 20 % of headroom.',
+    reason:
+      '540.3 kB (540,250 B) with the session picker, two-snapshot projection, comparison tables and SVG. The offline report requires one standalone script. About 11 % of headroom.',
   },
   {
     id: 'web-gzip',
     label: 'Web bundle JS + CSS, gzip',
     unit: 'bytes',
-    limit: 150 * KB,
+    limit: 175 * KB,
     enforced: true,
-    reason: '124.2 kB with the cost and context-diff views (110.5 kB before them); about 20 % of headroom.',
+    reason:
+      '155.8 kB (155,769 B) with bilingual session comparison in the single-script web build, up from 145,731 B. About 12 % of headroom.',
   },
   {
     id: 'cli-mjs',

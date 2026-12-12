@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { en } from './dictionary.en.ts'
-import { zhCN } from './dictionary.zh-CN.ts'
+import { comparisonEn, en } from './dictionary.en.ts'
+import { comparisonZhCN, zhCN } from './dictionary.zh-CN.ts'
 
 /** The shape both dictionaries have: nested records of template strings. */
 type Nested = { [key: string]: string | Nested }
@@ -24,8 +24,8 @@ function placeholders(text: string): string[] {
 
 describe('dictionaries', () => {
   it('use the same placeholders for every key in en and zh-CN', () => {
-    const english = flat(en)
-    const chinese = flat(zhCN)
+    const english = flat({ ...en, comparison: comparisonEn })
+    const chinese = flat({ ...zhCN, comparison: comparisonZhCN })
     expect([...chinese.keys()].toSorted()).toEqual([...english.keys()].toSorted())
     for (const [key, text] of english) {
       expect({ key, names: placeholders(chinese.get(key)!) }).toEqual({ key, names: placeholders(text) })

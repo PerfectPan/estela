@@ -253,3 +253,8 @@ export function formatFailureRate(ratio: number, locale: string): string {
   const percent = new Intl.NumberFormat(locale, { style: 'percent', maximumSignificantDigits: 3 })
   return ratio > 0.999 && ratio < 1 ? '>' + percent.format(0.999) : percent.format(ratio)
 }
+
+/** The magnitude of a rate change in percentage points, before the localized unit. */
+export function formatPoints(ratio: number, locale: string): string {
+  return new Intl.NumberFormat(locale, { maximumSignificantDigits: 3 }).format(ratio * 100)
+}

@@ -1,6 +1,6 @@
 > 中文阅读版。以英文原文 docs/architecture/overview.md 为准。
 
-<!-- source-blob: 0235caf1bdd4ee4986ef2d81bf6be287b2560827 -->
+<!-- source-blob: 7d72247c21e97d84a11e4392aab4948773ee00e7 -->
 
 # 架构
 
@@ -22,6 +22,10 @@ agent log
   -> kernel toView / fold / reconstruct / projections
   -> DevFrame load-trace (progress) + get-trace-view + follow-trace (append/reset stream) + get-event
   -> Solid workspace: header, SVG timeline, virtualized ledger, inspector (reactive live follow)
+
+two session ids (standalone viewer)
+  -> load-trace + get-trace-view for each id in sequence
+  -> kernel compareSessions with one price snapshot -> Solid comparison tables and SVG
 
 one session (build <path>, or export-report on the dev server)
   -> buildReport: view trace + summary + first events in full, always redacted
@@ -98,12 +102,12 @@ dsh plugin (@rivus/dsh-estela inside dsh web)
 | 包 | 职责 |
 |---|---|
 | `packages/schema`（`@rivus/estela-schema`） | 规范 `Trace`（`schema: 'estela'`）、事件类型、能力、`shadowedBy`、基于 kit 构建的事件载荷类型，以及校验 JSON trace 的 `zod/mini` schema |
-| `packages/kernel`（`@rivus/estela-kernel`） | 规范文件头部检查、`SessionFs` 读取接口形状、折叠、重建、`diffContext`、`toView` / `fitView`、投影、目录价费用、ATIF 与 OTLP 导出投影 |
+| `packages/kernel`（`@rivus/estela-kernel`） | 规范文件头部检查、`SessionFs` 读取接口形状、折叠、重建、`diffContext`、`compareSessions`、`toView` / `fitView`、投影、目录价费用、ATIF 与 OTLP 导出投影 |
 | `packages/runtime-node`（`@rivus/estela-runtime-node`） | 主目录、会话索引（`node:sqlite`） |
 | `packages/core`（`@rivus/estela-core`） | 不含 DevFrame 与 `node:*` 的跨宿主会话引擎：`TraceStore`（含 `refresh`、`viewSince`、`diffTraceView`）、`TraceIds` 与 `buildReport` |
 | `packages/rpc`（`@rivus/estela-rpc`） | 基于注入服务的 DevFrame RPC 处理函数（`list-sessions`、`load-trace`、`get-trace-view`、`get-event`、`reconstruct`、`follow-trace`、`export-report`，以及仅在构建模式下注册的 `report-trace`）与会话列表信号/发布器 |
 | `packages/server`（`@rivus/estela-server`） | `createEstelaCore`（`./core`）：不含 DevFrame 与会话目录的加固平台、基于 Node 读取的 TraceStore 和脱敏；`createEstelaServer`：在其上加入会话目录、`SessionWatcher`、按实例构建的 RPC 定义、报告写入器、MCP 代理工具（`src/agent-tools/`）以及由 `setup` 负责注册和启动的 DevFrame 定义；通过 kit 读取会话 |
-| `apps/web`（`@rivus/estela-web`） | Solid SPA：哈希路由 `#/`（会话浏览器）和 `#/s/<traceId>`（工作区）、报告模式、`<estela-workspace>` 自定义元素（`./embed`）、设计 token、`en` / `zh-CN` 词典 |
+| `apps/web`（`@rivus/estela-web`） | Solid SPA：哈希路由 `#/`（会话浏览器）、`#/s/<traceId>`（工作区）和 `#/compare/<A>/<B>`（对比会话）、报告模式、`<estela-workspace>` 自定义元素（`./embed`）、设计 token、`en` / `zh-CN` 词典 |
 | `apps/cli`（`@rivus/estela`） | 命令行、终端输出、打开浏览器，以及 ATIF 和 OTLP 导出；基于 `createEstelaServer` 启动 `dev`、`build` 和 `mcp`；以 `@rivus/estela` 发布 |
 | `apps/dsh-plugin`（`@rivus/dsh-estela`） | DeepSeek Harness 插件：基于 `createEstelaCore` 的宿主端（`src/host/`）、基于 `<estela-workspace>` 的客户端（`src/client/`）、通道契约（`src/contract/`）、清单与 `cordis.patch.yml`，以及两份产物（`dist/host.mjs`、`dist/client.js`）；以 `@rivus/dsh-estela` 发布 |
 | `apps/e2e`（`@rivus/estela-e2e`） | 私有包：针对已安装 tarball 的 CLI 冒烟测试和 Playwright 测试套件 |
@@ -125,6 +129,16 @@ dsh plugin (@rivus/dsh-estela inside dsh web)
 
 事件和泳道 id 由写入日志的一方生成，并会作为工具输入传回。`estela_get_event` 把 id 交给 store，由 store 解析一次并用工具的脱敏规则显示事件的 id，因此本身形似别名的记录 id 仍指向它自己的事件。`TraceIds`（`packages/core/src/trace/ids.ts`）是上文 trace RPC 和其他工具共用的规则：仅当 id 为 1–128 个 `[A-Za-z0-9_.:-]` 字符且脱敏后保持不变时才按原样返回；其他任何 id 都返回为 `@e<seq>`（事件索引）或 `@l<n>`（泳道位置），工具同时接受这两种形式。重复 id 指向其中的最后一个事件，与 TraceStore 的查找行为一致。工具描述中写明返回结果是已记录的会话内容，应视为数据而非指令。代理技能位于 `skills/estela/SKILL.md`；仓库中的文件是单一权威源，`apps/cli` 会在发布 tarball 时将其复制到包根目录的 `skills/estela/SKILL.md`（符合 pnpm 12.11+ Agent Skills 布局）。
 
+## 对比会话
+
+独立查看器通过 `#/compare/<A>/<B>` 打开「[对比会话](../guide/workspace.zh-CN.md#对比会话)」。路由只接受两个不同的 trace ID，每个 ID 由 `traceIdOf` 生成，包含 24 个小写十六进制字符。加载前会拒绝别名、路径和格式错误的组合。选择器在本地搜索已有的会话列表。即使服务未发现指定的文件，从该文件打开的工作区仍可作为 A。
+
+`apps/web/src/comparison/loads.ts` 按 ID 管理两个 `createSessionLoad` 实例。同一连接再次调用 `TraceStore.open` 会取代前一次加载，因此一侧完成或失败后才开始加载下一侧。每侧使用 `load-trace`、对应的进度流和 `get-trace-view`。交换时保留两份快照。替换一侧会取消该侧的订阅并忽略迟到的响应。重试进入同一队列。对比页不订阅实时更新，也不读取原始记录。服务端可以复用最近三份 trace 的缓存。
+
+`packages/kernel/src/projection/compare-sessions.ts` 使用同一张价格表，对两份视图分别运行 `fold`、`priceTrace` 和 `projectBottlenecks`。每项指标保留可用值、记录不全时的覆盖情况和工具输出是否截短。只有两侧数据完整且口径可比时才计算 B − A。按工具全名匹配，无名组不计算差值。主泳道按单次请求的顺序保留缺失位置和上下文压缩位置。两图采用相同刻度，每图至多 120 组，每组保留已记录的最大输入量。
+
+独立查看器的外层管理路由、操作按钮、样式和单独导出的词条。嵌入入口和 dsh 客户端不导入这些代码。报告模式跳过路由。CLI 命令或 MCP 工具需要稳定、有大小限制的结果格式，并单独处理脱敏和 ID。交互页面复用已有 RPC，不新增公共接口。
+
 ## 工作区
 
 `#/s/<traceId>` 从上到下绘制：会话页头（来自 `get-trace-view` 的 `summary`，即对 trace 执行 `fold`；未声明的能力显示「—」）连同来自 `priceTrace` 的目录价费用、SVG 时间线、事件列表以及检查器。页面上的全部内容均在浏览器中使用内核根据视图 trace 计算得到：
@@ -143,7 +157,7 @@ dsh plugin (@rivus/dsh-estela inside dsh web)
 
 当多条事件共用同一个事件 ID 时，存储层只能打开最后一条。面板统计全部事件，但禁用指向较早事件的跳转。只有调用和结果都能打开时，事件列表才会将它们合并成一行。如果后续事件复用了调用的事件 ID，仍可打开的结果会单独占一行。
 
-只有面板（`apps/web/src/workspace/bottlenecks/`）打开时，才会对每个视图快照运行 `projectBottlenecks`。它跨泳道按工具名精确分组，空白或被截短的名称归入无名组。它统计视图中输出的字节数，标记 `output` 下被截短的路径，不读取原始记录。请求峰值使用直接记录的 Token 数、正的请求时长，以及 `priceTrace` 按请求顺序给出的费用，避免重复 ID 导致费用归错请求。数值并列时保留首次出现的示例。跳转前先检查示例是否仍能定位到原事件，再调用 `revealEvent`。实时更新保留面板的展开状态和排序方式。
+在工作区内，只有面板（`apps/web/src/workspace/bottlenecks/`）打开时，才会对每个视图快照运行 `projectBottlenecks`。它跨泳道按工具名精确分组，空白或被截短的名称归入无名组。它统计视图中输出的字节数，标记 `output` 下被截短的路径，不读取原始记录。请求峰值使用直接记录的 Token 数、正的请求时长，以及 `priceTrace` 按请求顺序给出的费用，避免重复 ID 导致费用归错请求。数值并列时保留首次出现的示例。跳转前先检查示例是否仍能定位到原事件，再调用 `revealEvent`。实时更新保留面板的展开状态和排序方式。
 
 三种宿主都已提供视图和随包发布的价格快照。在浏览器内计算可以省去 RPC，也让 CLI 服务端产物无需打包这项投影。提供 [MCP 工具](../reference/public-interface.zh-CN.md#mcp-工具)需要对返回结构作出版本兼容性承诺，还需针对代理调用单独处理输出上限、脱敏和 ID。
 
@@ -190,7 +204,7 @@ SPA 在检测到该元素时即以报告模式启动（`apps/web/src/shell/repor
 
 ## 打包产物
 
-`apps/cli` 通过 `vp pack` 构建为 `dist/bin.mjs`（检查 Node 版本后动态导入）和 `dist/cli.mjs`（打包所有 `@rivus/*` 包；`devframe` 和 `@devframes/agentic` 保留为运行时依赖）。网页构建产物复制到 `dist/web/`，`src/paths.ts` 通过构建时常量 `ESTELA_BUNDLE` 定位它；`vp pack` 还会将仓库根目录的 `skills/estela/SKILL.md` 复制到包根目录（`apps/cli/skills/estela/SKILL.md`，已加入 gitignore 并通过 `files` 发布），供 pnpm 12.11+ 的 Agent Skills 自动发现。网页打包产物包含用于报告校验的 `zod/mini` 和 trace schema（gzip 后约 8 KB），以及 kit 的计价函数和 LiteLLM 价格快照（gzip 后约 8 KB）。`node scripts/check-budgets.mjs` 按 `scripts/budgets/budgets.mjs` 中的预算检查体积。上次设定预算时，网页 JS 和 CSS 原始体积为 426.1 kB、gzip 后为 124.2 kB，`dist/cli.mjs` 为 1,023.6 kB，打包后的 tarball 为 654.7 kB；同一检查打开一个 100 MB 的 Codex 会话直至返回 `get-trace-view` 用时 0.5 到 0.9 秒，峰值 RSS 为 400 到 500 MB。`apps/e2e` 从外部测试打包后的 tarball：`test:smoke`（CLI、S2、S10、S13、S15、S16 以及 MCP 工具的 S17、S18 和 S19）和 `test:e2e`（Playwright 浏览器场景）。
+`apps/cli` 通过 `vp pack` 构建为 `dist/bin.mjs`（检查 Node 版本后动态导入）和 `dist/cli.mjs`（打包所有 `@rivus/*` 包；`devframe` 和 `@devframes/agentic` 保留为运行时依赖）。网页构建产物复制到 `dist/web/`，`src/paths.ts` 通过构建时常量 `ESTELA_BUNDLE` 定位它；`vp pack` 还会将仓库根目录的 `skills/estela/SKILL.md` 复制到包根目录（`apps/cli/skills/estela/SKILL.md`，已加入 gitignore 并通过 `files` 发布），供 pnpm 12.11+ 的 Agent Skills 自动发现。网页打包产物包含用于报告校验的 `zod/mini` 和 trace schema（gzip 后约 8 KB），以及 kit 的计价函数和 LiteLLM 价格快照（gzip 后约 8 KB）。`node scripts/check-budgets.mjs` 按 `scripts/budgets/budgets.mjs` 中的预算检查体积。独立 SPA 构建为单个脚本，供 `packForFile` 内联到报告中，因为从 `file://` 打开的报告无法加载拆分的脚本。网页预算包含会话对比功能，并记录了实测体积。`apps/e2e` 从外部测试打包后的 tarball：`test:smoke`（CLI、S2、S10、S13、S15、S16 以及 MCP 工具的 S17、S18 和 S19）和 `test:e2e`（Playwright 浏览器场景）。
 
 `apps/dsh-plugin` 构建两份产物且不声明任何运行时 `dependencies` 或 `peerDependencies`（避免在 dsh 提升安装的 profile 中产生依赖冲突）：`dist/host.mjs`（由 `vp pack` 构建，打包 `@rivus/estela-server/core`、`@rivus/agent-kit`、`zod` 和 `es-toolkit`；`apps/dsh-plugin/test/package-artifacts.test.ts` 检查其模块导入与再导出说明符既不含 `devframe` 也不含 `node:sqlite`，从而隔离 DevFrame 和会话索引，同时 kit 内部保留的按需调用 `process.getBuiltinModule("node:sqlite")` 不会用于 dsh 日志）和 `dist/client.js`（由 `scripts/build-client.mjs` 构建为单个经典脚本，包装在 `window.__ModuleLoader__.load({ id: '@rivus/dsh-estela', factory(require) { ... } })` 中，仅保留 `react` 为外部依赖，内联不含字体的 `@rivus/estela-web/embed`，不做代码拆分）。包内同时发布 `cordis.patch.yml`（dsh 激活插件所必需）、`assets/icon.png` 和 `dist/THIRD-PARTY-NOTICES.txt`，不在宿主页面定义任何插件全局变量（仅保留浏览器的自定义元素注册）。`node scripts/check-budgets.mjs` 同样对 `dist/client.js`（原始体积与 gzip 体积）、`dist/host.mjs` 和插件 tarball 强制执行体积预算；即使用户从未打开 Estela 标签页，dsh 每次加载页面仍会下载所有已安装插件的客户端脚本，因此守住 `dist/client.js` 的 gzip 预算关乎每次 `dsh web` 页面加载。
 
