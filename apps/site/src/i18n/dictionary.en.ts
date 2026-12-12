@@ -49,27 +49,52 @@ export const en = {
         id: 'saw',
         question: 'What did the model see at this request?',
         answer:
-          'Pick any request and Estela rebuilds the context it received: system prompt, tools, messages, and the events a compaction removed. A slot the log never recorded is marked unavailable. Nothing is estimated.',
+          'Pick any request and Estela rebuilds the context it received: system prompt, tools, messages, and the events a compaction removed, with the token counts the agent recorded. A slot the log never recorded is marked unavailable. Nothing is estimated.',
+      },
+      {
+        id: 'search',
+        question: 'How do I find the session?',
+        answer:
+          'The session browser lists every session on this machine, newest first. Filter by agent, project, and flag, or search titles, your prompts, replies, recorded reasoning, and tool results. Open a content match at the event that contains it.',
+      },
+      {
+        id: 'find',
+        question: 'How do I find a line inside a session?',
+        answer:
+          'Press / to search the loaded events across turns and subagents. Matches are marked on the timeline, and Enter and Shift+Enter jump between them. It also works offline in a report and inside the dsh plugin.',
       },
       {
         id: 'compaction',
         question: 'What did the compaction remove?',
         answer:
-          'A compaction is a dashed rule with the token count before and after. Model saw lists the events it dropped, and Compare shows what entered and left the context between any two requests of a lane.',
+          'A compaction is a dashed rule with the token count before and after. Model saw lists the events it dropped, and Compare puts two requests side by side: what entered, what a compaction hid, and whether the system prompt or tools changed.',
       },
       {
         id: 'tokens',
         question: 'Where did the tokens and the money go?',
         answer:
-          'The timeline draws one bar per request, its height the input tokens, with markers for prompts, failed tool calls, and compactions. Each request, turn, subagent, and session shows the list price of its recorded tokens; a request the log cannot price is marked unavailable.',
+          'The timeline draws one bar per request, its height the input tokens, with markers for prompts, failed tool calls, and compactions. Each request, turn, subagent, and session shows the list price of its recorded tokens and its cache shares; a partial sum says how many requests it leaves out, and a request the log cannot price is marked unavailable.',
+      },
+      {
+        id: 'bottlenecks',
+        question: 'Which tool is slow or failing?',
+        answer:
+          'The Bottlenecks panel ranks tools by calls, failures, elapsed time, or visible output size. Jump to a failed result, the slowest call, or the request with the highest list cost, token count, or duration.',
+      },
+      {
+        id: 'compare',
+        question: 'How do two runs differ?',
+        answer:
+          'Pick two runs in the local viewer to see how list cost, tokens, time, and tool failures changed. Compare request peaks and main-agent input growth around compactions.',
       },
       {
         id: 'lanes',
         question: 'What did each subagent do?',
         answer:
-          'Every subagent gets its own lane in the timeline. The ledger groups events by turn, or by agent with one header per agent.',
+          'Every subagent gets its own lane in the timeline. The ledger groups events by turn, or by agent with one header per agent, and follows a running session live.',
       },
     ],
+    // Sample titles and numbers in the figures, not a recorded session.
     figure: {
       system: 'System prompt',
       tools: 'Tools',
@@ -81,7 +106,38 @@ export const en = {
       failed: 'Failed tool call',
       main: 'main',
       subagent: 'subagent',
+      // Session browser search: the query, two rows that match it, and the event the first one opens.
+      searchQuery: 'page size',
+      searchHits: ['Set the page size to 50', 'Read page size from the request'],
+      openEvent: 'Open event',
+      // Find in session: the query with its position among the matches.
+      findProgress: '3 / 42',
+      // The Bottlenecks panel's tool calls table.
+      toolCalls: 'Tool calls',
+      calls: 'Calls',
+      failedCalls: 'Failed',
+      totalTime: 'Total time',
+      toolRows: [
+        { tool: 'Bash', calls: '11', failed: '2', time: '24.8 sec' },
+        { tool: 'Read', calls: '10', failed: '0', time: '2 sec' },
+        { tool: 'Edit', calls: '9', failed: '1', time: '900 ms' },
+      ],
+      // Compare sessions: one metric per row, then run A, run B, and the change.
+      metric: 'Metric',
+      change: 'Change',
+      compareRows: [
+        { metric: 'List cost', a: '$0.35', b: '$0.22', change: '−$0.13' },
+        { metric: 'Output tokens', a: '6,192', b: '3,619', change: '−2,573' },
+        { metric: 'Input tokens', a: '911,563', b: '609,723', change: '−301,840' },
+      ],
     },
+  },
+  showcase: {
+    eyebrow: 'Showcase video',
+    title: 'The workspace in 32 seconds.',
+    lead: 'Search the sessions on this machine, see what a compaction removed and what the model saw, read the list price of a request, rank tools by failures and elapsed time, and compare two runs. The interface is the real Estela; the sessions are samples.',
+    label: 'Estela showcase video: search, compaction, model saw, list price, tool calls, and compare',
+    meta: '1920 × 1080 · 60 fps · with sound',
   },
   demo: {
     eyebrow: 'Live demo',
