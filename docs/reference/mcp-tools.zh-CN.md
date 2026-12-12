@@ -1,6 +1,6 @@
 > 中文阅读版。以英文原文 docs/reference/mcp-tools.md 为准。
 
-<!-- source-blob: c9f3e188d5414fa46bad2169cd1a0d9fc027a060 -->
+<!-- source-blob: 09a6741ac18f0a454b27d1055eac10cedf27548c -->
 
 # MCP 工具参考
 
@@ -29,7 +29,7 @@
 | | `hasCompaction`、`hasFailedTools` | 布尔值；`true`：至少 1 个；`false`：记录了该计数且为 0 | |
 | | `offset` | 整数 ≥ 0 | 0 |
 | | `limit` | 整数 1–50 | 20 |
-| `estela_search_sessions` | `query`（必填） | 字符串，1–200 个字符；在标题和用户自身提示词中匹配，不区分大小写 | |
+| `estela_search_sessions` | `query`（必填） | 字符串，1–200 个字符；在标题和用户自身提示词中匹配，不区分大小写。搜索范围不含浏览器使用的事件正文索引 | |
 | | `estela_list_sessions` 的所有属性 | | |
 | `estela_session_summary` | `traceId` | 字符串，1–200 个字符 | `current` |
 | `estela_list_turns` | `traceId`、`offset`、`limit` | `limit` 为整数 1–100 | `limit` 20 |

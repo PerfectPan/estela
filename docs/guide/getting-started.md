@@ -32,6 +32,7 @@ Stop the server with Ctrl-C. Useful options:
 | `--no-open` | Print the URL instead of opening a browser |
 | `--port <n>` | Listen on that port; `--port 0` picks any free port |
 | `--host <host>` | Bind another address than `localhost` (see [Privacy](privacy.md) before you do) |
+| `--no-content-index` | Skip indexing and searching event text. Keep titles and your own prompts searchable |
 | `--no-index` | Do not read or write the [session index](privacy.md#the-session-index) |
 
 `estela --help` and `estela <command> --help` list every argument and option. The full list is in [Public interface](../reference/public-interface.md#command-line).
@@ -42,8 +43,10 @@ Without a session argument, Estela opens the session browser. It lists every ses
 
 - The left rail lists each agent with its session count, and the folder it checked when it found none. Below it are the projects (the last folder of each session's working directory) and the "Show only" flags: has compaction, has subagents, has failed tools.
 - Each row shows the agent, title, project, turns, requests, tokens, duration, and last activity, with marks for compaction, subagents, and failed tool calls.
-- The search box matches session titles and the prompts you typed yourself. It does not search the agent's replies, tool output, or files.
-- Selecting a row shows a preview: the session's numbers, its first prompt, and its context size over time. Opening it shows the [workspace](workspace.md).
+- The search box looks for a literal substring, ignoring case, in titles, your own prompts, agent replies, recorded reasoning and tool results. Try a short error message from a test run. Quotes and search operators count as text.
+- Select a row to preview the session's numbers, context size and first prompt. A content match replaces the prompt with a highlighted excerpt from the first matching event. Press Enter, double-click the row or choose **Open matching event** to select it in the [workspace](workspace.md). A tool result opens **Output** on its call's row. A title or prompt match alone opens the session as usual.
+
+The first search reads uncached sessions in batches, newest first. Keep the search open while results arrive. Clearing the box stops further batches. The [session index](privacy.md#the-session-index) keeps up to 256 events, 8 KiB per event and 32 KiB per session. The browser counts sessions it skipped, including files over 32 MiB. A search can miss later text, so open the session to inspect the full log. Restart Estela to refresh the index after a log changes.
 
 The numbers fill in while Estela reads the sessions in the background, newest first; the list says how many it is still reading. On the next start they come from the [session index](privacy.md#the-session-index) at once.
 

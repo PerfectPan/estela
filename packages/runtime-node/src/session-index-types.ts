@@ -1,3 +1,4 @@
+import type { ContentIndex } from './content-index.ts'
 import type { SessionSummary } from '@rivus/agent-kit/transcript'
 
 /** Head fields from `discover`, keyed by trace id. `size` and `mtimeMs` are the cache key. */
@@ -43,6 +44,7 @@ export interface IndexSummary extends IndexHead {
 export interface SessionIndex {
   readonly file: string
   readonly enabled: boolean
+  readonly content: Pick<ContentIndex, 'has' | 'put' | 'search'> | undefined
   /** Set when the index could not be opened; the session list then runs without it. */
   readonly unavailable?: string
   /** Every stored row, newest activity first. A second launch shows these before `discover` finishes. */

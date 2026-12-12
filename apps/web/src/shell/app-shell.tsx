@@ -1,5 +1,5 @@
 import type { LoadProgress } from '@rivus/estela-core'
-import type { TraceFollowEvent } from '@rivus/estela-rpc'
+import type { SessionContentHit, TraceFollowEvent } from '@rivus/estela-rpc'
 import type { LoadClient } from '@/workspace/model/load-session.ts'
 import { devframeClient, scopedClient } from '@/shell/client.ts'
 import { connectionLost } from '@/shell/connection.ts'
@@ -25,10 +25,11 @@ async function connectDevframeClient(): Promise<LoadClient> {
 }
 
 /** Standalone workspace shell: connects through DevFrame, watches the socket, and offers "Export report". */
-export function AppShell(props: { traceId: string }) {
+export function AppShell(props: { traceId: string; hit?: SessionContentHit }) {
   return (
     <Workspace
       traceId={props.traceId}
+      hit={props.hit}
       connect={connectDevframeClient}
       lost={connectionLost}
       export={<ExportReport traceId={props.traceId} />}

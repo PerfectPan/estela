@@ -124,6 +124,7 @@ function commandOf(intent: Execute): () => Promise<void> {
         auth,
         mcp: model.mcp === true ? { token: mcpTokenFromEnv() } : undefined,
         index: model.index !== false,
+        contentIndex: model.contentIndex !== false,
         redacts: redactsFromEnv(),
       }
       return () => runDev(input, pkg.version)

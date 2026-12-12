@@ -94,7 +94,7 @@ describe('session index tokensPerSecond', () => {
     expect(rebuilt.search('Fix')).toEqual(['b'])
     rebuilt.close()
     const check = new DatabaseSync(file)
-    expect(check.prepare('PRAGMA user_version').get()).toEqual({ user_version: 6 })
+    expect(check.prepare('PRAGMA user_version').get()).toEqual({ user_version: 7 })
     expect(check.prepare('SELECT tokens_per_second FROM sessions WHERE trace_id = ?').get('b')).toEqual({
       tokens_per_second: 50,
     })

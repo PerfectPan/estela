@@ -1,4 +1,4 @@
-import type { SessionListRow } from '@rivus/estela-rpc'
+import type { SessionContentHit, SessionListRow } from '@rivus/estela-rpc'
 import { createEffect, createMemo, createSignal, on, onCleanup, onMount, Show } from 'solid-js'
 import { locale, translate as t } from '@/i18n/locale.ts'
 import { formatNumber } from '@/lib/format.ts'
@@ -6,7 +6,6 @@ import { PreviewPane } from '@/browser/preview-pane.tsx'
 import { Rail, type Flags } from '@/browser/rail.tsx'
 import { SessionList } from '@/browser/session-list.tsx'
 import { createSessionStore } from '@/browser/session-store.ts'
-import { openSession } from '@/shell/router.ts'
 import { TopBar } from '@/shell/top-bar.tsx'
 import { SearchIcon } from '@/components/icons.tsx'
 import { connectionLost } from '@/shell/connection.ts'
@@ -17,7 +16,7 @@ const SEARCH_DEBOUNCE_MS = 160
 const VISIBLE_FIRST = 40
 const PENDING_POLL_MS = 3_000
 
-export function SessionBrowser() {
+export function SessionBrowser(props: { onOpen: (traceId: string, hit: SessionContentHit | undefined) => void }) {
   const store = createSessionStore()
   const [input, setInput] = createSignal('')
   const [agent, setAgent] = createSignal<string>()
@@ -27,7 +26,8 @@ export function SessionBrowser() {
   const [now, setNow] = createSignal(Date.now())
   let searchBox: HTMLInputElement | undefined
   let listElement: HTMLDivElement | undefined
-  let searchTimer: ReturnType<typeof setTimeout> | undefined
+  const [submitted, setSubmitted] = createSignal(false)
+  const searchLabel = () => t(store.contentEnabled() ? 'browser.searchContent' : 'browser.search')
 
   // Agent, project, and flag filters are client-side over rows; search is the server's index.
   const visible = createMemo((): SessionListRow[] => {
@@ -45,7 +45,7 @@ export function SessionBrowser() {
           && (!f.failed || (row.failedTools ?? 0) > 0),
       )
   })
-  const selectedRow = createMemo(() => visible().find(row => row.traceId === selected()))
+  const selectedRow = createMemo(() => visible().find(row => row.traceId === selected()) ?? visible()[0])
 
   createEffect(() => {
     const rows = visible()
@@ -58,7 +58,7 @@ export function SessionBrowser() {
   function openRow(traceId: string | undefined): void {
     const row = traceId ? store.rows().find(item => item.traceId === traceId) : undefined
     if (row && !row.error) {
-      openSession(row.traceId)
+      props.onOpen(row.traceId, store.hits().get(row.traceId))
     }
   }
 
@@ -73,16 +73,19 @@ export function SessionBrowser() {
     on(
       () => [agent(), project(), flags(), store.matches(), store.loaded()],
       () => {
-        store.prioritize(pendingOnScreen())
+        const first = pendingOnScreen()
+        if (first.length) {
+          store.prioritize(first)
+        }
       },
       { defer: true },
     ),
   )
 
   function onSearch(value: string): void {
+    setSubmitted(false)
     setInput(value)
-    clearTimeout(searchTimer)
-    searchTimer = setTimeout(() => void store.search(value), SEARCH_DEBOUNCE_MS)
+    store.search(value, SEARCH_DEBOUNCE_MS)
   }
 
   function move(step: number): void {
@@ -107,7 +110,18 @@ export function SessionBrowser() {
     }
   }
 
-  async function onSearchKey(event: KeyboardEvent): Promise<void> {
+  // Enter can precede the first matching batch. A later edit or blur cancels that intent.
+  createEffect(() => {
+    if (submitted() && (selectedRow() || !store.searching())) {
+      setSubmitted(false)
+      openRow(selectedRow()?.traceId)
+    }
+  })
+
+  function onSearchKey(event: KeyboardEvent): void {
+    if (event.isComposing) {
+      return
+    }
     if (event.key === 'Escape') {
       searchBox?.blur()
       return
@@ -117,10 +131,12 @@ export function SessionBrowser() {
       return
     }
     event.preventDefault()
-    // Run the typed query now, so Enter opens the first match, not the row from before.
-    clearTimeout(searchTimer)
-    await store.search(input())
-    openRow(selected())
+    if (selectedRow() || !store.searching()) {
+      openRow(selectedRow()?.traceId)
+    } else {
+      store.search(input())
+      setSubmitted(true)
+    }
   }
 
   // ⌘K / Ctrl+K is the one global shortcut.
@@ -144,11 +160,15 @@ export function SessionBrowser() {
       window.removeEventListener('keydown', onKey)
       clearInterval(clock)
       clearInterval(poll)
-      clearTimeout(searchTimer)
     })
   })
 
-  const empty = () => (store.rows().length === 0 ? t('browser.noSessions') : t('browser.noMatches'))
+  const empty = () =>
+    store.searching()
+      ? t(store.contentEnabled() ? 'browser.searching' : 'common.loading')
+      : store.rows().length === 0
+        ? t('browser.noSessions')
+        : t('browser.noMatches')
 
   return (
     <div class="flex h-full min-h-0 flex-col bg-background text-foreground">
@@ -188,17 +208,30 @@ export function SessionBrowser() {
                   id="session-search"
                   name="session-search"
                   class="h-full min-w-0 flex-1 bg-transparent text-[14px] text-foreground outline-none placeholder:text-subtle"
-                  placeholder={t('browser.search')}
-                  aria-label={t('browser.search')}
+                  maxlength={1000}
+                  autocomplete="off"
+                  placeholder={searchLabel()}
+                  aria-label={searchLabel()}
                   value={input()}
                   onInput={event => onSearch(event.currentTarget.value)}
-                  onKeyDown={event => void onSearchKey(event)}
+                  onBlur={() => setSubmitted(false)}
+                  onKeyDown={onSearchKey}
                 />
               </label>
               <div class="flex h-10 shrink-0 items-center rounded-[9px] border border-input px-3.5 text-[13px] text-foreground">
                 {t('browser.sortLastActive')}
               </div>
             </div>
+            <Show when={(store.searching() && visible().length) || store.skipped()}>
+              <div role="status" class="flex gap-3 text-[12px] text-muted-foreground">
+                <Show when={store.searching() && visible().length}>
+                  <span>{t('browser.searching')}</span>
+                </Show>
+                <Show when={store.skipped()}>
+                  <span>{t('browser.searchSkipped', { count: formatNumber(store.skipped(), locale()) })}</span>
+                </Show>
+              </div>
+            </Show>
             <Show when={!connectionLost() && store.error()}>
               {reason => (
                 <div class="flex items-center gap-3" role="alert">
@@ -225,6 +258,7 @@ export function SessionBrowser() {
             }}
             agents={store.agents()}
             rows={visible()}
+            hits={store.hits()}
             now={now()}
             selected={selected()}
             empty={store.loaded() ? empty() : t('common.loading')}
@@ -253,6 +287,7 @@ export function SessionBrowser() {
         </main>
         <PreviewPane
           row={selectedRow()}
+          hit={store.hits().get(selected() ?? '')}
           agents={store.agents()}
           pricesVersion={store.pricesVersion()}
           now={now()}

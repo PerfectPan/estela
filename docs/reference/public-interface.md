@@ -14,7 +14,7 @@ A change is breaking when a script, MCP client, or tool that worked with the pre
 
 | Command | Argument | Options |
 |---|---|---|
-| `estela` | `[session]` (default `ESTELA_PATH`) | `--port <n>` (0–65535; default 7392 or the next free port), `--host <host>` (default `localhost`), `--open` / `--no-open` (default on), `--auth` / `--no-auth` (default on), `--mcp` / `--no-mcp` (default off), `--pick` / `--no-pick`, `--index` / `--no-index` (default on) |
+| `estela` | `[session]` (default `ESTELA_PATH`) | `--port <n>` (0–65535; default 7392 or the next free port), `--host <host>` (default `localhost`), `--open` / `--no-open` (default on), `--auth` / `--no-auth` (default on), `--mcp` / `--no-mcp` (default off), `--pick` / `--no-pick`, `--index` / `--no-index` (default on), `--content-index` / `--no-content-index` (default on with the index) |
 | `estela build` | `[session]` (default `ESTELA_PATH`, else the bundled demo trace) | `--out-dir <dir>` (default `dist-static`) |
 | `estela mcp` | `[session]` (default `ESTELA_PATH`, else every discovered session) | `--index` / `--no-index` (default on; no effect with a session) |
 | `estela export-atif` | `[session]` (default `ESTELA_PATH`, else the bundled demo trace) | `--out <file>` (default `estela-<session>.atif.json`) |
@@ -26,11 +26,12 @@ Every command takes `-h` / `--help` and `-v` / `--version`. A session is a sessi
 - A session or option written before a command name (`estela --port 1 build x`) is rejected.
 - On the main command, a bare word that names a command is that command; a value with such a name is written `--host=build` or `./build`.
 - `--pick` needs an interactive terminal and cannot be combined with a session.
+- `--content-index` lets browser searches index redacted replies, recorded reasoning and tool results on demand. `--no-content-index` keeps title and prompt search only. `--no-index` takes precedence and disables all index access. Neither flag clears old data. The [storage limits and deletion instructions](../guide/privacy.md#the-session-index) apply to the local cache. These options leave the terminal picker and MCP search scope unchanged.
 - `--host <host>` preserves explicit loopback addresses (`127.0.0.1`, `::1`) in printed and opened URLs, and prints and opens `127.0.0.1` for `0.0.0.0` and `[::1]` for `::`. `--no-auth` and `--mcp` are rejected before any server starts when `--host` is not a loopback address (`localhost`, `127.*`, `::1`).
 - `build --out-dir` accepts only a new directory, an empty directory, or a directory whose sole entry is an earlier Estela `index.html` report, and refuses `/`, the working directory, the home directory, symbolic links, and non-directories.
 - `export-atif` and `export-otlp` append `-2`, `-3`, … when the default filename already exists (including symbolic links), and refuse to write through a symbolic link passed to `--out`.
 
-Tests that catch a change: `apps/cli/src/entry/routes.test.ts` (every route, option, default, and both help texts), `apps/cli/src/entry/app.test.ts` (usage failures, `--`, version line), `apps/cli/src/entry/commands/mcp.test.ts` (`mcp --index` / `--no-index`), `apps/cli/test/cli-smoke.test.ts` (`mcp --no-index`), and `apps/e2e/src/cli.smoke.ts` (`--help`, `--version`, an unknown flag, and the bundled skill on the installed tarball).
+The browser tests in `apps/e2e/src/e2e/content-search.e2e.ts` cover the event jump and opt-out on the installed package. Other tests that catch a change include `apps/cli/src/entry/routes.test.ts` (every route, option, default, and both help texts), `apps/cli/src/entry/app.test.ts` (usage failures, `--`, version line), `apps/cli/src/entry/commands/mcp.test.ts` (`mcp --index` / `--no-index`), `apps/cli/test/cli-smoke.test.ts` (`mcp --no-index`), and `apps/e2e/src/cli.smoke.ts` (`--help`, `--version`, an unknown flag, and the bundled skill on the installed tarball).
 
 The wording and layout of `--help`, the progress lines, and error messages are for people and may change in any release.
 
@@ -49,7 +50,7 @@ The failure kinds and their exit code are one table in `apps/cli/src/entry/failu
 |---|---|---|
 | `ESTELA_PATH` | The default session of every command; empty means none | `apps/cli/src/entry/app.test.ts`; the default is stated in the help text pinned by `routes.test.ts` |
 | `ESTELA_MCP_TOKEN` | The bearer token the `--mcp` route requires; unset or empty, the dev server makes one per launch and prints it. Another value than visible ASCII without spaces is a usage error with `--mcp` | `apps/cli/src/entry/app.test.ts`, `apps/cli/src/entry/ui/terminal.test.ts`, `apps/e2e/src/mcp.smoke.ts` |
-| `ESTELA_REDACT` | `0` turns redaction off for the local server and the ATIF and OTLP exports; reports and MCP results always redact | `write-export.test.ts`, `packages/server/test/agent-tools.test.ts` (S18) |
+| `ESTELA_REDACT` | `0` turns redaction off for the local workspace, titles and prompts, and ATIF and OTLP exports. Indexed event text, search excerpts, reports and MCP results always redact | `packages/server/test/content-search.test.ts`, `apps/cli/src/export/write-export.test.ts`, `packages/server/test/agent-tools.test.ts` (S18) |
 | `NO_COLOR` | Plain output lines with no escape sequences (also when stdout is not a terminal) | `apps/cli/src/entry/ui/terminal.test.ts`, `cli-smoke.test.ts` |
 | `XDG_CACHE_HOME` | Where the session index lives (`$XDG_CACHE_HOME/rivus-estela/`) | `packages/runtime-node` index tests |
 | `ANTIGRAVITY_GEMINI_DIR`, `AUGGIE_CODING_AGENT_DIR`, `AUGMENT_CACHE_DIR`, `CLAUDE_CONFIG_DIR`, `CLINE_SESSION_DATA_DIR`, `CLINE_DATA_DIR`, `CLINE_DIR`, `CODEX_HOME`, `COPILOT_HOME`, `DSH_HOME`, `DIMCODE_HOME`, `GEMINI_CLI_HOME`, `GOOSE_PATH_ROOT`, `GROK_HOME`, `KIMI_CODE_HOME`, `XDG_DATA_HOME`, `PI_CODING_AGENT_DIR`, `QODER_CONFIG_DIR`, `QWEN_HOME`, `ZCODE_STORAGE_DIR` | The agents' own home overrides, read as each agent reads them | the session readers' tests in `@rivus/agent-kit` |

@@ -34,6 +34,7 @@ export interface DevInput {
    */
   mcp: { token: string | undefined } | undefined
   index: boolean
+  contentIndex: boolean
   /** `false` only with ESTELA_REDACT=0. */
   redacts: boolean
 }
@@ -240,7 +241,7 @@ export async function runDev(input: DevInput, packageVersion: string): Promise<v
     )
   }
   const server = createEstelaServer({
-    catalog: { index: input.index },
+    catalog: { index: input.index, contentIndex: input.contentIndex },
     launch: input.launch?.target,
     redacts: input.redacts,
     log: sayStoreWarning,

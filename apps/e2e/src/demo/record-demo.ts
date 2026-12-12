@@ -203,7 +203,7 @@ async function walkthrough(page: Page, stage: Stage, base: string): Promise<void
   await stage.caption('Filter and search')
   await stage.click(page.getByText('Has compaction', { exact: true }), 800)
   await stage.hold(500)
-  await stage.click(page.getByPlaceholder('Search titles and prompts'), 800, { x: 0.25, y: 0.5 })
+  await stage.click(page.getByRole('searchbox'), 800, { x: 0.25, y: 0.5 })
   await stage.type('pagination')
   await stage.hold(700)
   await stage.click(page.locator('[data-trace-id]').filter({ hasText: DEMO_TITLE }), 700, { x: 0.3, y: 0.5 })

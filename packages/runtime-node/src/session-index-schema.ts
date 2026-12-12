@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite'
 import * as z from 'zod/mini'
 
 /** Bump when the table layout changes. A different `user_version` is deleted and rebuilt. */
-const INDEX_LAYOUT_VERSION = 6
+const INDEX_LAYOUT_VERSION = 7
 /**
  * node:sqlite is synchronous: a busy wait blocks the event loop. Under WAL, readers never
  * wait; a writer waits at most this long for another process's write lock, then gives up
@@ -128,6 +128,7 @@ function createSchema(db: DatabaseSync): void {
       started_at INTEGER,
       last_active_at INTEGER,
       summary_version INTEGER,
+      content_version INTEGER,
       turns INTEGER,
       requests INTEGER,
       tokens_in INTEGER,
@@ -152,6 +153,15 @@ function createSchema(db: DatabaseSync): void {
     CREATE VIRTUAL TABLE search USING fts5(
       title,
       prompts,
+      tokenize = 'trigram'
+    );
+    CREATE VIRTUAL TABLE event_search USING fts5(
+      text,
+      position UNINDEXED,
+      kind UNINDEXED,
+      ts UNINDEXED,
+      source_offset UNINDEXED,
+      source_length UNINDEXED,
       tokenize = 'trigram'
     );
     PRAGMA user_version = ${INDEX_LAYOUT_VERSION};

@@ -107,7 +107,7 @@ export function Ledger(props: { state: WorkspaceState; start: number; follow?: F
     ),
   )
 
-  // Scroll to the selected row only on explicit selection, layout switch, or timeline reveal — never when a
+  // Scroll for an initial search hit, explicit selection, layout switch or timeline reveal — never when a
   // background live update shifts its index while the user is reading elsewhere.
   createEffect(
     on(
@@ -118,7 +118,6 @@ export function Ledger(props: { state: WorkspaceState; start: number; follow?: F
           virtualizer.scrollToIndex(index, { align: 'auto' })
         }
       },
-      { defer: true },
     ),
   )
 

@@ -152,7 +152,7 @@ export const en = {
       },
       {
         title: 'A disposable index',
-        body: 'Titles, paths, numbers, and your prompts for search, stored unredacted in a 0600 cache file. Delete it any time, or run with --no-index.',
+        body: 'The 0600 cache stores titles, paths, numbers and prompts unredacted. Browser searches add up to 32 KiB of redacted event text per session. Use --no-content-index to skip event text or --no-index to skip both.',
       },
     ],
   },

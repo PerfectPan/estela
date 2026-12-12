@@ -214,6 +214,7 @@ export async function listSessionPage(
 ): Promise<SessionPage> {
   const deadline = Date.now() + waitMs
   const asked: SessionQuery = {
+    promptsOnly: true,
     ...(filters.query === undefined ? {} : { query: filters.query }),
     ...(filters.cwd === undefined ? {} : { cwd: filters.cwd }),
   }

@@ -21,15 +21,21 @@ Files Estela writes:
 
 ## The session index
 
-The index is a cache that makes the session browser fast on the next start. It holds, per session: the title, the working directory and the session file's path, numbers (turns, requests, tokens, duration, flags, and the list cost with its price snapshot), and up to 200 prompts you typed yourself, 500 characters each, for search. It does not hold the agent's replies, tool output, file contents, or text the agent injected. **The index is not redacted**: titles, paths, and prompts are stored as recorded, including any secret you typed into a prompt. The file has mode 0600 (readable only by you).
+The index speeds up the next start. Its file has mode 0600 on POSIX. It stores each title, working directory, log path, summary numbers (including list cost and its price snapshot) and up to 200 of your own prompts of 500 characters each **without redaction**. A secret you typed into a prompt can be in this file.
 
-Deleting it is safe; it is rebuilt from the logs on the next start:
+By default, a nonempty search in the session browser also caches text from agent replies, recorded reasoning and tool results, including subagents. It skips reasoning marked redacted. It stores event positions, kinds, timestamps and byte offsets and lengths for navigation. Estela applies [redaction](#what-redaction-covers) before saving this text and before showing excerpts, even with `ESTELA_REDACT=0`. **File contents and unrecognized secrets can remain.** Search reads the log, never the files mentioned in it.
+
+The cache keeps the first 256 eligible nonempty events in log order, up to 8 KiB per event and 32 KiB total per session, measured in UTF-8 after redaction. These limits cover text. SQLite metadata and the full-text index take additional space. Content indexing skips files larger than 32 MiB and stops a read when the reader reports more than 32 MiB. The shared database size does not measure one session, so database sessions use the reader's progress.
+
+Use `estela --no-content-index` to skip indexing and searching this text while keeping title and prompt search. `--no-index` skips the entire index, even with `--content-index`. Neither option erases an existing cache.
+
+To remove the cache, stop Estela and delete its cache directory. The next indexed start rebuilds the summaries. A browser search rebuilds the event text.
 
 ```sh
 rm -rf "${XDG_CACHE_HOME:-$HOME/.cache}/rivus-estela"
 ```
 
-`--no-index` runs without reading or writing it; summaries are then computed on every start, and search covers titles and first prompts only.
+With `--no-index` Estela computes summaries on every start and searches only titles and first prompts in memory.
 
 ## What redaction covers
 
@@ -45,7 +51,8 @@ Everything else passes through: **redaction replaces only your home directory, t
 
 | Output | Redaction |
 |---|---|
-| Local server: workspace, session list, `--pick` labels, error messages | on, unless `ESTELA_REDACT=0` |
+| Local workspace, session titles and prompts, `--pick` labels | on, unless `ESTELA_REDACT=0` |
+| Indexed event text and its search excerpts | always on, whatever `ESTELA_REDACT` says |
 | DeepSeek Harness plugin (`@rivus/dsh-estela`; [dsh plugin redaction](dsh-plugin.md#redaction)) | on, unless `ESTELA_REDACT=0` |
 | `export-atif`, `export-otlp` | on, unless `ESTELA_REDACT=0` |
 | Report (`build`, "Export report") | always on, whatever `ESTELA_REDACT` says |

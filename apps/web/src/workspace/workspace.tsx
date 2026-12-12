@@ -1,4 +1,5 @@
 import type { ReportTrace } from '@rivus/estela-core'
+import type { SessionContentHit } from '@rivus/estela-rpc'
 import type { JSX } from 'solid-js'
 import type { LoadClient } from './model/load-session.ts'
 import { Match, Show, Switch, onCleanup, onMount } from 'solid-js'
@@ -18,6 +19,7 @@ type WorkspaceProps = (
   | { report?: undefined; connect: () => Promise<LoadClient> }
 ) & {
   traceId: string
+  hit?: SessionContentHit
   /** Reactive connection-lost state for a live host; omitted when the host has none. */
   lost?: () => boolean
   /** Element drawn in the top bar once the session is ready (for example "Export report"); omitted when absent. */
@@ -128,6 +130,7 @@ export function Workspace(props: WorkspaceProps) {
               <Show when={report}>{current => <ReportBanner report={current()} />}</Show>
               <SessionView
                 session={session}
+                hit={props.hit}
                 report={report !== undefined}
                 follow={load.follow}
                 embedded={props.embedded}

@@ -1,5 +1,6 @@
-import type { SessionListRow } from '@rivus/estela-rpc'
+import type { SessionContentHit, SessionListRow } from '@rivus/estela-rpc'
 import { Show } from 'solid-js'
+import { ContentMatch } from './content-match.tsx'
 import { locale, translate as t } from '@/i18n/locale.ts'
 import { formatActive, formatDuration, formatNumber, formatOptional, formatTokens } from '@/lib/format.ts'
 import { FlagIcons } from '@/browser/flag-icons.tsx'
@@ -25,6 +26,7 @@ export function SessionRow(props: {
   now: number
   selected: boolean
   onSelect: (traceId: string) => void
+  hit?: SessionContentHit
   onOpen: (traceId: string) => void
 }) {
   const count = (value: number | undefined) => formatOptional(value, v => formatNumber(v, locale()), dash())
@@ -57,14 +59,23 @@ export function SessionRow(props: {
           {title()}
         </span>
         <span class="truncate text-[12px] text-subtle">
-          {props.agentName}
-          <Show when={subtitle()}>
-            {text => (
+          <Show
+            when={props.hit}
+            fallback={
               <>
-                {' · '}
-                <span class={props.row.error ? '' : 'font-mono'}>{text()}</span>
+                {props.agentName}
+                <Show when={subtitle()}>
+                  {text => (
+                    <>
+                      {' · '}
+                      <span class={props.row.error ? '' : 'font-mono'}>{text()}</span>
+                    </>
+                  )}
+                </Show>
               </>
-            )}
+            }
+          >
+            {hit => <ContentMatch hit={hit()} />}
           </Show>
         </span>
       </div>

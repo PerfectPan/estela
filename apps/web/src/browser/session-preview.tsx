@@ -1,5 +1,6 @@
-import type { AgentListEntry, SessionListRow } from '@rivus/estela-rpc'
+import type { AgentListEntry, SessionContentHit, SessionListRow } from '@rivus/estela-rpc'
 import { Show } from 'solid-js'
+import { ContentMatch } from './content-match.tsx'
 import { locale, translate as t } from '@/i18n/locale.ts'
 import {
   formatDuration,
@@ -22,6 +23,7 @@ export function SessionPreview(props: {
   agents: AgentListEntry[]
   pricesVersion?: string
   now: number
+  hit?: SessionContentHit
   onOpen: (traceId: string) => void
 }) {
   const num = (value: number | undefined) => formatOptional(value, v => formatNumber(v, locale()), dash())
@@ -104,7 +106,25 @@ export function SessionPreview(props: {
           testId="list-cost"
         />
       </div>
-      <Show when={props.row.firstPrompt}>
+      <Show when={props.hit}>
+        {hit => (
+          <div class="flex flex-col gap-2" data-testid="content-match">
+            <span class="section-label text-muted-foreground">
+              {t(
+                hit().kind === 'assistant'
+                  ? 'inspector.titles.reply'
+                  : hit().kind === 'reasoning'
+                    ? 'inspector.titles.reasoning'
+                    : 'browser.toolResult',
+              )}
+            </span>
+            <p class="m-0 whitespace-pre-wrap text-[13.5px] leading-[1.55] text-foreground [overflow-wrap:anywhere]">
+              <ContentMatch hit={hit()} />
+            </p>
+          </div>
+        )}
+      </Show>
+      <Show when={!props.hit && props.row.firstPrompt}>
         {prompt => (
           <div class="flex min-h-0 flex-col gap-2">
             <span class="section-label text-muted-foreground">{t('browser.firstPrompt')}</span>
@@ -120,7 +140,7 @@ export function SessionPreview(props: {
         class="flex h-10 shrink-0 items-center justify-center gap-2 rounded-[9px] bg-foreground text-[14px] font-semibold text-background hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
         onClick={() => props.onOpen(props.row.traceId)}
       >
-        {t('common.openSession')}
+        {t(props.hit ? 'browser.openMatch' : 'common.openSession')}
         <svg
           width="15"
           height="15"
