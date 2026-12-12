@@ -45,6 +45,7 @@ Anything a log does not record is shown as `unavailable`, never estimated.
 ## Features
 
 - **Session browser.** Every session on this machine in one list, newest first, with turns, requests, tokens, duration, and marks for compaction, subagents, and failed tool calls. Filter by agent, project and flag. Search titles, your prompts, replies, recorded reasoning and tool results. Open a content match at the event that contains it.
+- **[Compare sessions](docs/guide/workspace.md#compare-sessions).** Pick two runs in the local viewer to see how list cost, tokens, time and tool failures changed. Compare request peaks and main-agent input growth around compactions.
 - **[Find in session](docs/guide/workspace.md#find-in-session).** Press `/` to search the loaded events across turns and subagents. See matches on the timeline and jump between them with `Enter` and `Shift+Enter`. Works offline in a report and inside the dsh plugin.
 - **Timeline and ledger.** One bar per request (height is the input tokens), one row per subagent, compactions marked with the tokens before and after; every event in order, by turn or by agent, with live follow for running sessions.
 - **[Bottlenecks](docs/guide/workspace.md#bottlenecks).** Rank tools by calls, failures, elapsed time, or visible output size. Jump to a failed result, the slowest call, or the request with the highest list cost, token count, or duration.

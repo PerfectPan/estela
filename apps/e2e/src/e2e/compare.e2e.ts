@@ -137,8 +137,18 @@ test('CD-S7: Compare works in a report opened from file:// and in Chinese', asyn
       delete env[name]
     }
     await exec(process.execPath, [ctx.bin, 'build', sessions.claudeRising, '--out-dir', dir], { env })
-    await page.goto(pathToFileURL(join(dir, 'index.html')).href)
+    const network: string[] = []
+    page.on('websocket', socket => network.push(socket.url()))
+    page.on('request', request => {
+      if (request.url().startsWith('http')) {
+        network.push(request.url())
+      }
+    })
+    const hash = '#/compare/' + 'a'.repeat(24) + '/' + 'b'.repeat(24)
+    await page.goto(pathToFileURL(join(dir, 'index.html')).href + hash)
     await expect(page.getByTestId('ledger')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Compare sessions' })).toHaveCount(0)
+    await expect(page.getByRole('table', { name: 'Session totals' })).toHaveCount(0)
     await selectRequest(page, '600 in')
     const compare = await openCompare(page)
     await expect(compare.getByTestId('compare-tokens')).toContainText('3k → 600')
@@ -146,6 +156,7 @@ test('CD-S7: Compare works in a report opened from file:// and in Chinese', asyn
     await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN')
     await expect(page.getByRole('tab', { name: '对比' })).toHaveAttribute('aria-selected', 'true')
     await expect(compare).toContainText('被压缩隐藏')
+    expect(network).toEqual([])
   } finally {
     await rm(dir, { recursive: true, force: true })
   }

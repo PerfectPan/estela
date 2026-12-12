@@ -77,7 +77,9 @@ test('DSH-2 / CD-S1: Compare across a compaction works inside <estela-workspace>
   await withEmbedHost(sessions.claudeRising, 'rising', async open => {
     await open(page)
     await expect(page.locator('#ws').getByTestId('ledger')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Compare sessions' })).toHaveCount(0)
     await assertCdS1AcrossCompaction(page)
+    await expect(page).toHaveURL(/#host-anchor$/)
   })
 })
 

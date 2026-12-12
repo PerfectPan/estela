@@ -24,6 +24,19 @@ The agent, working directory, start time, and title, then the session's numbers:
 
 A number the agent cannot record shows "—" (see [Concepts](concepts.md#capabilities)); output speed is omitted when no request records both output tokens and its own duration.
 
+## Compare sessions
+
+To compare two runs of a task, select the first run in the session browser or open its workspace on the local server. Click **Compare sessions**. That run becomes A. Find B by title, first prompt, agent or working directory, then click a result or press Enter for the first available match. The picker lists sessions the server discovered. It disables unreadable sessions and the runs already selected.
+
+Read **B − A** as the change from the first run to the second. For example, if the cache hit rate rose from 40% to 65%, the change is **+25 pp** (percentage points). **Swap A/B** reverses the difference. Use **Change A** or **Change B** to replace one run. **Open A** and **Open B** lead to the full workspaces. **Sessions** returns to the browser.
+
+- **Session totals** cover the recorded events across all agents. Check the models and the capabilities unique to each side before drawing conclusions. A dash means unavailable. Partial figures show how many records contributed. Differences require complete figures on both sides and the same kind of duration. Both runs use the displayed LiteLLM price snapshot. If either has unpriced records, the [list cost](#cost) difference stays blank (—).
+- **Main agent input by request** aligns calls by their order in each run, using the same scales. Hover a bar for its input tokens. An outline means the input count is missing. Dashed lines mark compactions. Long runs show the highest recorded value in each group. The numbers beside each chart are the actual first and last samples.
+- **Individual request peaks** include subagents. Turn and session aggregates contribute to recorded usage and cost. They stay out of individual request counts, peaks, [output speed](#output-speed-beta) and the chart.
+- **Tool calls** matches exact tool names across agents, most calls first. A tool present on just one side has dashes on the other. As in [Bottlenecks](#bottlenecks), failure rates use paired results, time sums positive call-to-result intervals and output counts visible UTF-8 bytes. A star marks shortened output and prevents a byte difference. The session failure count also includes errors without a matching call.
+
+The link contains two opaque session IDs. Reloading it asks the same server for both snapshots, which it may have cached. Each loads separately and stays fixed while you compare. If one fails, retry or replace that side. If the connection drops, restart the server if needed and click **Reload**. A report and the dsh plugin show one session each. Use the inspector's [Compare](#compare) tab to compare requests within one lane there.
+
 ## Timeline
 
 One row per lane: the main agent first, then each subagent. Each request is a bar whose height is its recorded input tokens, so the bars show the context growing and dropping. A request without recorded usage is a hollow bar. Dots mark your prompts and tool calls, triangles mark failed tool calls, and a dashed vertical rule marks a compaction, labeled with the tokens before and after it when recorded.

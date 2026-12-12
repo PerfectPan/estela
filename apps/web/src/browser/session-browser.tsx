@@ -1,6 +1,7 @@
 import type { SessionContentHit, SessionListRow } from '@rivus/estela-rpc'
 import { createEffect, createMemo, createSignal, on, onCleanup, onMount, Show } from 'solid-js'
 import { locale, translate as t } from '@/i18n/locale.ts'
+import { comparisonText as c } from '@/i18n/comparison.ts'
 import { formatNumber } from '@/lib/format.ts'
 import { PreviewPane } from '@/browser/preview-pane.tsx'
 import { Rail, type Flags } from '@/browser/rail.tsx'
@@ -16,7 +17,10 @@ const SEARCH_DEBOUNCE_MS = 160
 const VISIBLE_FIRST = 40
 const PENDING_POLL_MS = 3_000
 
-export function SessionBrowser(props: { onOpen: (traceId: string, hit: SessionContentHit | undefined) => void }) {
+export function SessionBrowser(props: {
+  onOpen: (traceId: string, hit: SessionContentHit | undefined) => void
+  problem?: 'invalid' | 'same'
+}) {
   const store = createSessionStore()
   const [input, setInput] = createSignal('')
   const [agent, setAgent] = createSignal<string>()
@@ -172,6 +176,16 @@ export function SessionBrowser(props: { onOpen: (traceId: string, hit: SessionCo
   return (
     <div class="flex h-full min-h-0 flex-col bg-background text-foreground">
       <TopBar jumpLabel="browser.searchSessions" searchIcon onJump={() => searchBox?.focus()} />
+      <Show when={props.problem}>
+        {problem => (
+          <div role="alert" class="flex items-center gap-3 border-b border-border bg-secondary px-5 py-2">
+            {c(problem())}
+            <a href="#/" class="text-link hover:underline">
+              {t('report.close')}
+            </a>
+          </div>
+        )}
+      </Show>
       <div class="flex min-h-0 flex-1">
         <Rail
           agents={store.agents()}
@@ -285,6 +299,7 @@ export function SessionBrowser(props: { onOpen: (traceId: string, hit: SessionCo
           </footer>
         </main>
         <PreviewPane
+          catalog={store}
           row={selectedRow()}
           hit={store.hits().get(selectedId() ?? '')}
           agents={store.agents()}
