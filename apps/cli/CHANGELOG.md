@@ -2,6 +2,24 @@
 
 Versions up to 0.1.0 were published as `@rivus/agent-trace`.
 
+## 0.8.0
+
+### Minor Changes
+
+- [#237](https://github.com/PerfectPan/estela/pull/237) [`fe49d68`](https://github.com/PerfectPan/estela/commit/fe49d682e6b0f072d90224b4dd0c61b1f56f8471) Thanks [@PerfectPan](https://github.com/PerfectPan)! - Choose Compare sessions in the session browser or workspace to see changes in list cost, tokens, duration, context growth and tool results across two local runs. Swap the runs or open either session to inspect its events.
+
+- [#235](https://github.com/PerfectPan/estela/pull/235) [`0107a75`](https://github.com/PerfectPan/estela/commit/0107a7500db3a5232385a2b12e046fedad7849a8) Thanks [@PerfectPan](https://github.com/PerfectPan)! - Press `/` to find events in an open session, see matches on the timeline, and jump between them with `Enter` and `Shift+Enter`. Search runs locally on the loaded view and flags shortened events.
+
+- [#228](https://github.com/PerfectPan/estela/pull/228) [`bd56cc1`](https://github.com/PerfectPan/estela/commit/bd56cc1e3e2875a061beb85b2dd3931b949fc919) Thanks [@PerfectPan](https://github.com/PerfectPan)! - Live-follow running sessions in the workspace (`@rivus/estela` and `@rivus/dsh-estela`): newly written turns, requests, tool calls, compactions, subagent lanes, and list costs update without reloading the page using bounded incremental append deltas (`<= 512 KB`) with exact reset fallback, adaptive throttling, preserved filter/selection/scroll state, pinned-at-bottom auto-tail, and a Live/Paused toggle in the ledger toolbar.
+
+- [#234](https://github.com/PerfectPan/estela/pull/234) [`4d701b5`](https://github.com/PerfectPan/estela/commit/4d701b584d02ed3806d5afb01969b2a1886df33f) Thanks [@PerfectPan](https://github.com/PerfectPan)! - Search replies, recorded reasoning and tool results in the session browser and open the first matching event. Use `--no-content-index` to skip the bounded, redacted event cache while keeping title and prompt search.
+
+- [#236](https://github.com/PerfectPan/estela/pull/236) [`3b3795f`](https://github.com/PerfectPan/estela/commit/3b3795fe3a4a6cbadbf81b188b1037974562842f) Thanks [@PerfectPan](https://github.com/PerfectPan)! - Open Bottlenecks in the workspace to rank tools by calls, failures, elapsed time, and visible output size. Jump to a tool example or the request with the highest list cost, token count, or duration in a live session, a report, or the dsh View.
+
+### Patch Changes
+
+- [#225](https://github.com/PerfectPan/estela/pull/225) [`5318e6f`](https://github.com/PerfectPan/estela/commit/5318e6f9e9a7ebf3ad9f7e3cd80a7da1c8befe4a) Thanks [@PerfectPan](https://github.com/PerfectPan)! - Drop non-finite or negative `tokensPerSecond` values in `summaryOf` so session catalog summaries omit overflowed rates consistently with workspace folds, avoid SQLite cache-miss loops, and never render `null` as `0 tok/s` in the session preview.
+
 ## 0.7.0
 
 ### Minor Changes
