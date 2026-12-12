@@ -30,6 +30,20 @@ One row per lane: the main agent first, then each subagent. Each request is a ba
 
 Drag across the timeline to select a time range; the ledger then shows only the events in it, and the header states the range and event count. The two range handles also move with the arrow keys (Shift for larger steps), Home, and End. Clicking a request bar, on the main lane or a subagent lane, selects that request. Shift-click on another bar of the selected request's lane picks it for [Compare](#compare); on another lane it selects that request instead.
 
+## Bottlenecks
+
+Click **Bottlenecks** in the timeline header. The panel covers the whole session across all agents, including collapsed turns and events hidden by compaction. The time range and ledger filters do not change the totals. Click the button again or press `Escape` in the panel to return to the timeline.
+
+**Tool calls** starts with the most frequent tool. Click a numeric column heading to rank by that value and click again to reverse the order. The bar under each name compares that value with the largest one. A dash means unavailable.
+
+- **Calls** includes calls still waiting for a result. **Paired** counts later results matched by call ID on the same lane. **Failed** shows the count and percentage of paired results marked as errors. For example, four calls with two results and one marked error show 50%. With no pairs the failure rate is unavailable. Unpaired results appear in a separate count and can explain a higher failure count in the session header. Repeated calls alone do not establish retries.
+- **Timed** counts pairs with a positive interval between valid call and result timestamps. Total, average, and slowest use only these pairs. A reader can carry a previous timestamp forward when a record lacks one. Intervals can include waiting and overlap, so their sum can exceed the session duration.
+- **Output** and **Largest** measure visible UTF-8 bytes of text or compact JSON for structured outputs. A fraction such as **2/3** means only two of three paired results recorded output. An empty string counts as zero bytes. A star means the view shortened at least one output for that tool. Sizes and ranking then reflect the capped view, even after the inspector loads a full event.
+
+Click a tool name for its first call or **Slowest** for its longest timed call. Both open **Input**. Click a nonzero failure count or the largest output size to open the first failed result or largest visible result in **Output**. A jump expands the row's groups and clears filters or a range that exclude the event.
+
+**Request peaks** shows the highest individual [list cost](#cost), input and output token counts, and recorded model duration, with the model when known. Click a peak to inspect its request. Each fraction counts requests with a usable value out of all individual requests. An unpriced request can still lead on tokens or duration. Turn and session totals are excluded. The panel updates during [live follow](#live-follow) and works offline in a [report](exports.md#report).
+
 ## Ledger
 
 The ledger lists the events. The chips at the top show all events, only requests, only tools, or only failures. Two layouts:

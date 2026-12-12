@@ -200,3 +200,52 @@ test('find in session updates the count on append without moving the selection, 
   await expect(ledger.locator('#ledger-row-e_live-u-33')).toBeInViewport()
   await expect(page.getByRole('tabpanel').locator('mark')).toHaveText('Prompt number')
 })
+
+test('bottlenecks: live results replace missing metrics without remounting the focused row or resetting the sort', async ({
+  page,
+  launch,
+}) => {
+  const file = await createLiveSessionFile('bottlenecks', 1)
+  await openWorkspace(page, launch, file)
+  await page.getByRole('button', { name: 'Bottlenecks' }).click()
+  const panel = page.getByRole('region', { name: 'Bottlenecks' })
+  await expect(panel).toContainText('No tool calls recorded.')
+  const appendCall = claudeLine({
+    type: 'assistant',
+    uuid: 'tool-use',
+    timestamp: '2026-01-01T00:00:06Z',
+    message: {
+      role: 'assistant',
+      id: 'work',
+      model: 'claude-sonnet-4-6',
+      content: [{ type: 'tool_use', id: 'check', name: 'Check', input: { command: 'verify' } }],
+    },
+  })
+  await appendFile(file, appendCall)
+  const row = panel.getByRole('row', { name: /^Check / })
+  await expect(row.getByRole('cell')).toHaveText(['1', '0', '—', '—', '—', '—', '—', '—', '—'], { timeout: 10_000 })
+  const header = panel.getByRole('columnheader', { name: 'Failed' })
+  await header.getByRole('button').click()
+  const first = row.getByRole('button', { name: 'Check' })
+  await first.focus()
+  const result = claudeLine({
+    type: 'user',
+    uuid: 'tool-result',
+    timestamp: '2026-01-01T00:00:06.125Z',
+    message: {
+      role: 'user',
+      content: [{ type: 'tool_result', tool_use_id: 'check', is_error: true, content: 'broke' }],
+    },
+  })
+  await appendFile(file, result)
+  await expect(row.getByTitle('First failed result for Check')).toHaveText('1 (100%)', { timeout: 10_000 })
+  await expect(row.getByTitle('Slowest call to Check')).toHaveText('125 ms')
+  await expect(header).toHaveAttribute('aria-sort', 'descending')
+  await expect(first).toBeFocused()
+  await appendFile(file, claudeCompaction(1, 2) + claudeTurn(2, 'After compaction'))
+  await expect.poll(() => readMetric(page, /^turns?$/i), { timeout: 10_000 }).toBe('2')
+  await expect(first).toBeFocused()
+  await expect(header).toHaveAttribute('aria-sort', 'descending')
+  await row.getByTitle('First failed result for Check').click()
+  await expect(page.getByRole('tabpanel')).toContainText('broke')
+})

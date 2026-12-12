@@ -14,7 +14,7 @@ function usableOutputTokens(outputTokens: number | undefined): outputTokens is n
 }
 
 /** A duration a rate can count tokens over: finite and above 0. */
-function usableDurationMs(durationMs: number | undefined): durationMs is number {
+export function usableDurationMs(durationMs: number | undefined): durationMs is number {
   return durationMs !== undefined && Number.isFinite(durationMs) && durationMs > 0
 }
 
@@ -42,7 +42,7 @@ export function tokensPerSecond(outputTokens: number | undefined, durationMs: nu
 }
 
 /** Whether a `request` event is one whole model request; a `turn` or `session` aggregate is no request, and its duration never pairs. */
-function isWholeRequest(event: EventOf<'request'>): boolean {
+export function isWholeRequest(event: EventOf<'request'>): boolean {
   return event.payload.granularity !== 'turn' && event.payload.granularity !== 'session'
 }
 

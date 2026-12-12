@@ -1,5 +1,5 @@
 import type { TraceEvent } from '@rivus/estela-schema'
-import type { LedgerModel } from './ledger-model.ts'
+import { hasLedgerRow, type LedgerModel } from './ledger-model.ts'
 import { eventMatcher } from '@rivus/estela-kernel'
 import { batch, createMemo, createSignal } from 'solid-js'
 
@@ -30,19 +30,19 @@ export function createEventSearch(
     if (!current) {
       return undefined
     }
-    const { trace, byId, locate } = model()
+    const ledger = model()
+    const { trace } = ledger
     const generation = resetGen()
     // Why: only a verified append preserves all previous events. A reset can reuse both ids and positions.
     const base =
       generation !== undefined && previous?.matcher === current && previous.resetGen === generation
         ? previous
         : undefined
-    const addressable = (event: TraceEvent) => byId.get(event.id) === event && locate.has(event.id)
-    const matches = base?.matches.filter(hit => addressable(hit.event)) ?? []
+    const matches = base?.matches.filter(hit => hasLedgerRow(ledger, hit.event)) ?? []
     for (let i = base?.scanned ?? 0; i < trace.events.length; i++) {
       const event = trace.events[i]!
       const text = current.find(event)
-      if (text !== undefined && addressable(event)) {
+      if (text !== undefined && hasLedgerRow(ledger, event)) {
         matches.push({ event, text, pattern: current.pattern })
       }
     }

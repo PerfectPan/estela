@@ -23,6 +23,7 @@ When you select the **Estela** tab on a conversation in `dsh web`, the View show
 - One row of session numbers above the timeline: duration, turns, requests, tokens, and list-price cost, plus compactions, subagents, and failed tool calls when the session has any. `dsh` already shows the session title, so the View does not repeat it.
 - A **Go to events** button (`⌘K` / `Ctrl+K`) that moves focus to the event ledger; the arrow keys then move between events.
 - Timeline of requests, lanes, and compactions.
+- [Bottlenecks](workspace.md#bottlenecks) in the timeline header. Rank tools, inspect failures and large outputs, or open the request with the highest list cost, token count, or duration. The panel follows live updates and scrolls inside the View.
 - Event ledger (by turn or by agent).
 - [Find in session](workspace.md#find-in-session) across the loaded events. Click the magnifying glass or press `/` with focus inside Estela. The shortcut leaves the dsh composer alone.
 - Inspector with **Input**, **Output**, **Model saw** (the reconstructed context the model received), **Compare** (context diff between two requests of one lane, including events hidden by compaction), and **Raw**.

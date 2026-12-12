@@ -133,12 +133,22 @@ A failed load shows the reason, the agent, file, and line when the error names t
 
 The theme follows `prefers-color-scheme` until the user picks dark or light, which `localStorage` keeps (`apps/web/src/shell/theme.ts`). The UI is English or Simplified Chinese (`apps/web/src/i18n/locale.ts`): `zh-CN` when the browser's first preferred language starts with `zh`, else `en`; a manual switch is kept in `localStorage`, and `<html lang>` follows the active locale. Dates, times, durations, and numbers go through `apps/web/src/lib/format.ts` (`Intl` for the locale); token counts keep the `k` and `M` abbreviations in both languages. Session content is shown as recorded and never translated.
 
+### Bottlenecks
+
+The ledger and [Bottlenecks](../guide/workspace.md#bottlenecks) share `pairToolResults` in `packages/kernel/src/projection/tool-results.ts`. A result consumes one earlier call on the same lane with the same complete, nonblank call ID. Sequential reuse is safe. Overlapping uses of an ID stay ambiguous until their outstanding results have passed. Explicit orphans and unmatched results keep their own ledger rows.
+
+If events share an event ID, the store can open only the last one. The summary counts all occurrences but disables jumps to earlier ones. The ledger joins a result to its call only when both events can be opened. If the call lost its ID to a later event, the result keeps its own row.
+
+Only the open panel (`apps/web/src/workspace/bottlenecks/`) runs `projectBottlenecks` on each view snapshot. It groups exact tool names across lanes and keeps blank or shortened names in an unnamed group. It measures the view's output bytes, flags shortened paths under `output`, and never reads originals. Request peaks use direct token counts, positive request durations and `priceTrace` in request order, so repeated IDs cannot move a price to another request. Ties keep the first example. A jump checks that the example still resolves to its own event before calling `revealEvent`. Live updates preserve the open panel and sort order.
+
+All three hosts already supply the view and the bundled price snapshot. Keeping the calculation in the browser avoids an RPC and keeps the projection out of the CLI server bundle. An [MCP tool](../reference/public-interface.md#mcp-tools) would commit a versioned result shape and require separate limits, redaction and ID handling for an agent consumer.
+
 ### Find in session
 
 The workspace searches the loaded view in memory. It needs neither the session catalog nor a new RPC, so [Find in session](../guide/workspace.md#find-in-session) works in a report and in the embed. The search bar checks `payload.$truncated` to warn about omitted text. Selecting a shortened event can still load its details through the inspector, but that response never expands the search scope.
 
 - `packages/kernel/src/projection/event-search.ts` compiles one escaped, case-insensitive Unicode pattern per query. It selects fields by event kind, skips redacted reasoning and visits nested keys and scalar values separately. It returns the first matching field in its original case. A compaction summary counts at its message, once.
-- `apps/web/src/workspace/model/event-search.ts` keeps the matching events in trace order and maps event ids to positions. A query change or snapshot reset scans the view. On a verified append, it checks that existing hits still resolve to their rows and scans only the new events. A reset uses the same positional alias reconciliation as the selection. Only an explicit jump calls `revealMatch`, so an append can update the count without moving the cursor or scrolling to a new hit.
+- `apps/web/src/workspace/model/event-search.ts` keeps the matching events in trace order and maps event ids to positions. A query change or snapshot reset scans the view. On a verified append, it checks that existing hits still resolve to their rows and scans only the new events. A reset uses the same positional alias reconciliation as the selection. Only an explicit jump calls `revealEvent`, so an append can update the count without moving the cursor or scrolling to a new hit.
 - The timeline draws one SVG path with at most one tick per occupied pixel across lanes and a dot for the current timed event. The marks ignore pointer events. The ledger and inspector split text around the first match in a displayed fragment, escape bidi controls and render text nodes. The inspector also shows the matching field when its formatted input or output omits it.
 - The embedded workspace listens for `/` inside its own root. It ignores editable targets and composition, and handles navigation keys in the search bar. Browser find and typing in a host composer stay with their owners.
 
