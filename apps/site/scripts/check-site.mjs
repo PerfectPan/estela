@@ -24,6 +24,7 @@ import {
   checkZhSpaNavigation,
   checkZhSwitchAndBack,
 } from './check-site-cold.mjs'
+import { checkShowcaseVideo, checkShowcaseVideoMobile } from './check-site-video.mjs'
 
 const siteRoot = fileURLToPath(new URL('..', import.meta.url))
 const distDir = path.join(siteRoot, 'dist/client')
@@ -66,9 +67,17 @@ async function main() {
     cdp.on('Runtime.exceptionThrown', p => {
       errors.push(`exception: ${p.exceptionDetails.exception?.description ?? p.exceptionDetails.text}`)
     })
+    // Responses from under media/ since the landing loaded, for the showcase video check.
+    const mediaResponses = []
     cdp.on('Network.responseReceived', p => {
-      if (p.response.url.startsWith(origin) && p.response.status >= 400) {
+      if (!p.response.url.startsWith(origin)) {
+        return
+      }
+      if (p.response.status >= 400) {
         badResponses.push(`${p.response.status} ${p.response.url}`)
+      }
+      if (p.response.url.startsWith(`${origin}${base}media/`)) {
+        mediaResponses.push(p.response)
       }
     })
 
@@ -82,6 +91,11 @@ async function main() {
       'landing',
     )
     assert(await evaluate(cdp, `document.title.trim().length > 0`), 'landing title is empty')
+
+    // The showcase video loads from under the base path, plays, and does not outlive its tree; it also fits a phone.
+    await checkShowcaseVideo({ cdp, base, media: mediaResponses })
+    await checkShowcaseVideoMobile({ cdp })
+    await waitFor(() => evaluate(cdp, `window.innerWidth === 1280`), 'desktop viewport restored')
 
     // In-place language toggle persists on reload without changing URL path.
     await click(cdp, 'button[lang="zh-CN"]')

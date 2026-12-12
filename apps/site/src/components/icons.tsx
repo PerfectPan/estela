@@ -47,6 +47,14 @@ export function ArrowRightIcon(props: IconProps) {
     </Icon>
   )
 }
+export function SearchIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <circle cx="11" cy="11" r="6.5" />
+      <path d="M15.8 15.8 L20 20" />
+    </Icon>
+  )
+}
 /* jscpd:ignore-end */
 
 export function ExternalIcon(props: IconProps) {

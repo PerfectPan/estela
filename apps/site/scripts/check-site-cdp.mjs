@@ -1,9 +1,10 @@
 import { spawn } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { createReadStream, existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import http from 'node:http'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { pipeline } from 'node:stream'
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -15,6 +16,7 @@ const MIME = {
   '.png': 'image/png',
   '.webp': 'image/webp',
   '.woff2': 'font/woff2',
+  '.mp4': 'video/mp4',
 }
 
 function findChrome() {
@@ -52,7 +54,28 @@ function resolveStaticFile(distDir, base, pathname) {
   return null
 }
 
-/** Serves `distDir` strictly under `base` with no SPA fallback and records out-of-base requests. */
+/**
+ * The one byte range `header` names in a file of `size`, `unsatisfiable` when it starts past the end, or `null` when
+ * there is no header or it is not a single range (several ranges, or another unit), which is served as the whole file.
+ */
+function byteRange(header, size) {
+  const match = /^bytes=(\d*)-(\d*)$/.exec(header)
+  if (!match || (!match[1] && !match[2])) {
+    return null
+  }
+  const suffix = match[1] === ''
+  const start = suffix ? Math.max(size - Number(match[2]), 0) : Number(match[1])
+  const end = suffix || match[2] === '' ? size - 1 : Number(match[2])
+  if (start >= size || start > end) {
+    return { unsatisfiable: true }
+  }
+  return { start, end: Math.min(end, size - 1) }
+}
+
+/**
+ * Serves `distDir` strictly under `base` with no SPA fallback, records out-of-base requests, and answers a
+ * `Range` header with `206 Partial Content` as GitHub Pages does, so a `<video>` loads the way it will in production.
+ */
 export function startStaticServer(distDir, base) {
   const requested = []
   const outOfBase = []
@@ -76,8 +99,28 @@ export function startStaticServer(distDir, base) {
       const span = Math.max(0, maxJsDelayMs - minJsDelayMs)
       await new Promise(resolve => setTimeout(resolve, minJsDelayMs + Math.floor(Math.random() * span)))
     }
-    res.writeHead(200, { 'content-type': MIME[ext] ?? 'application/octet-stream' })
-    res.end(readFileSync(file))
+    if (res.destroyed) {
+      return
+    }
+    const stats = statSync(file)
+    const range = byteRange(req.headers.range, stats.size)
+    if (range?.unsatisfiable) {
+      res.writeHead(416, { 'content-range': `bytes */${stats.size}` }).end()
+      return
+    }
+    res.writeHead(range ? 206 : 200, {
+      'content-type': MIME[ext] ?? 'application/octet-stream',
+      'accept-ranges': 'bytes',
+      'content-length': range ? range.end - range.start + 1 : stats.size,
+      ...(range && { 'content-range': `bytes ${range.start}-${range.end}/${stats.size}` }),
+    })
+    // A browser drops a range response once it has buffered enough; the pipeline closes the file with the response.
+    // That early close is expected; any other failure (a file removed or unreadable since `statSync`) is reported.
+    pipeline(createReadStream(file, range ?? {}), res, error => {
+      if (error && error.code !== 'ERR_STREAM_PREMATURE_CLOSE' && error.code !== 'ECONNRESET') {
+        console.error(`check-site: serving ${pathname} failed: ${error.message}`)
+      }
+    })
   })
   return new Promise(resolve => {
     server.listen(0, '127.0.0.1', () => {

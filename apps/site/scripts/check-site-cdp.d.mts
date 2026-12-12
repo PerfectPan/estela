@@ -1,4 +1,17 @@
 // What TypeScript imports from check-site-cdp.mjs; its other exports serve the .mjs check scripts only.
+import type { Server } from 'node:http'
+
+/** Serves `distDir` strictly under `base`, answering one `Range` header with 206 and recording the requested paths. */
+export function startStaticServer(
+  distDir: string,
+  base: string,
+): Promise<{
+  server: Server
+  origin: string
+  requested: string[]
+  outOfBase: string[]
+  setJsDelayMs: (maxMs: number, minMs?: number) => void
+}>
 
 /** The client `createCdp` returns, reduced to the `Runtime.evaluate` call the helpers here make. */
 export interface CheckSiteCdp {

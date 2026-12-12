@@ -10,6 +10,7 @@ import { Elsewhere } from './elsewhere.tsx'
 import { Hero } from './hero.tsx'
 import { LiveDemo } from './live-demo.tsx'
 import { Privacy } from './privacy.tsx'
+import { ShowcaseVideo } from './showcase-video.tsx'
 import { SiteFooter } from './site-footer.tsx'
 import { SiteHeader } from './site-header.tsx'
 
@@ -42,6 +43,12 @@ export function LandingPage({ locale }: { locale: Locale }) {
           t={t}
           sectionId={idFor(locale, active, 'features')}
           headingId={idFor(locale, active, 'features-title')}
+        />
+        <ShowcaseVideo
+          t={t}
+          sectionId={idFor(locale, active, 'showcase')}
+          headingId={idFor(locale, active, 'showcase-title')}
+          active={active}
         />
         <LiveDemo t={t} sectionId={idFor(locale, active, 'demo')} headingId={idFor(locale, active, 'demo-title')} />
         <Commands t={t} headingId={idFor(locale, active, 'commands-title')} />

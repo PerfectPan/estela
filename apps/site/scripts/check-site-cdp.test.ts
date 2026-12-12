@@ -1,9 +1,13 @@
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import { runInNewContext } from 'node:vm'
-import { describe, expect, it } from 'vite-plus/test'
+import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test'
 import {
   assertHeadingInViewport,
   click,
   scrollAway,
+  startStaticServer,
   waitForHydratedDocs,
   type CheckSiteCdp,
 } from './check-site-cdp.mjs'
@@ -231,5 +235,109 @@ describe('click', () => {
     page.hydrate()
     await clicking
     expect(page.state.events).toEqual(['hydrate', 'click'])
+  })
+})
+
+describe('startStaticServer', () => {
+  // Sixteen bytes that differ from start to end, so a slice of the file cannot pass for the whole file.
+  const clip = Buffer.from(Array.from({ length: 16 }, (_, i) => 0xa0 + i))
+  let distDir: string
+  let server: Awaited<ReturnType<typeof startStaticServer>>
+  const get = async (pathname: string, headers: Record<string, string> = {}) => {
+    const response = await fetch(`${server.origin}${pathname}`, { headers })
+    return {
+      status: response.status,
+      headers: response.headers,
+      body: Buffer.from(await response.arrayBuffer()),
+    }
+  }
+  beforeAll(async () => {
+    distDir = mkdtempSync(path.join(tmpdir(), 'estela-site-check-test-'))
+    mkdirSync(path.join(distDir, 'media'))
+    writeFileSync(path.join(distDir, 'media/clip.mp4'), clip)
+    server = await startStaticServer(distDir, '/estela/')
+  })
+  afterAll(async () => {
+    await new Promise<void>(resolve => server.server.close(() => resolve()))
+    rmSync(distDir, { recursive: true, force: true })
+  })
+
+  it('answers an open byte range with 206, the video MIME type, and the range it served', async () => {
+    const { status, headers, body } = await get('/estela/media/clip.mp4', { range: 'bytes=0-' })
+    expect(status).toBe(206)
+    expect(headers.get('content-type')).toBe('video/mp4')
+    expect(headers.get('accept-ranges')).toBe('bytes')
+    expect(headers.get('content-range')).toBe('bytes 0-15/16')
+    expect(headers.get('content-length')).toBe('16')
+    expect(body.equals(clip)).toBe(true)
+  })
+
+  it('sends only the bytes a closed or suffix range asks for', async () => {
+    const middle = await get('/estela/media/clip.mp4', { range: 'bytes=4-7' })
+    expect(middle.status).toBe(206)
+    expect(middle.headers.get('content-range')).toBe('bytes 4-7/16')
+    expect(middle.body.equals(clip.subarray(4, 8))).toBe(true)
+    const suffix = await get('/estela/media/clip.mp4', { range: 'bytes=-4' })
+    expect(suffix.status).toBe(206)
+    expect(suffix.headers.get('content-range')).toBe('bytes 12-15/16')
+    expect(suffix.body.equals(clip.subarray(12))).toBe(true)
+  })
+
+  it('rejects a range that starts past the end with 416 and the size of the file', async () => {
+    const { status, headers, body } = await get('/estela/media/clip.mp4', { range: 'bytes=16-' })
+    expect(status).toBe(416)
+    expect(headers.get('content-range')).toBe('bytes */16')
+    expect(body.length).toBe(0)
+  })
+
+  it('clamps a range to the end of the file and serves a suffix longer than the file from its start', async () => {
+    const pastEnd = await get('/estela/media/clip.mp4', { range: 'bytes=10-99' })
+    expect(pastEnd.status).toBe(206)
+    expect(pastEnd.headers.get('content-range')).toBe('bytes 10-15/16')
+    expect(pastEnd.body.equals(clip.subarray(10))).toBe(true)
+    const longSuffix = await get('/estela/media/clip.mp4', { range: 'bytes=-100' })
+    expect(longSuffix.status).toBe(206)
+    expect(longSuffix.headers.get('content-range')).toBe('bytes 0-15/16')
+    expect(longSuffix.body.equals(clip)).toBe(true)
+  })
+
+  it('rejects a reversed range and a zero suffix with 416', async () => {
+    for (const range of ['bytes=5-3', 'bytes=-0']) {
+      const { status, headers } = await get('/estela/media/clip.mp4', { range })
+      expect(status).toBe(416)
+      expect(headers.get('content-range')).toBe('bytes */16')
+    }
+  })
+
+  it('rejects any range of an empty file with 416', async () => {
+    writeFileSync(path.join(distDir, 'media/empty.mp4'), '')
+    const { status, headers } = await get('/estela/media/empty.mp4', { range: 'bytes=0-' })
+    expect(status).toBe(416)
+    expect(headers.get('content-range')).toBe('bytes */0')
+  })
+
+  it('sends the whole file with the video MIME type when there is no Range header', async () => {
+    const { status, headers, body } = await get('/estela/media/clip.mp4')
+    expect(status).toBe(200)
+    expect(headers.get('content-type')).toBe('video/mp4')
+    expect(headers.get('accept-ranges')).toBe('bytes')
+    expect(headers.get('content-range')).toBeNull()
+    expect(body.equals(clip)).toBe(true)
+  })
+
+  it('sends the whole file for a Range header that is not one byte range', async () => {
+    for (const range of ['bytes=0-1,4-5', 'items=0-1', 'bytes=-']) {
+      const { status, body } = await get('/estela/media/clip.mp4', { range })
+      expect(status).toBe(200)
+      expect(body.equals(clip)).toBe(true)
+    }
+  })
+
+  it('answers 404 outside the base path and for a missing file, whatever the Range header', async () => {
+    const outside = await get('/media/clip.mp4', { range: 'bytes=0-' })
+    expect(outside.status).toBe(404)
+    expect(server.outOfBase).toEqual(['/media/clip.mp4'])
+    const missing = await get('/estela/media/missing.mp4', { range: 'bytes=0-' })
+    expect(missing.status).toBe(404)
   })
 })
