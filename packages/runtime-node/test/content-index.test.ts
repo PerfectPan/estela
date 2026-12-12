@@ -95,6 +95,23 @@ describe('event search in the session index', () => {
     }
   })
 
+  it('keeps consecutive event rowids distinct above the safe integer range', async () => {
+    const index = await open()
+    const db = new DatabaseSync(index.file)
+    try {
+      // A session id of 2^45 is exact, but the second event's rowid (2^53 + 1) is not a safe JS number.
+      db.prepare('UPDATE sessions SET id = ? WHERE trace_id = ?').run(2 ** 45, head.traceId)
+    } finally {
+      db.close()
+    }
+    const content = index.content!
+    content.put(head, [event('first'), event('second', 2)])
+    expect([...content.search('first')]).toMatchObject([{ position: 1 }])
+    expect([...content.search('second')]).toMatchObject([{ position: 2 }])
+    index.remove([head.traceId])
+    expect([...content.search('second')]).toEqual([])
+  })
+
   it('reuses positive and empty results, rejects stale writes and invalidates by session, version or removal', async () => {
     const index = await open()
     index.content!.put(head, [event('body A')])

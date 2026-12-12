@@ -257,6 +257,11 @@ class SqliteIndex implements SessionIndex {
     let statement = this.statements.get(text)
     if (!statement) {
       statement = this.db.prepare(text)
+      // Every run() reports the connection's lastInsertRowid, even for a later UPDATE or DELETE.
+      // An event rowid can exceed the safe integer range. Keep SELECT results as numbers for the schemas.
+      if (statement.columns().length === 0) {
+        statement.setReadBigInts(true)
+      }
       this.statements.set(text, statement)
     }
     return statement

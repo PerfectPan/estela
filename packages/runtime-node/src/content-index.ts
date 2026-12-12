@@ -25,6 +25,10 @@ const eventRow = z.object({
 /** A redacted event and its location in the ordered trace. No recorded id or source path. */
 export type IndexEvent = Omit<z.output<typeof eventRow>, keyof Key>
 
+function eventRowId(sessionId: number, ordinal: number): bigint {
+  return BigInt(sessionId) * BigInt(EVENTS_PER_SESSION) + BigInt(ordinal)
+}
+
 function bounded(events: Iterable<IndexEvent>): IndexEvent[] {
   const rows: IndexEvent[] = []
   const encoder = new TextEncoder()
@@ -66,10 +70,9 @@ export class ContentIndex {
   /** Called in the transaction which replaces or drops a head, even if that head no longer parses. */
   remove(id: number): void {
     // Why: node:sqlite binds numbers as REAL. FTS5 needs INTEGER bounds to seek straight to this rowid range.
-    const base = id * EVENTS_PER_SESSION
     this.sql('DELETE FROM event_search WHERE rowid >= ? AND rowid < ?').run(
-      BigInt(base),
-      BigInt(base + EVENTS_PER_SESSION),
+      eventRowId(id, 0),
+      eventRowId(id, EVENTS_PER_SESSION),
     )
   }
 
@@ -92,7 +95,7 @@ export class ContentIndex {
         'INSERT INTO event_search(rowid, position, kind, ts, source_offset, source_length, text) VALUES (?, ?, ?, ?, ?, ?, ?)',
       )
       rows.forEach(({ position, kind, ts, offset, length, text }, i) =>
-        insert.run(session.id * EVENTS_PER_SESSION + i, position, kind, ts, offset, length, text),
+        insert.run(eventRowId(session.id, i), position, kind, ts, offset, length, text),
       )
       this.sql('UPDATE sessions SET content_version = ? WHERE id = ?').run(this.version, session.id)
       saved = true

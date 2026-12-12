@@ -22,7 +22,7 @@ export function SessionBrowser(props: { onOpen: (traceId: string, hit: SessionCo
   const [agent, setAgent] = createSignal<string>()
   const [project, setProject] = createSignal<string>()
   const [flags, setFlags] = createSignal<Flags>({ compaction: false, subagents: false, failed: false })
-  const [selected, setSelected] = createSignal<string>()
+  const [preferredId, setPreferredId] = createSignal<string>()
   const [now, setNow] = createSignal(Date.now())
   let searchBox: HTMLInputElement | undefined
   let listElement: HTMLDivElement | undefined
@@ -45,13 +45,12 @@ export function SessionBrowser(props: { onOpen: (traceId: string, hit: SessionCo
           && (!f.failed || (row.failedTools ?? 0) > 0),
       )
   })
-  const selectedRow = createMemo(() => visible().find(row => row.traceId === selected()) ?? visible()[0])
+  const selectedRow = createMemo(() => visible().find(row => row.traceId === preferredId()) ?? visible()[0])
+  const selectedId = createMemo(() => selectedRow()?.traceId)
 
+  // Keep the fallback selected when the filter is cleared.
   createEffect(() => {
-    const rows = visible()
-    if (!rows.some(row => row.traceId === selected())) {
-      setSelected(rows[0]?.traceId)
-    }
+    setPreferredId(selectedId())
   })
 
   /** Open a row, unless it could not be read (the same rule as the disabled Open button). */
@@ -89,13 +88,13 @@ export function SessionBrowser(props: { onOpen: (traceId: string, hit: SessionCo
   }
 
   function move(step: number): void {
-    const rows = visible()
-    if (rows.length === 0) {
+    const row = selectedRow()
+    if (!row) {
       return
     }
-    const index = rows.findIndex(row => row.traceId === selected())
-    const next = rows[Math.min(rows.length - 1, Math.max(0, index < 0 ? 0 : index + step))]!
-    setSelected(next.traceId)
+    const rows = visible()
+    const next = rows[Math.min(rows.length - 1, Math.max(0, rows.indexOf(row) + step))]!
+    setPreferredId(next.traceId)
     listElement?.querySelector(`[data-trace-id="${CSS.escape(next.traceId)}"]`)?.scrollIntoView({ block: 'nearest' })
   }
 
@@ -104,17 +103,17 @@ export function SessionBrowser(props: { onOpen: (traceId: string, hit: SessionCo
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault()
       move(event.key === 'ArrowDown' ? 1 : -1)
-    } else if (event.key === 'Enter' && selected()) {
+    } else if (event.key === 'Enter' && selectedId()) {
       event.preventDefault()
-      openRow(selected())
+      openRow(selectedId())
     }
   }
 
   // Enter can precede the first matching batch. A later edit or blur cancels that intent.
   createEffect(() => {
-    if (submitted() && (selectedRow() || !store.searching())) {
+    if (submitted() && (selectedId() || !store.searching())) {
       setSubmitted(false)
-      openRow(selectedRow()?.traceId)
+      openRow(selectedId())
     }
   })
 
@@ -131,8 +130,8 @@ export function SessionBrowser(props: { onOpen: (traceId: string, hit: SessionCo
       return
     }
     event.preventDefault()
-    if (selectedRow() || !store.searching()) {
-      openRow(selectedRow()?.traceId)
+    if (selectedId() || !store.searching()) {
+      openRow(selectedId())
     } else {
       store.search(input())
       setSubmitted(true)
@@ -260,9 +259,9 @@ export function SessionBrowser(props: { onOpen: (traceId: string, hit: SessionCo
             rows={visible()}
             hits={store.hits()}
             now={now()}
-            selected={selected()}
+            selected={selectedId()}
             empty={store.loaded() ? empty() : t('common.loading')}
-            onSelect={setSelected}
+            onSelect={setPreferredId}
             onOpen={openRow}
             onKeyDown={onListKey}
           />
@@ -287,7 +286,7 @@ export function SessionBrowser(props: { onOpen: (traceId: string, hit: SessionCo
         </main>
         <PreviewPane
           row={selectedRow()}
-          hit={store.hits().get(selected() ?? '')}
+          hit={store.hits().get(selectedId() ?? '')}
           agents={store.agents()}
           pricesVersion={store.pricesVersion()}
           now={now()}
