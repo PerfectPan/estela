@@ -1,6 +1,13 @@
 import type { RequestEntry, TimelineLane, Turn } from '@rivus/estela-kernel'
 import type { Trace, TraceEvent } from '@rivus/estela-schema'
-import { foldHookRuns, hiddenAfterCompaction, mainAgentId, projectLanes, projectTurns } from '@rivus/estela-kernel'
+import {
+  foldHookRuns,
+  hiddenAfterCompaction,
+  mainAgentId,
+  pairToolResults,
+  projectLanes,
+  projectTurns,
+} from '@rivus/estela-kernel'
 import { inRange } from './timeline-scale.ts'
 
 /** The kind mark of a ledger row (docs/design/README.md palette). */
@@ -50,8 +57,7 @@ export interface LedgerModel {
   /** Where an event is drawn: its turn, its entry, and the subagent or hooks entries to expand to reach it. */
   locate: Map<string, { turnId: string; entryId: string; parents: string[] }>
   hidden: Set<string>
-  /** Tool results by call id. */
-  results: Map<string, TraceEvent>
+  results: ReturnType<typeof pairToolResults>
   /** `projectLanes` request entries by event id, with their lane and position on it. */
   requests: Map<string, { entry: RequestEntry; lane: TimelineLane; index: number }>
   /** Every entry by id, including the single hook rows of an expanded hooks row. */
@@ -60,8 +66,9 @@ export interface LedgerModel {
   shadowed: Map<string, { count: number; from?: number; to?: number }>
 }
 
-function callIdOf(event: TraceEvent): string | undefined {
-  return event.kind === 'tool_call' || event.kind === 'tool_result' ? event.payload.callId || undefined : undefined
+/** A repeated event id can resolve to a different event, including after a live append. */
+export function hasLedgerRow(model: LedgerModel, event: TraceEvent): boolean {
+  return model.byId.get(event.id) === event && model.locate.has(event.id)
 }
 
 function rowKind(event: TraceEvent): RowKind {
@@ -118,25 +125,13 @@ export function buildLedgerModel(trace: Trace): LedgerModel {
       spawnOf.set(lane.spawnEventId, lane.id)
     }
   }
-  const results = new Map<string, TraceEvent>()
-  const calls = new Set<string>()
-  for (const event of trace.events) {
-    const callId = callIdOf(event)
-    if (!callId) {
-      continue
-    }
-    if (event.kind === 'tool_call') {
-      calls.add(callId)
-    } else if (event.kind === 'tool_result' && !results.has(callId)) {
-      results.set(callId, event)
-    }
-  }
-  // A result is drawn on its call's row.
-  const consumed = new Set<string>()
-  for (const event of trace.events) {
-    const callId = callIdOf(event)
-    if (event.kind === 'tool_result' && callId && calls.has(callId) && results.get(callId) === event) {
-      consumed.add(event.id)
+  const results = pairToolResults(trace)
+  // Why: the store resolves only the last occurrence of an id. Joining either stale endpoint
+  // would hide the result or attach another call's output to this row.
+  const consumed = new Set<TraceEvent>()
+  for (const [call, result] of results.byCall) {
+    if (byId.get(call.id) === call && byId.get(result.id) === result) {
+      consumed.add(result)
     }
   }
 
@@ -144,7 +139,7 @@ export function buildLedgerModel(trace: Trace): LedgerModel {
   let next = 1
   for (const event of trace.events) {
     // As in the design, hook runs and compaction rows carry no number.
-    if (event.kind === 'hook' || event.kind === 'compaction' || consumed.has(event.id)) {
+    if (event.kind === 'hook' || event.kind === 'compaction' || consumed.has(event)) {
       continue
     }
     ordinals.set(event.id, next++)
@@ -169,7 +164,7 @@ export function buildLedgerModel(trace: Trace): LedgerModel {
         continue
       }
       const event = byId.get(row.eventId)!
-      if (consumed.has(event.id)) {
+      if (consumed.has(event)) {
         continue
       }
       const id = `e:${event.id}`
@@ -188,9 +183,8 @@ export function buildLedgerModel(trace: Trace): LedgerModel {
         kind: rowKind(event),
         ordinal: ordinals.get(event.id)!,
       }
-      const callId = event.kind === 'tool_call' ? callIdOf(event) : undefined
-      const result = callId ? results.get(callId) : undefined
-      if (result) {
+      const result = event.kind === 'tool_call' ? results.byCall.get(event) : undefined
+      if (result && consumed.has(result)) {
         entry.resultId = result.id
         locate.set(result.id, place)
       }
@@ -200,12 +194,19 @@ export function buildLedgerModel(trace: Trace): LedgerModel {
     return out
   }
 
+  let offset = 0
   const turns: TurnGroup[] = projectTurns(trace).map(turn => {
     const turnId = `t${turn.index}`
-    const events = turn.eventIds.map(id => byId.get(id)!)
+    // Turns partition the log in order. Resolving their ids here would draw a reused id's
+    // last event again at each earlier position and give the virtualizer duplicate row keys.
+    const events = trace.events.slice(offset, offset + turn.eventIds.length)
+    offset += events.length
     const main: TraceEvent[] = []
     const byLane = new Map<string, TraceEvent[]>()
     for (const event of events) {
+      if (byId.get(event.id) !== event) {
+        continue
+      }
       const lane = event.agentId ?? mainId
       if (lane === mainId) {
         main.push(event)

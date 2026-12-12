@@ -13,6 +13,8 @@ export function TimelineHeader(props: {
   duration: number
   count: number
   onClear: () => void
+  open: boolean
+  onToggle: () => void
 }) {
   const count = () => formatNumber(props.count, locale())
   const text = () => {
@@ -27,8 +29,8 @@ export function TimelineHeader(props: {
     })
   }
   return (
-    <div class="flex items-center justify-between gap-4 px-5 pt-3">
-      <div class="flex min-w-0 items-center gap-2.5">
+    <div class="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 px-5 pt-2">
+      <div class="flex min-w-0 flex-1 items-center gap-2.5">
         <h2 class="section-label m-0 text-muted-foreground">{t('timeline.title')}</h2>
         <span
           class="truncate font-mono text-[12px] text-muted-foreground"
@@ -47,7 +49,10 @@ export function TimelineHeader(props: {
           </button>
         </Show>
       </div>
-      <ul class="m-0 flex shrink-0 list-none items-center gap-4 p-0 text-[12px] text-muted-foreground">
+      <ul
+        hidden={props.open}
+        class="order-last m-0 flex w-full shrink-0 list-none flex-wrap items-center gap-x-4 p-0 text-[12px] text-muted-foreground @min-[1080px]:order-none @min-[1080px]:w-auto"
+      >
         <TimelineLegend mark={<span class="size-2.5 rounded-[2px] bg-kind-request" />}>
           {t('timeline.legendRequest')}
         </TimelineLegend>
@@ -73,6 +78,26 @@ export function TimelineHeader(props: {
           {t('timeline.legendCompaction')}
         </TimelineLegend>
       </ul>
+      <button
+        type="button"
+        class="flex h-7 shrink-0 items-center gap-1.5 rounded-[7px] border border-input px-2.5 text-[12.5px] text-muted-foreground hover:bg-accent hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground"
+        aria-expanded={props.open}
+        aria-controls="bottlenecks"
+        onClick={props.onToggle}
+      >
+        <svg
+          width="14"
+          height="14"
+          viewBox="0 0 16 16"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          aria-hidden="true"
+        >
+          <path d="M1 3h14M1 8h10M1 13h6" />
+        </svg>
+        {t('bottlenecks.title')}
+      </button>
     </div>
   )
 }

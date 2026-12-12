@@ -343,6 +343,14 @@ export async function assertEmbeddedChromeAndJump(page: Page, geometry: Workspac
   expect(await workspace.getByRole('tabpanel').locator('mark').innerText({ timeout: 5_000 })).toBe('~/projects/app')
   await search.press('Escape')
   expect(await readFocusedTestId()).toBe('ledger')
+
+  const toggle = workspace.getByRole('button', { name: 'Bottlenecks' })
+  await toggle.click({ timeout: 5_000 })
+  const panel = workspace.getByRole('region', { name: 'Bottlenecks' })
+  await panel.getByTitle('Largest visible output from read').click({ timeout: 5_000 })
+  expect(await workspace.getByRole('tabpanel').innerText({ timeout: 5_000 })).toContain('ok')
+  assertWorkspaceHeightBounds(await readWorkspaceGeometry(page))
+  await toggle.click()
 }
 
 export async function writeLightZhPatch(dshHome: string): Promise<void> {

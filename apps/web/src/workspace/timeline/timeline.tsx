@@ -1,6 +1,7 @@
 import type { LaneDraw, TimelineData } from './timeline-data.ts'
 import type { TimeRange } from '@/workspace/model/timeline-scale.ts'
 import type { WorkspaceState } from '../model/workspace-state.ts'
+import type { JSX } from 'solid-js'
 import { For, Show, createMemo, createSignal, onCleanup, onMount } from 'solid-js'
 import { translate as t } from '@/i18n/locale.ts'
 import { fitMeasured, measureText } from '@/workspace/timeline/measure-text.ts'
@@ -56,6 +57,7 @@ const CLICK_PX = 3
  */
 export function Timeline(props: {
   data: TimelineData
+  bottlenecks: JSX.Element
   search: WorkspaceState['search']
   range?: TimeRange
   onRange: (range: TimeRange | undefined) => void
@@ -69,6 +71,17 @@ export function Timeline(props: {
 }) {
   let host: HTMLDivElement | undefined
   let svg: SVGSVGElement | undefined
+  const [open, setOpen] = createSignal(false)
+  function onKey(event: KeyboardEvent): void {
+    if (open() && event.key === 'Escape' && !event.defaultPrevented && !event.isComposing) {
+      event.preventDefault()
+      event.stopPropagation()
+      setOpen(false)
+      if (event.currentTarget instanceof HTMLElement) {
+        event.currentTarget.querySelector<HTMLButtonElement>('[aria-controls="bottlenecks"]')?.focus()
+      }
+    }
+  }
   const [width, setWidth] = createSignal(1440)
   const [fontSource, setFontSource] = createSignal<HTMLElement>()
   onMount(() => {
@@ -239,14 +252,23 @@ export function Timeline(props: {
   }
 
   return (
-    <section class="shrink-0 border-b border-border bg-background" aria-label={t('timeline.title')}>
+    <section
+      class="@container flex shrink-0 flex-col border-b border-border bg-background"
+      classList={{ 'max-h-[48%]': open() }}
+      aria-label={t('timeline.title')}
+      on:keydown={onKey}
+    >
       <TimelineHeader
         range={header()}
         duration={scale().end - scale().start}
         count={props.count}
         onClear={() => props.onRange(undefined)}
+        open={open()}
+        onToggle={() => setOpen(value => !value)}
       />
+      <Show when={open()}>{props.bottlenecks}</Show>
       <div
+        hidden={open()}
         ref={element => {
           host = element
         }}

@@ -108,6 +108,11 @@ test('S12: a 350 MB Codex file opens after progress, within 12 MB, and a shorten
     await expect(page.getByTestId('loading')).toContainText(' of ')
     await expect(page.getByTestId('ledger')).toBeVisible({ timeout: 300_000 })
     note('S12 load', `${Date.now() - started} ms from open to ledger`)
+    // Opening the summary must fit in the same view budget, even with thousands of capped outputs.
+    const toggle = page.getByRole('button', { name: 'Bottlenecks' })
+    await toggle.click()
+    await expect(page.getByTitle('Largest visible output from apply_patch')).toHaveText(/\*$/)
+    await toggle.click()
     // Everything sent before a selection: wait until the count stops growing over two polls.
     let last = -1
     await expect

@@ -183,8 +183,23 @@ export function formatStart(ts: number, locale: string, now = Date.now()): strin
   }).format(ts)
 }
 
-/** Load progress: `12.3 MB`, `845 kB` (decimal units, as file managers show them). */
+/** Keep sub-second intervals legible, including fractional averages. */
+export function formatInterval(ms: number, locale: string): string {
+  const unit = ms < 1000 ? 'millisecond' : 'second'
+  return new Intl.NumberFormat(locale, { style: 'unit', unit, maximumSignificantDigits: 3 }).format(
+    ms < 1000 ? ms : ms / 1000,
+  )
+}
+
+export function formatByteCount(bytes: number, locale: string): string {
+  return `${formatNumber(bytes, locale)} B`
+}
+
+/** `12.3 MB`, `845 kB`, `14 B` (decimal units, as file managers show them). */
 export function formatBytes(bytes: number, locale: string): string {
+  if (bytes < 1000) {
+    return formatByteCount(bytes, locale)
+  }
   const [unit, divisor] =
     bytes >= 1e9
       ? (['gigabyte', 1e9] as const)
@@ -231,4 +246,10 @@ export function formatUsd(value: number, locale: string): string {
 /** A ratio as a whole percent: `0.934` → `93%`. */
 export function formatPercent(ratio: number, locale: string): string {
   return new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 0 }).format(ratio)
+}
+
+/** A single failure or success among thousands of calls should still be visible. */
+export function formatFailureRate(ratio: number, locale: string): string {
+  const percent = new Intl.NumberFormat(locale, { style: 'percent', maximumSignificantDigits: 3 })
+  return ratio > 0.999 && ratio < 1 ? '>' + percent.format(0.999) : percent.format(ratio)
 }

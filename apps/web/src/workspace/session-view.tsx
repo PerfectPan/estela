@@ -4,8 +4,10 @@ import { Show } from 'solid-js'
 import { locale, translate as t } from '@/i18n/locale.ts'
 import { compareChoices, compareTarget } from '@/workspace/model/compare-choices.ts'
 import { formatNumber } from '@/lib/format.ts'
+import { Bottlenecks } from './bottlenecks/panel.tsx'
 import { Inspector } from './inspector/inspector.tsx'
 import { Ledger } from './ledger/ledger.tsx'
+import { hasLedgerRow } from './model/ledger-model.ts'
 import { SessionHeader } from './session-header.tsx'
 import { Timeline } from './timeline/timeline.tsx'
 import { createWorkspaceState } from './model/workspace-state.ts'
@@ -33,10 +35,9 @@ export function SessionView(props: {
     && event.ts === hit.ts
     && event.source.offset === hit.offset
     && event.source.length === hit.length
-    && model.byId.get(event.id) === event
-    && model.locate.has(event.id)
+    && hasLedgerRow(model, event)
   if (found) {
-    state.revealMatch(event)
+    state.revealEvent(event)
   }
   const view = () => props.session().trace.view
   const start = () => state.timeline().start
@@ -77,6 +78,7 @@ export function SessionView(props: {
         </p>
       </Show>
       <Timeline
+        bottlenecks={<Bottlenecks state={state} />}
         data={state.timeline()}
         search={state.search}
         range={state.range()}

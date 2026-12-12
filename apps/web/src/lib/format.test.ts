@@ -3,9 +3,12 @@ import {
   bucketKey,
   dayBucket,
   formatActive,
+  formatBytes,
   formatDate,
   formatDayHeading,
   formatDuration,
+  formatFailureRate,
+  formatInterval,
   formatNumber,
   formatOptional,
   formatPercent,
@@ -50,6 +53,19 @@ describe('formatTokensPerSecond', () => {
     expect(formatTokensPerSecond(0.0423, 'en')).toBe('0.042 tok/s')
     expect(formatTokensPerSecond(0.999, 'en')).toBe('1 tok/s')
     expect(formatTokensPerSecond(0, 'en')).toBe('0 tok/s')
+  })
+})
+
+describe('small tool measurements', () => {
+  it('keeps sub-second intervals, single bytes and rare failures distinct from zero', () => {
+    expect(formatInterval(1.25, 'en')).toBe('1.25 ms')
+    expect(formatInterval(1250, 'zh-CN')).toBe('1.25秒')
+    expect(formatBytes(0, 'en')).toBe('0 B')
+    expect(formatBytes(3, 'zh-CN')).toBe('3 B')
+    expect(formatBytes(4096, 'en')).toBe('4.1 kB')
+    expect(formatFailureRate(1 / 10000, 'en')).toBe('0.01%')
+    expect(formatFailureRate(9999 / 10000, 'en')).toBe('>99.9%')
+    expect(formatFailureRate(1, 'en')).toBe('100%')
   })
 })
 

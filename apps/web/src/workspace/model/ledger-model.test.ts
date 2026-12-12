@@ -37,6 +37,49 @@ describe('buildLedgerModel', () => {
     expect(model.locate.get('s2')).toEqual({ turnId: 't0', entryId: 'e:s2', parents: ['s:t0:sub'] })
     expect(model.locate.get('h2')).toEqual({ turnId: 't0', entryId: 'e:h2', parents: ['h:h1'] })
   })
+
+  it('locates a shared call id on the right lane and gives an early result its own row', () => {
+    const trace = sample()
+    trace.events = [
+      event({ id: 'early', kind: 'tool_result', payload: { callId: 'c' } }),
+      event({ id: 'a', kind: 'tool_call', payload: { callId: 'c', name: 'Run' } }),
+      event({ id: 'b', kind: 'tool_call', agentId: 'sub', payload: { callId: 'c', name: 'Read' } }),
+      event({ id: 'sub-out', kind: 'tool_result', agentId: 'sub', payload: { callId: 'c', isError: true } }),
+      event({ id: 'main-out', kind: 'tool_result', payload: { callId: 'c' } }),
+    ]
+    const model = buildLedgerModel(trace)
+    expect(model.locate.get('early')?.entryId).toBe('e:early')
+    expect(model.locate.get('sub-out')).toMatchObject({ entryId: 'e:b', parents: ['s:t0:sub'] })
+    expect(model.locate.get('main-out')?.entryId).toBe('e:a')
+    expect(flattenLedger(model, view({ filter: 'failures' })).map(row => row.key)).toEqual(['t0', 's:t0:sub', 'e:b'])
+  })
+
+  it('keeps the last result on its own call when another lane used its event id earlier', () => {
+    const trace = sample()
+    trace.events = [
+      event({ id: 'b', kind: 'tool_call', agentId: 'sub', payload: { callId: 'b', name: 'Read' } }),
+      event({ id: 'out', kind: 'tool_result', agentId: 'sub', payload: { callId: 'b' } }),
+      event({ id: 'a', kind: 'tool_call', payload: { callId: 'a', name: 'Run' } }),
+      event({ id: 'out', kind: 'tool_result', payload: { callId: 'a', isError: true } }),
+    ]
+    const model = buildLedgerModel(trace)
+    expect(model.locate.get('out')?.entryId).toBe('e:a')
+    expect(model.entries.get('e:b')).not.toHaveProperty('resultId')
+    expect(flattenLedger(model, view({ filter: 'failures' })).map(row => row.key)).toEqual(['t0', 'e:a'])
+  })
+
+  it('keeps a result reachable when a later event took the id of its call', () => {
+    const trace = sample()
+    trace.events = [
+      event({ id: 'same', kind: 'tool_call', payload: { callId: 'c', name: 'Read' } }),
+      event({ id: 'out', kind: 'tool_result', payload: { callId: 'c', isError: true } }),
+      event({ id: 'same', kind: 'assistant', payload: { text: 'done' } }),
+    ]
+    const model = buildLedgerModel(trace)
+    expect(model.locate.get('out')?.entryId).toBe('e:out')
+    expect(flattenLedger(model, view()).map(row => row.key)).toEqual(['t0', 'e:out', 'e:same'])
+    expect(flattenLedger(model, view({ filter: 'failures' })).map(row => row.key)).toEqual(['t0', 'e:out'])
+  })
 })
 
 describe('flattenLedger', () => {

@@ -16,6 +16,12 @@ interface OpenedEmbed {
   navigations: () => number
 }
 
+async function expectNoReadOrNavigation(page: Page, opened: OpenedEmbed): Promise<void> {
+  expect(await page.evaluate(() => window.__embed!.eventCalls())).toBe(0)
+  expect(page.url()).toBe(opened.url)
+  expect(opened.navigations()).toBe(1)
+}
+
 async function withEmbedHost<T>(
   sessionPath: string,
   slug: string,
@@ -346,8 +352,30 @@ test('find in session stays inside the focused shadow root and leaves host short
     await expect(ledger).toBeFocused()
     await expect(page.locator('body')).toHaveAttribute('data-host-keys', '/')
     await expect(ws.getByRole('searchbox')).toHaveCount(0)
-    expect(await page.evaluate(() => window.__embed!.eventCalls())).toBe(0)
-    expect(page.url()).toBe(opened.url)
-    expect(opened.navigations()).toBe(1)
+    await expectNoReadOrNavigation(page, opened)
+  })
+})
+
+test('bottlenecks: the embedded view uses the host language and opens a failure without a new read', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 840, height: 680 })
+  await withEmbedHost(sessions.claudePlain, 'bottlenecks', async open => {
+    const opened = await open(page, { theme: 'light', lang: 'zh-CN' })
+    const ws = page.locator('#ws')
+    await ws.getByRole('button', { name: '瓶颈分析' }).click()
+    const panel = ws.getByRole('region', { name: '瓶颈分析' })
+    await expect(panel.getByRole('heading', { name: '请求峰值' })).toBeVisible()
+    await expect(panel.getByRole('table', { name: '工具调用' })).toContainText('Bash')
+    expect(await panel.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true)
+    await panel.getByTitle('Bash 的首次失败结果').click()
+    await expect(ws.getByRole('tab', { name: '输出' })).toHaveAttribute('aria-selected', 'true')
+    await expect(activePanel(page)).toContainText('1 failed')
+    await expect(ws.getByTestId('ledger').locator('[aria-selected=true]')).toBeInViewport()
+    await page.evaluate(() => window.__embed!.setLang('en'))
+    await expect(
+      ws.getByRole('region', { name: 'Bottlenecks' }).getByTitle('First failed result for Bash'),
+    ).toBeVisible()
+    await expectNoReadOrNavigation(page, opened)
   })
 })

@@ -270,14 +270,14 @@ export function createWorkspaceState(session: () => LoadedSession) {
   }
 
   /** Calls and results share a ledger row, but a result (including an orphan) belongs on Output. */
-  function revealMatch(event: TraceEvent): void {
+  function revealEvent(event: TraceEvent): void {
     batch(() => {
       reveal(event.id)
       setTab(event.kind === 'tool_result' ? 'output' : 'input')
     })
   }
 
-  const search = createEventSearch(model, () => session().resetGen, revealMatch)
+  const search = createEventSearch(model, () => session().resetGen, revealEvent)
 
   // Clear or remap selection synchronously when a live update removes a key or reassigns a positional alias on reset.
   let previousSnapshot: { model: LedgerModel; resetGen: number | undefined } = {
@@ -358,7 +358,7 @@ export function createWorkspaceState(session: () => LoadedSession) {
     selectedEntry,
     selectedEventId,
     reveal,
-    revealMatch,
+    revealEvent,
     search,
     tab,
     setTab,
