@@ -122,9 +122,9 @@ export function publicRow(row: LiveRow, redact: Redactor): SessionListRow {
 
 /**
  * What a listing asks of the catalog: `ListSessionsQuery`, plus `cwd` to keep only the rows recorded in that
- * directory. The agent tools send it; the browser's `list-sessions` has no such input.
+ * directory. Only the agent tools supply these extra filters and limit search to titles and prompts.
  */
-export type SessionQuery = ListSessionsQuery & { cwd?: string }
+export type SessionQuery = ListSessionsQuery & { cwd?: string; promptsOnly?: true }
 
 /** The list cost of a session's request fields, by the rules the workspace prices its loaded requests with. */
 function listCost(requestUsage: Parameters<typeof priceRequestUsage>[0] | undefined): IndexCost {

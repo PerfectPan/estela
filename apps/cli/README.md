@@ -7,6 +7,7 @@ Requires Node.js 24 or later.
 ```sh
 npx @rivus/estela                          # session browser in your browser
 npx @rivus/estela <session>                # open one session's workspace
+npx @rivus/estela --no-content-index       # search only titles and your own prompts
 npx @rivus/estela --pick                   # pick a session in the terminal
 npx @rivus/estela build <session> --out-dir report      # one redacted index.html
 npx @rivus/estela export-atif <session> --out run.json  # ATIF v1.8 trajectory
@@ -17,7 +18,11 @@ npx @rivus/estela mcp <session>            # MCP tools over one session
 
 `<session>` is a session file, `path#sessionId`, or a canonical Estela JSON trace. `estela --help` and `estela <command> --help` list every option.
 
-The server binds `localhost` and sends nothing anywhere. Reports and MCP results are always redacted (home directory, some token shapes, and the values of labelled credentials, not every secret); a report still holds session text and file contents, so read it before you share it. The session index is a cache in `$XDG_CACHE_HOME/rivus-estela/` (default `~/.cache/rivus-estela/`); delete it at any time.
+The server binds `localhost`. The session browser searches titles, your prompts, replies, recorded reasoning and tool results. Open a content match to go to that event.
+
+The cache at `$XDG_CACHE_HOME/rivus-estela/` (default `~/.cache/rivus-estela/`) stores titles, paths, numbers and up to 200 prompts per session without redaction. Browser searches add up to 32 KiB of redacted event text per session. Use `--no-content-index` to skip that text or `--no-index` to skip the whole cache. Neither deletes existing data.
+
+Search excerpts, reports and MCP results always redact home directories, known token shapes and labelled credentials. File contents and unrecognized secrets can remain. Read a report before sharing it.
 
 - User guide: https://github.com/PerfectPan/estela/blob/main/docs/guide/README.md
 - Supported agents and what each records: https://github.com/PerfectPan/estela/blob/main/docs/guide/supported-agents.md

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import type { SessionSummary } from '@rivus/agent-kit/transcript'
 import type { ReportTrace, TraceViewAppend } from '@rivus/estela-core'
-import type { TraceFollowEvent } from '@rivus/estela-rpc'
+import type { SessionContentHit, TraceFollowEvent } from '@rivus/estela-rpc'
 import type { Trace } from '@rivus/estela-schema'
 import type { LoadClient } from './model/load-session.ts'
 import { createSignal } from 'solid-js'
@@ -56,6 +56,33 @@ afterEach(() => {
   dispose?.()
   dispose = undefined
   document.body.innerHTML = ''
+})
+
+describe('Navigation from a session search', () => {
+  const hit: SessionContentHit = {
+    traceId: 't1',
+    kind: 'assistant',
+    position: 8,
+    ts: 8000,
+    offset: 0,
+    length: 1,
+    before: '',
+    match: 'found',
+    after: '',
+  }
+
+  it('opens the matching subagent reply in its inspector', async () => {
+    const root = mount(() => <Workspace traceId="t1" connect={fakeConnect()} hit={hit} />)
+    await tick()
+    expect(root.querySelector('[data-testid="inspector"]')?.textContent).toContain('found')
+  })
+
+  it('does not select another event at the same position after a rewrite', async () => {
+    const root = mount(() => <Workspace traceId="t1" connect={fakeConnect()} hit={{ ...hit, length: 999 }} />)
+    await tick()
+    expect(root.textContent).toContain(en.workspace.matchUnavailable)
+    expect(root.querySelector('[data-testid="inspector"]')?.textContent).toContain(en.inspector.empty)
+  })
 })
 
 describe('Workspace shell split', () => {

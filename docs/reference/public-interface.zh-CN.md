@@ -1,6 +1,6 @@
 > 中文阅读版。以英文原文 docs/reference/public-interface.md 为准。
 
-<!-- source-blob: 67bf7b74fbb50ffd8b201bc7becac1ba187ca4eb -->
+<!-- source-blob: 251953cc04a2c5c9fdba58277a06dfa854da114b -->
 
 # 公共接口与兼容性
 
@@ -18,7 +18,7 @@
 
 | 命令 | 参数 | 选项 |
 |---|---|---|
-| `estela` | `[session]`（默认为 `ESTELA_PATH`） | `--port <n>`（0–65535；默认为 7392 或下一个空闲端口）、`--host <host>`（默认为 `localhost`）、`--open` / `--no-open`（默认开启）、`--auth` / `--no-auth`（默认开启）、`--mcp` / `--no-mcp`（默认关闭）、`--pick` / `--no-pick`、`--index` / `--no-index`（默认开启） |
+| `estela` | `[session]`（默认为 `ESTELA_PATH`） | `--port <n>`（0–65535；默认为 7392 或下一个空闲端口）、`--host <host>`（默认为 `localhost`）、`--open` / `--no-open`（默认开启）、`--auth` / `--no-auth`（默认开启）、`--mcp` / `--no-mcp`（默认关闭）、`--pick` / `--no-pick`、`--index` / `--no-index`（默认开启）、`--content-index` / `--no-content-index`（启用索引时默认开启） |
 | `estela build` | `[session]`（默认为 `ESTELA_PATH`，否则为内置示例 trace） | `--out-dir <dir>`（默认为 `dist-static`） |
 | `estela mcp` | `[session]`（默认为 `ESTELA_PATH`，否则为发现的所有会话） | `--index` / `--no-index`（默认开启；传入会话参数时无效） |
 | `estela export-atif` | `[session]`（默认为 `ESTELA_PATH`，否则为内置示例 trace） | `--out <file>`（默认为 `estela-<session>.atif.json`） |
@@ -30,11 +30,12 @@
 - 写在命令名之前的会话参数或选项（`estela --port 1 build x`）会被拒绝。
 - 在主命令下，与命令同名的裸词会被识别为该命令；使用此类名称的参数值需写作 `--host=build` 或 `./build`。
 - `--pick` 需要交互式终端，且不能与会话参数同时使用。
+- 启用 `--content-index` 后，浏览器搜索按需为脱敏后的回复、日志记录的推理和工具结果建立索引。`--no-content-index` 只保留标题和提示词搜索。`--no-index` 优先级更高，会禁止读写全部索引。两个选项都不会清除旧数据。本地缓存的[存储上限与清除说明](../guide/privacy.zh-CN.md#会话索引)见隐私指南。这些选项不改变终端选择器和 MCP 的搜索范围。
 - `--host <host>` 会在打印和打开的 URL 中保留显式的回环地址（`127.0.0.1`、`::1`），并在传入 `0.0.0.0` 时打印和打开 `127.0.0.1`、传入 `::` 时打印和打开 `[::1]`。当 `--host` 不是回环地址（`localhost`、`127.*`、`::1`）时，`--no-auth` 和 `--mcp` 会在服务器启动前被拒绝。
 - `build --out-dir` 只接受新目录、空目录，或仅包含先前 Estela 报告 `index.html` 的目录，并拒绝 `/`、工作目录、主目录、符号链接和非目录路径。
 - 当默认文件名已存在（包括符号链接）时，`export-atif` 和 `export-otlp` 会追加 `-2`、`-3` 等后缀，并拒绝通过传入 `--out` 的符号链接写入。
 
-用于检测变更的测试：`apps/cli/src/entry/routes.test.ts`（覆盖所有路由、选项、默认值和两套帮助文本）、`apps/cli/src/entry/app.test.ts`（用法错误、`--`、版本输出行）、`apps/cli/src/entry/commands/mcp.test.ts`（`mcp --index` / `--no-index`）、`apps/cli/test/cli-smoke.test.ts`（`mcp --no-index`）以及 `apps/e2e/src/cli.smoke.ts`（在已安装的 tarball 上测试 `--help`、`--version`、未知参数以及包内附带的技能文件）。
+`apps/e2e/src/e2e/content-search.e2e.ts` 使用已安装的包验证浏览器事件跳转和关闭正文索引的行为。其他检测变更的测试包括 `apps/cli/src/entry/routes.test.ts`（覆盖所有路由、选项、默认值和两套帮助文本）、`apps/cli/src/entry/app.test.ts`（用法错误、`--`、版本输出行）、`apps/cli/src/entry/commands/mcp.test.ts`（`mcp --index` / `--no-index`）、`apps/cli/test/cli-smoke.test.ts`（`mcp --no-index`）以及 `apps/e2e/src/cli.smoke.ts`（在已安装的 tarball 上测试 `--help`、`--version`、未知参数以及包内附带的技能文件）。
 
 `--help`、进度行和错误消息的措辞及排版面向人工阅读，可能在任意版本中调整。
 
@@ -53,7 +54,7 @@
 |---|---|---|
 | `ESTELA_PATH` | 所有命令的默认会话；为空字符串时视为未设置 | `apps/cli/src/entry/app.test.ts`；默认值写明于 `routes.test.ts` 固定的帮助文本中 |
 | `ESTELA_MCP_TOKEN` | `--mcp` 路由要求的 bearer 令牌；未设置或为空时，开发服务器每次启动生成一个并打印出来。使用 `--mcp` 时，不是不含空格的可见 ASCII 字符的值属于用法错误 | `apps/cli/src/entry/app.test.ts`、`apps/cli/src/entry/ui/terminal.test.ts`、`apps/e2e/src/mcp.smoke.ts` |
-| `ESTELA_REDACT` | 设为 `0` 时关闭本地服务器及 ATIF 和 OTLP 导出的脱敏；报告和 MCP 结果始终脱敏 | `write-export.test.ts`、`packages/server/test/agent-tools.test.ts`（S18） |
+| `ESTELA_REDACT` | 设为 `0` 时关闭本地工作区、标题、提示词及 ATIF 和 OTLP 导出的脱敏。索引中的事件正文、搜索片段、报告和 MCP 结果始终脱敏 | `packages/server/test/content-search.test.ts`、`apps/cli/src/export/write-export.test.ts`、`packages/server/test/agent-tools.test.ts`（S18） |
 | `NO_COLOR` | 输出不含转义序列的纯文本行（stdout 不是终端时也输出纯文本行） | `apps/cli/src/entry/ui/terminal.test.ts`、`cli-smoke.test.ts` |
 | `XDG_CACHE_HOME` | 会话索引的存放位置（`$XDG_CACHE_HOME/rivus-estela/`） | `packages/runtime-node` 索引测试 |
 | `ANTIGRAVITY_GEMINI_DIR`、`AUGGIE_CODING_AGENT_DIR`、`AUGMENT_CACHE_DIR`、`CLAUDE_CONFIG_DIR`、`CLINE_SESSION_DATA_DIR`、`CLINE_DATA_DIR`、`CLINE_DIR`、`CODEX_HOME`、`COPILOT_HOME`、`DSH_HOME`、`DIMCODE_HOME`、`GEMINI_CLI_HOME`、`GOOSE_PATH_ROOT`、`GROK_HOME`、`KIMI_CODE_HOME`、`XDG_DATA_HOME`、`PI_CODING_AGENT_DIR`、`QODER_CONFIG_DIR`、`QWEN_HOME`、`ZCODE_STORAGE_DIR` | 各代理自身的主目录覆盖变量，按各代理的方式读取 | `@rivus/agent-kit` 中的会话读取器测试 |

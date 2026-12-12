@@ -78,6 +78,13 @@ describe('cli routes', () => {
     expect(rejection('mcp', '--index', '--no-index')).toBe('unexpected: `--no-index`')
   })
 
+  it('offers a separate content index toggle only on the dev server', () => {
+    expect(execute('--no-content-index').model).toMatchObject({ contentIndex: false, index: undefined })
+    expect(execute('--content-index', '--no-index').model).toMatchObject({ contentIndex: true, index: false })
+    expect(rejection('--content-index', '--no-content-index')).toContain('unexpected')
+    expect(rejection('mcp', '--no-content-index')).toContain('unexpected')
+  })
+
   it('keeps a session path that looks like a number as text', () => {
     expect(execute('export-atif', '2026-11-10-session.jsonl').model.session).toBe('2026-11-10-session.jsonl')
     expect(execute('123').model.session).toBe('123')
@@ -171,7 +178,16 @@ describe('helpText', () => {
     // The session goes before options or after a command name, never before one.
     expect(text).toContain('Usage:\n  estela [OPTIONS] [SESSION]\n  estela <COMMAND> [OPTIONS] [SESSION]\n')
     expect(text).not.toContain('<SESSION>')
-    for (const name of ['build', 'mcp', 'export-atif', 'export-otlp', '--pick', '--no-index', '--port <VALUE>']) {
+    for (const name of [
+      'build',
+      'mcp',
+      'export-atif',
+      'export-otlp',
+      '--pick',
+      '--no-index',
+      '--no-content-index',
+      '--port <VALUE>',
+    ]) {
       expect(text).toContain(name)
     }
   })

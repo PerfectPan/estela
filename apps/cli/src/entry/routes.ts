@@ -69,6 +69,11 @@ export function cliRoutes(packageVersion: string) {
     ),
     toggle(name('pick'), description('Pick a session in the terminal'), schema(tristate)),
     indexToggle(),
+    toggle(
+      name('contentIndex'),
+      description('Index redacted replies, reasoning and tool results on browser search (default: on with --index)'),
+      schema(tristate),
+    ),
     command(
       name('build'),
       description('Write a redacted report of one session as a single index.html'),

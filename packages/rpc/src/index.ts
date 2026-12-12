@@ -50,6 +50,7 @@ export {
   type AgentListEntry,
   type ListSessionsQuery,
   type ListSessionsResult,
+  type SessionContentHit,
   type SessionError,
   type SessionListRow,
   type SessionsSignal,

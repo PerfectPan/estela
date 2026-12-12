@@ -1,3 +1,4 @@
+import type { SessionContentHit } from '@rivus/estela-rpc'
 import type { FollowControl, LoadedSession } from './model/load-session.ts'
 import { Show } from 'solid-js'
 import { locale, translate as t } from '@/i18n/locale.ts'
@@ -15,11 +16,31 @@ const DEFAULT_MAX_STRING = 4096
 export function SessionView(props: {
   session: () => LoadedSession
   report: boolean
+  hit?: SessionContentHit
   follow?: FollowControl
   embedded?: boolean
   onJump?: () => void
 }) {
   const state = createWorkspaceState(() => props.session())
+  // Resolve the location only against the initial view. Use its shown id, including a server alias.
+  const hit = props.hit
+  const model = state.model()
+  const event = hit && model.trace.events[hit.position]
+  const found =
+    hit
+    && event
+    && event.kind === hit.kind
+    && event.ts === hit.ts
+    && event.source.offset === hit.offset
+    && event.source.length === hit.length
+    && model.byId.get(event.id) === event
+    && model.locate.has(event.id)
+  if (found) {
+    state.reveal(event.id)
+    if (event.kind === 'tool_result') {
+      state.setTab('output')
+    }
+  }
   const view = () => props.session().trace.view
   const start = () => state.timeline().start
   /** The compared request while the Compare tab is open, so the ring and the tab say the same thing. */
@@ -38,6 +59,14 @@ export function SessionView(props: {
         embedded={props.embedded}
         onJump={props.onJump}
       />
+      <Show when={hit && !found}>
+        <p
+          role="status"
+          class="m-0 shrink-0 border-b border-border bg-secondary px-5 py-1.5 text-[12px] text-muted-foreground"
+        >
+          {t('workspace.matchUnavailable')}
+        </p>
+      </Show>
       <Show when={view() && (view()!.withinBudget === false || view()!.maxString < DEFAULT_MAX_STRING)}>
         <p
           class="m-0 shrink-0 border-b border-border bg-secondary px-5 py-1.5 text-[12px] text-muted-foreground"

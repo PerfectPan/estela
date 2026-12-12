@@ -80,6 +80,8 @@ Without pnpm, or on an older pnpm version, copy the `skills/estela` folder from 
 | `estela_diff_context` | What changed in the model's context between two events on the same lane: entered, left, compacted events, per-slot changes, prompt/tool changes, and input token delta |
 | `estela_session_cost` | List-price USD cost of recorded tokens: session total, per-lane totals, and optional per-turn or per-request breakdown with unpriced reasons and price snapshot version |
 
+Only the session browser searches replies, reasoning and tool results. `estela_search_sessions` searches titles and your own prompts over both stdio and HTTP. It never triggers event indexing or returns excerpts.
+
 Every tool is read-only and takes a JSON object with named properties. A typical walk: list or search sessions, take a `traceId`, read the summary, find the turn with a failed tool, list that turn's requests, and reconstruct at the request before the failure.
 
 [MCP tools reference](../reference/mcp-tools.md) lists every input with its range and default, every result field, the size bounds, and the error texts. In short: each result is JSON of at most 40,000 characters; list pages set `nextOffset` when more items exist; long strings are cut and named in `truncated`; `estela_reconstruct` keeps at most the last 100 ids of each list, with the totals. A field that is absent was not recorded, except that a session item with `summary: "pending"` has its counts not computed yet.

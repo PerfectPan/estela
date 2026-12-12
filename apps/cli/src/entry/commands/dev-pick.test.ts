@@ -43,6 +43,7 @@ const input = {
   auth: true,
   mcp: undefined,
   index: true,
+  contentIndex: true,
   redacts: true,
 } as const
 

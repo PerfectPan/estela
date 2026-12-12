@@ -2,6 +2,7 @@ import type {
   AgentListEntry,
   ListSessionsQuery,
   ListSessionsResult,
+  SessionContentHit,
   SessionListRow,
   SessionsSignal,
 } from '@rivus/estela-rpc'
@@ -10,6 +11,7 @@ import { scopedClient } from '@/shell/client.ts'
 
 /** Must match `SESSIONS_STATE` in `@rivus/estela-rpc` (the web app imports only its types). */
 const SESSIONS_STATE = 'sessions'
+const NEXT_BATCH_MS = 150
 
 async function listSessions(query: ListSessionsQuery): Promise<ListSessionsResult> {
   const ctx = await scopedClient()
@@ -29,6 +31,11 @@ export function createSessionStore() {
   const [loaded, setLoaded] = createSignal(false)
   const [error, setError] = createSignal<string>()
   const [matches, setMatches] = createSignal<ReadonlySet<string>>()
+  const [contentEnabled, setContentEnabled] = createSignal(false)
+  const [hits, setHits] = createSignal<ReadonlyMap<string, SessionContentHit>>(new Map())
+  const [searching, setSearching] = createSignal(false)
+  const [skipped, setSkipped] = createSignal(0)
+  let searchTimer: ReturnType<typeof setTimeout> | undefined
   let revision: number | undefined
   let inflight = false
   let again = false
@@ -44,7 +51,12 @@ export function createSessionStore() {
   }
 
   function apply(result: ListSessionsResult): void {
+    if (revision !== undefined && result.revision < revision) {
+      return
+    }
+    revision = result.revision
     batch(() => {
+      setContentEnabled(!!result.contentEnabled)
       setAgents(result.agents)
       setPending(result.pending)
       setPricesVersion(result.pricesVersion)
@@ -68,10 +80,11 @@ export function createSessionStore() {
       setError(undefined)
       setLoaded(true)
     })
-    revision = Math.max(revision ?? 0, result.revision)
   }
 
   async function runSearch(): Promise<void> {
+    clearTimeout(searchTimer)
+    searchTimer = undefined
     const seq = ++searchSeq
     const text = query
     try {
@@ -79,10 +92,21 @@ export function createSessionStore() {
       if (seq !== searchSeq || lifetime.signal.aborted || text !== query) {
         return
       }
-      apply(result)
-      setMatches(new Set(result.matches ?? []))
+      batch(() => {
+        apply(result)
+        setMatches(new Set(result.matches ?? []))
+        setHits(new Map(result.content?.hits.map(hit => [hit.traceId, hit])))
+        setSearching(!!result.content?.pending)
+        setSkipped(result.content?.skipped ?? 0)
+      })
+      if (result.content?.pending && seq === searchSeq) {
+        searchTimer = setTimeout(() => void runSearch(), NEXT_BATCH_MS)
+      }
     } catch (reason) {
-      fail(reason)
+      if (seq === searchSeq && !lifetime.signal.aborted) {
+        fail(reason)
+        setSearching(false)
+      }
     }
   }
 
@@ -105,7 +129,7 @@ export function createSessionStore() {
         apply(result)
       }
       // New titles and prompts may match the active search.
-      if (query && revision !== before) {
+      if (query && revision !== before && !searchTimer && !lifetime.signal.aborted) {
         void runSearch()
       }
     } catch (reason) {
@@ -126,14 +150,27 @@ export function createSessionStore() {
   }
 
   /** Search runs in the server's index and is re-run when rows change. An empty query clears it. */
-  function search(text: string): Promise<void> {
-    query = text.trim()
-    if (!query) {
-      searchSeq += 1
-      setMatches(undefined)
-      return Promise.resolve()
+  function search(text: string, delay = 0): void {
+    const next = text.trim()
+    clearTimeout(searchTimer)
+    searchTimer = undefined
+    searchSeq++
+    if (next !== query) {
+      query = next
+      batch(() => {
+        setMatches(query ? new Set<string>() : undefined)
+        setHits(new Map())
+        setSkipped(0)
+        setSearching(!!query)
+      })
     }
-    return runSearch()
+    if (query) {
+      if (delay) {
+        searchTimer = setTimeout(() => void runSearch(), delay)
+      } else {
+        void runSearch()
+      }
+    }
   }
 
   void refresh()
@@ -162,11 +199,28 @@ export function createSessionStore() {
   })()
 
   onCleanup(() => {
+    searchSeq++
     lifetime.abort()
+    clearTimeout(searchTimer)
     for (const fn of cleanups.splice(0)) {
       fn()
     }
   })
 
-  return { agents, rows, pending, pricesVersion, loaded, error, matches, search, prioritize, refresh }
+  return {
+    agents,
+    rows,
+    pending,
+    pricesVersion,
+    loaded,
+    error,
+    contentEnabled,
+    hits,
+    searching,
+    skipped,
+    matches,
+    search,
+    prioritize,
+    refresh,
+  }
 }

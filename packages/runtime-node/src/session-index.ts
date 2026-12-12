@@ -2,6 +2,7 @@ import type { DatabaseSync, StatementSync } from 'node:sqlite'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import * as z from 'zod/mini'
+import { ContentIndex } from './content-index.ts'
 import { isTransient, openDatabase } from './session-index-schema.ts'
 import type {
   IndexHead,
@@ -58,6 +59,7 @@ const numberColumn = z.nullable(z.number())
  * discover pass writes it again; a summary that does not parse is not served and is recomputed.
  */
 const headRow = z.object({
+  id: z.int(),
   trace_id: z.string(),
   agent: z.string(),
   path: z.string(),
@@ -136,6 +138,7 @@ function contextShapeOf(stored: string): number[] | undefined {
 
 class SqliteIndex implements SessionIndex {
   readonly enabled = true
+  readonly content: ContentIndex
   readonly file: string
   private readonly db: DatabaseSync
   private readonly version: number
@@ -145,15 +148,18 @@ class SqliteIndex implements SessionIndex {
     this.file = file
     this.db = db
     this.version = version
+    this.content = new ContentIndex(
+      text => this.sql(text),
+      write => this.transaction(write),
+      version,
+    )
     // One case fold for the query and the stored text; SQLite's lower() folds ASCII only. Known-union narrowing:
     // `value` is node:sqlite's `SQLOutputValue`, and only its text member is folded.
     db.function('casefold', { deterministic: true }, value => (typeof value === 'string' ? casefold(value) : value))
   }
 
   rows(): IndexRow[] {
-    const rows = this.sql(
-      `SELECT id, ${HEAD_SELECT}, ${SUMMARY_SELECT} FROM sessions ORDER BY last_active_at DESC`,
-    ).all()
+    const rows = this.sql(`SELECT ${HEAD_SELECT}, ${SUMMARY_SELECT} FROM sessions ORDER BY last_active_at DESC`).all()
     const out: IndexRow[] = []
     const unparsable: unknown[] = []
     for (const row of rows) {
@@ -251,6 +257,11 @@ class SqliteIndex implements SessionIndex {
     let statement = this.statements.get(text)
     if (!statement) {
       statement = this.db.prepare(text)
+      // Every run() reports the connection's lastInsertRowid, even for a later UPDATE or DELETE.
+      // An event rowid can exceed the safe integer range. Keep SELECT results as numbers for the schemas.
+      if (statement.columns().length === 0) {
+        statement.setReadBigInts(true)
+      }
       this.statements.set(text, statement)
     }
     return statement
@@ -284,7 +295,7 @@ class SqliteIndex implements SessionIndex {
   }
 
   private writeHead(row: IndexHead): void {
-    const found = this.sql(`SELECT id, ${HEAD_SELECT} FROM sessions WHERE trace_id = ?`).get(row.traceId)
+    const found = this.sql(`SELECT ${HEAD_SELECT} FROM sessions WHERE trace_id = ?`).get(row.traceId)
     const stored = z.safeParse(headRow, found).data
     if (found && !stored) {
       // Its old trace id is unknown, so its prompts go with it here, and the row is written fresh below.
@@ -321,8 +332,11 @@ class SqliteIndex implements SessionIndex {
       this.rewriteSearch(row.traceId, next.title, this.promptsOf(row.traceId))
       return
     }
+    if (stored) {
+      this.content.remove(stored.id)
+    }
     this.sql(
-      `UPDATE sessions SET summary_version = NULL, ${SUMMARY_COLUMNS.map(([column]) => `${column} = NULL`).join(', ')},
+      `UPDATE sessions SET content_version = NULL, summary_version = NULL, ${SUMMARY_COLUMNS.map(([column]) => `${column} = NULL`).join(', ')},
        context_shape = NULL, cost_usd = NULL, cost_unpriced = NULL, cost_prices = NULL WHERE trace_id = ?`,
     ).run(row.traceId)
     const prompts = next.firstPrompt ? [next.firstPrompt] : []
@@ -363,6 +377,7 @@ class SqliteIndex implements SessionIndex {
       if (id === undefined) {
         continue
       }
+      this.content.remove(id)
       this.sql('DELETE FROM search WHERE rowid = ?').run(id)
       this.sql('DELETE FROM prompts WHERE trace_id IN (SELECT trace_id FROM sessions WHERE id = ?)').run(id)
       this.sql('DELETE FROM sessions WHERE id = ?').run(id)
@@ -374,7 +389,7 @@ class SqliteIndex implements SessionIndex {
    * caller read it, another process's `writeHead` may have written a valid row under the same id (no AUTOINCREMENT).
    */
   private dropUnparsable(stale: readonly unknown[]): void {
-    const select = this.sql(`SELECT id, ${HEAD_SELECT} FROM sessions WHERE id = ?`)
+    const select = this.sql(`SELECT ${HEAD_SELECT} FROM sessions WHERE id = ?`)
     const current = stale.flatMap(row => z.safeParse(idRow, row).data?.id ?? []).map(id => select.get(id))
     this.drop(current.filter(row => row !== undefined && !z.safeParse(headRow, row).success))
   }
@@ -423,6 +438,7 @@ function disabledIndex(file: string, unavailable?: string): SessionIndex {
   return {
     file,
     enabled: false,
+    content: undefined,
     ...(unavailable ? { unavailable } : {}),
     rows: () => [],
     remove: () => {},

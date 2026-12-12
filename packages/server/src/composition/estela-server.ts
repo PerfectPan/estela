@@ -29,7 +29,7 @@ export interface EstelaServerOptions {
    * "Export report" writes reports. Absent (`mcp`, `build`): only the launch session resolves, as `current`.
    * `index: false` runs the catalog without the session index (`--no-index`).
    */
-  catalog: { index: boolean } | undefined
+  catalog: { index: boolean; contentIndex?: boolean } | undefined
   /** The session that becomes `current` when the server sets up; `undefined` for none. */
   launch: SessionTarget | undefined
   /**
@@ -95,6 +95,7 @@ export function createEstelaServer(options: EstelaServerOptions): EstelaServer {
     ? new SessionCatalog({
         platform,
         noIndex: !options.catalog.index,
+        contentIndex: options.catalog.contentIndex,
         deferSummaries: true,
         redacts: options.redacts,
         announce: signal => publisher.emit(signal),

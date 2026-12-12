@@ -1,7 +1,7 @@
 import type { SessionSummary } from '@rivus/agent-kit/transcript'
 
 export interface ListSessionsQuery {
-  /** Searched in the session index (titles and user prompts), not in the browser. */
+  /** Literal substring matched in the server’s session index. */
   query?: string
   /** Return only rows that changed after this revision. Omit for every row. */
   since?: number
@@ -59,6 +59,19 @@ export interface SessionListRow extends Omit<SessionSummary, 'contextShape'> {
   error?: SessionError
 }
 
+/** The first matching event in one session. The workspace resolves its position against the loaded view. */
+export interface SessionContentHit {
+  traceId: string
+  position: number
+  kind: 'assistant' | 'reasoning' | 'tool_result'
+  ts: number
+  offset: number
+  length: number
+  before: string
+  match: string
+  after: string
+}
+
 export interface ListSessionsResult {
   agents: AgentListEntry[]
   /** Every row without `since`; otherwise only rows changed after `since`. */
@@ -69,6 +82,10 @@ export interface ListSessionsResult {
   removed?: string[]
   /** With `query`: trace ids of the matching rows, from the index. */
   matches?: string[]
+  /** Available in the browser when the catalog can index event text. */
+  contentEnabled?: true
+  /** Query-scoped results, independent of the row delta. Repeat the query while indexing is pending. */
+  content?: { hits: SessionContentHit[]; pending: boolean; skipped: number }
   /** Rows whose summary is not done yet. */
   pending: number
   /** Increases whenever a row changes. Pass it back as `since`. */

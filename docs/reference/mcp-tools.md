@@ -25,7 +25,7 @@ Audience: someone who writes an MCP client against `estela mcp`, or changes the 
 | | `hasCompaction`, `hasFailedTools` | boolean; `true`: at least one; `false`: the count is recorded and is 0 | |
 | | `offset` | integer ≥ 0 | 0 |
 | | `limit` | integer 1–50 | 20 |
-| `estela_search_sessions` | `query` (required) | string, 1–200; matched in titles and the user's own prompts, ignoring case | |
+| `estela_search_sessions` | `query` (required) | string, 1–200; matched in titles and the user's own prompts, ignoring case. The browser's event index is excluded | |
 | | every `estela_list_sessions` property | | |
 | `estela_session_summary` | `traceId` | string, 1–200 | `current` |
 | `estela_list_turns` | `traceId`, `offset`, `limit` | `limit` integer 1–100 | `limit` 20 |

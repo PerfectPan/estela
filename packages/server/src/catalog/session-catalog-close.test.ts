@@ -67,6 +67,7 @@ function memoryIndex(): { index: SessionIndex; calls: string[] } {
     index: {
       file: '',
       enabled: true,
+      content: undefined,
       rows: () => [...heads.values()].map(rowOf),
       remove: traceIds => {
         calls.push('remove')

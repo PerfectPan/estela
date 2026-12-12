@@ -1,4 +1,4 @@
-import type { AgentListEntry, SessionListRow } from '@rivus/estela-rpc'
+import type { AgentListEntry, SessionContentHit, SessionListRow } from '@rivus/estela-rpc'
 import type { JSX } from 'solid-js'
 import { createMemo, For, Show } from 'solid-js'
 import { locale, translate as t } from '@/i18n/locale.ts'
@@ -32,6 +32,7 @@ function groupRows(rows: readonly SessionListRow[], now: number): Groups {
 export function SessionList(props: {
   agents: AgentListEntry[]
   rows: SessionListRow[]
+  hits: ReadonlyMap<string, SessionContentHit>
   now: number
   selected?: string
   empty: string
@@ -98,6 +99,7 @@ export function SessionList(props: {
                   {row => (
                     <SessionRow
                       row={row}
+                      hit={props.hits.get(row.traceId)}
                       agentName={names().get(row.agent) ?? row.agent}
                       now={props.now}
                       selected={props.selected === row.traceId}

@@ -31,6 +31,7 @@ import { serverRedaction, type HomeRedaction, type Redactor } from '../sessions/
 import { createShellPlatform, hardenPlatform } from '../sessions/node-platform.ts'
 import { errorMessage, parseReadFailure } from '../sessions/read-failure.ts'
 import { oneLine, traceIdOf } from '../sessions/target.ts'
+import { ContentSearch } from './content-search.ts'
 import { SummaryQueue } from './summary-queue.ts'
 import { snapshotPricing } from '@rivus/estela-kernel'
 import { adapterDisplayName, builtinAdapters, keepsSessionsInDatabase } from '../sessions/adapters.ts'
@@ -52,7 +53,7 @@ const HOST_ERA_OFFSET = 1
  * Bump this whenever what the index stores for a session (such as its prompt rule) changes
  * without a change to the kit's SESSION_SUMMARY_VERSION, so cached rows are recomputed.
  */
-const INDEX_CONTENT_REVISION = 2
+const INDEX_CONTENT_REVISION = 3
 const INDEX_SUMMARY_VERSION = SESSION_SUMMARY_VERSION + HOST_ERA_OFFSET + INDEX_CONTENT_REVISION
 
 export interface CatalogOptions {
@@ -64,6 +65,8 @@ export interface CatalogOptions {
   platform?: ShellPlatform
   index?: SessionIndex
   noIndex?: boolean
+  /** Disable browser event indexing and search independently of the summary cache. */
+  contentIndex?: boolean
   /** Queue summaries without running them until `resumeSummaries()`: the server starts first. */
   deferSummaries?: boolean
   /**
@@ -85,6 +88,7 @@ export class SessionCatalog {
   private readonly adapterList: readonly SessionAdapter[]
   private readonly platform: ShellPlatform
   private readonly index: SessionIndex
+  private readonly content: ContentSearch | undefined
   /** Always on: working directories, read errors, and the roots that were checked. */
   private readonly redaction: HomeRedaction
   /** Session text (titles, projects, prompts): on unless the server was created with `redacts: false`. */
@@ -121,6 +125,10 @@ export class SessionCatalog {
         env: this.platform.env,
         summaryVersion: INDEX_SUMMARY_VERSION,
       })
+    this.content =
+      this.index.content && options.contentIndex !== false && !options.noIndex
+        ? new ContentSearch(this.index.content, this.platform, this.adapters, this.redaction)
+        : undefined
     this.agentStates = this.adapterList.map(agentState)
     this.queue = new SummaryQueue<LiveRow>(
       {
@@ -243,9 +251,16 @@ export class SessionCatalog {
     if (input.first && input.first.length > 0) {
       this.queue.prioritize(input.first)
     }
+    const query = input.query?.replace(/\p{Cc}/gu, ' ').trim() ?? ''
+    const contentSearch = input.promptsOnly ? undefined : this.content
+    const content =
+      query && contentSearch
+        ? await contentSearch.search(query).catch(() => ({ hits: [], skipped: this.rows.size, pending: false }))
+        : undefined
     const since = input.since
     const cwd = input.cwd
-    const rows = this.sortedRows()
+    const sorted = this.sortedRows()
+    const rows = sorted
       .filter(row => since === undefined || row.revision > since)
       // Against the recorded directory: two directories can redact to the same text.
       .filter(
@@ -256,13 +271,15 @@ export class SessionCatalog {
       .map(row => publicRow(row, redact))
     const removed =
       since === undefined ? [] : [...this.removed].filter(([, at]) => at > since).map(([traceId]) => traceId)
-    const query = input.query?.trim() ?? ''
+    const matches = query ? this.search(query, sorted, content) : undefined
     return {
       agents: this.agentEntries(),
       rows,
       complete: since === undefined,
       ...(removed.length > 0 ? { removed } : {}),
-      ...(query ? { matches: this.search(query) } : {}),
+      ...(matches ? { matches } : {}),
+      ...(contentSearch ? { contentEnabled: true } : {}),
+      ...(content ? { content } : {}),
       pending: this.pendingCount(),
       revision: this.revision,
       pricesVersion: snapshotPricing().version,
@@ -276,6 +293,7 @@ export class SessionCatalog {
   close(): void {
     this.closed = true
     this.queue.stop()
+    this.content?.close()
     if (this.flushTimer) {
       clearTimeout(this.flushTimer)
     }
@@ -300,7 +318,7 @@ export class SessionCatalog {
     this.cachedStart = true
     this.announce()
     this.discovery = run()
-    this.discovery.catch(() => {})
+    this.discovery.catch(() => this.content?.close())
   }
 
   private async discover(onProgress?: (agents: readonly AgentProgress[]) => void): Promise<void> {
@@ -347,6 +365,7 @@ export class SessionCatalog {
       // The index is a cache: a failed write costs a re-read next launch.
     }
     this.announce()
+    this.content?.discovered(fresh)
     this.queue.add(pending)
   }
 
@@ -397,25 +416,22 @@ export class SessionCatalog {
     this.onAnnounce?.({ revision: this.revision, pending: this.pendingCount() })
   }
 
-  private search(query: string): string[] {
-    const hits = this.readIndex(() => this.index.search(query), undefined)
-    if (hits) {
-      return hits.filter(traceId => this.rows.has(traceId))
+  private search(query: string, rows: LiveRow[], content: ListSessionsResult['content']): string[] {
+    const indexed = this.readIndex(() => this.index.search(query), undefined)
+    const matches = new Set(indexed)
+    if (!indexed) {
+      // --no-index, index unavailable or busy: search titles and first prompts in memory.
+      const text = query.toLowerCase()
+      for (const row of rows) {
+        if (row.title?.toLowerCase().includes(text) || row.firstPrompt?.toLowerCase().includes(text)) {
+          matches.add(row.traceId)
+        }
+      }
     }
-    // --no-index, index unavailable or busy: the index's rule over titles and first prompts in memory.
-    // Under 3 characters the index also matches substrings, so both lengths are a substring match here.
-    const text = query
-      .replace(/\p{Cc}/gu, ' ')
-      .trim()
-      .toLowerCase()
-    if (!text) {
-      return []
+    for (const hit of content?.hits ?? []) {
+      matches.add(hit.traceId)
     }
-    return this.sortedRows()
-      .filter(
-        row => (row.title ?? '').toLowerCase().includes(text) || (row.firstPrompt ?? '').toLowerCase().includes(text),
-      )
-      .map(row => row.traceId)
+    return rows.filter(row => matches.has(row.traceId)).map(row => row.traceId)
   }
 
   /** An index error (busy, I/O) never stops the list: the row stays unsummarized or the search runs in memory. */
