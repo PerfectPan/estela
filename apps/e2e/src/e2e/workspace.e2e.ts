@@ -1,7 +1,7 @@
 import { rm } from 'node:fs/promises'
 import { writeTranscriptFixture } from './transcript-fixture.ts'
 import { join } from 'node:path'
-import { ctx, expect, generateTrace, openWorkspace, test } from './harness.ts'
+import { activePanel, ctx, expect, generateTrace, openWorkspace, test } from './harness.ts'
 import { assertS7AfterCompaction, assertS7WithSnapshot } from './workspace-checks.ts'
 
 const sessions = ctx.homes.main
@@ -178,4 +178,123 @@ test('S7: Model saw at the first request after a compaction', async ({ page, lau
 test('S7: Model saw shows the system prompt and tools a prompt snapshot recorded', async ({ page, launch }) => {
   await openWorkspace(page, launch, sessions.claudeSnapshot)
   await assertS7WithSnapshot(page)
+})
+
+test('find in session: literal matches reveal folded, filtered and paired events without searching full details', async ({
+  page,
+  launch,
+}) => {
+  const file = join(ctx.root, 'find.trace.json')
+  const term = '修复💡[a.*]+'
+  const events = [
+    { id: 'first', kind: 'user', payload: { text: 'Initial question' } },
+    { id: 'r', kind: 'request', payload: { model: 'test', usage: { inputTokens: 123 } } },
+    ...Array.from({ length: 90 }, (_, i) => ({ id: 'f' + i, kind: 'assistant', payload: { text: 'filler' } })),
+    { id: 'next', kind: 'user', payload: { text: 'Next question' } },
+    { id: 'agent', kind: 'tool_call', payload: { callId: 'agent', name: 'Task' } },
+    { id: 'secret', kind: 'reasoning', payload: { redacted: true, text: term } },
+    { id: 'sub', kind: 'reasoning', agentId: 'worker', payload: { text: '<b>' + term + '</b>\u202e' + term } },
+    { id: 'call', kind: 'tool_call', payload: { callId: 'work', name: 'Execute', args: { cmd: ['run', term] } } },
+    {
+      id: 'out',
+      kind: 'tool_result',
+      payload: {
+        callId: 'work',
+        isError: true,
+        output: 'line\n'.repeat(600) + 'ERROR ' + term + 'x'.repeat(5000) + 'beyond-cap',
+      },
+    },
+    { id: 'solo', kind: 'tool_result', payload: { callId: 'missing', output: { nested: [term] } } },
+    { id: 'compact', kind: 'compaction', payload: { trigger: 'auto', summaryEventId: 'summary' } },
+    { id: 'summary', kind: 'user', payload: { compactSummary: true, text: 'Summary ' + term } },
+  ].map((item, seq) => ({
+    ...item,
+    seq,
+    ts: 1000 * (seq + 1),
+    source: { file: 'trace', offset: seq, length: 1, line: seq + 1 },
+  }))
+  await writeTranscriptFixture({
+    file,
+    sessionId: 'find',
+    events,
+    capabilities: ['requests', 'reasoning', 'subagents', 'compaction'],
+    agents: [{ id: 'main' }, { id: 'worker', parentId: 'main', spawnEventId: 'agent', title: 'Review' }],
+  })
+  await openWorkspace(page, launch, file)
+  const url = page.url()
+  const ledger = page.getByTestId('ledger')
+  const selection = ledger.locator('[aria-selected=true]')
+  const search = page.getByRole('searchbox', { name: 'Find in session' })
+  const count = page.getByRole('search').getByRole('status')
+  const previous = page.getByRole('button', { name: 'Previous match' })
+  const next = page.getByRole('button', { name: 'Next match' })
+  const mark = activePanel(page).locator('mark')
+  await ledger.press('End')
+  await ledger.locator('[data-row-type=turn]').last().click()
+  await page.getByRole('radio', { name: 'Requests', exact: true }).click()
+  await page.getByTestId('brush-to').press('Shift+ArrowLeft')
+  await page.keyboard.press('/')
+  await expect(search).toBeFocused()
+  await expect(page.getByRole('search')).toContainText('Some events are shortened')
+  await search.fill('beyond-cap')
+  await expect(count).toHaveText('0 matches')
+  await expect(next).toBeDisabled()
+  await expect(previous).toBeDisabled()
+  await search.fill(term.toUpperCase())
+  await expect(count).toHaveText('5 matches')
+  await expect(page.getByTestId('timeline-range')).toContainText('selected')
+  await expect(page.locator('[data-marker=search]')).toHaveAttribute('d', /M/)
+  await expect(page.locator('[data-marker=search-current]')).toHaveCount(0)
+  await search.press('Enter')
+  await expect(count).toHaveText('1 / 5')
+  await expect(page.getByTestId('timeline-range')).not.toContainText('selected')
+  await expect(page.getByRole('radio', { name: 'All events' })).toHaveAttribute('aria-checked', 'true')
+  await expect(selection).toHaveId('ledger-row-e_sub')
+  await expect(selection).toBeInViewport()
+  await expect(selection.locator('mark')).toHaveText(term)
+  await expect(page.locator('[data-marker=search-current]')).toBeVisible()
+  await expect(activePanel(page)).toContainText('<b>' + term + '</b><U+202E>')
+  await expect(activePanel(page).locator('b')).toHaveCount(0)
+  await expect(mark).toHaveText(term)
+
+  await search.press('Enter')
+  await expect(selection).toHaveId('ledger-row-e_call')
+  await expect(activePanel(page)).toHaveId('inspector-panel-input')
+  await expect(mark).toHaveText(term)
+  await next.click()
+  await expect(count).toHaveText('3 / 5')
+  await expect(selection).toHaveId('ledger-row-e_call')
+  await expect(activePanel(page)).toHaveId('inspector-panel-output')
+  await expect(activePanel(page)).toContainText('beyond-cap')
+  await expect(mark).toBeInViewport()
+  await next.click()
+  await expect(selection).toHaveId('ledger-row-e_solo')
+  await expect(activePanel(page)).toHaveId('inspector-panel-output')
+  await expect(mark).toHaveText(term)
+  await previous.click()
+  await expect(count).toHaveText('3 / 5')
+  await search.press('Enter')
+  await search.press('Enter')
+  await expect(selection).toHaveId('ledger-row-e_summary')
+  await expect(activePanel(page)).toHaveId('inspector-panel-input')
+  await expect(mark).toHaveText(term)
+  await search.press('Enter')
+  await expect(count).toHaveText('1 / 5')
+  await search.press('Shift+Enter')
+  await expect(count).toHaveText('5 / 5')
+  await search.fill('beyond-cap')
+  await expect(count).toHaveText('0 matches')
+  await search.fill('error')
+  await search.press('Enter')
+  await expect(mark).toHaveText('ERROR')
+  await expect(mark).toBeInViewport()
+  await search.fill('execute')
+  await search.press('Enter')
+  await expect(mark).toHaveText('Execute')
+  await search.press('Escape')
+  await expect(ledger).toBeFocused()
+  await expect(search).toHaveCount(0)
+  await expect(page.locator('[data-marker=search], mark')).toHaveCount(0)
+  await expect(selection).toHaveId('ledger-row-e_call')
+  expect(page.url()).toBe(url)
 })

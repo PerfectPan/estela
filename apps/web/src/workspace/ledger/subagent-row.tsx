@@ -3,6 +3,7 @@ import { locale, plural, translate as t } from '@/i18n/locale.ts'
 import { toolTarget } from '@/lib/event-text.ts'
 import { formatDuration, formatNumber } from '@/lib/format.ts'
 import { escapeBidi } from '@/lib/preview.ts'
+import { HighlightedText } from '../highlighted-text.tsx'
 import type { RowContext } from './row-frame.tsx'
 import { RowFrame, elapsed } from './row-frame.tsx'
 
@@ -11,6 +12,7 @@ export function SubagentRow(props: {
   expanded: boolean
   ctx: RowContext
   onToggle: () => void
+  pattern?: RegExp
 }) {
   const spawn = () => (props.entry.eventId ? props.ctx.model.byId.get(props.entry.eventId) : undefined)
   const events = () =>
@@ -27,7 +29,7 @@ export function SubagentRow(props: {
   }
   const prompt = () => {
     const call = spawn()
-    const target = call ? toolTarget(call.payload.args) : ''
+    const target = call?.kind === 'tool_call' ? toolTarget(call.payload.args) : ''
     return target ? `“${target}”` : ''
   }
   const title = () => escapeBidi(props.entry.title ?? props.entry.laneId)
@@ -40,7 +42,9 @@ export function SubagentRow(props: {
       metric={metric()}
       time={elapsed(spawn()?.ts ?? events()[0]?.ts, props.ctx)}
     >
-      <span>{[title(), prompt()].filter(Boolean).join(' · ')}</span>
+      <span>
+        <HighlightedText text={[title(), prompt()].filter(Boolean).join(' · ')} pattern={props.pattern} />
+      </span>
       <button
         type="button"
         tabindex="-1"

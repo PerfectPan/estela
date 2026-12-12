@@ -3,6 +3,7 @@ import { Show } from 'solid-js'
 import { locale, translate as t } from '@/i18n/locale.ts'
 import { isShortened, rowText } from '@/lib/event-text.ts'
 import { formatDuration, formatTokens } from '@/lib/format.ts'
+import { HighlightedText } from '../highlighted-text.tsx'
 import { ShortenedMark } from './shortened-mark.tsx'
 import { ToolStatus } from './tool-status.tsx'
 import type { RowContext } from './row-frame.tsx'
@@ -15,6 +16,7 @@ export function EventRow(props: {
   depth: 0 | 1
   ctx: RowContext
   lane?: boolean
+  pattern?: RegExp
 }) {
   const event = () => props.ctx.model.byId.get(props.entry.eventId)!
   const result = () => (props.entry.resultId ? props.ctx.model.byId.get(props.entry.resultId) : undefined)
@@ -51,10 +53,18 @@ export function EventRow(props: {
       time={elapsed(event().ts, props.ctx)}
     >
       <Show when={text().text}>
-        <span class={text().muted ? 'text-reasoning-text' : undefined}>{text().text}</span>
+        {value => (
+          <span class={text().muted ? 'text-reasoning-text' : undefined}>
+            <HighlightedText text={value()} pattern={props.pattern} />
+          </span>
+        )}
       </Show>
       <Show when={text().mono}>
-        <span class="ml-1.5 font-mono text-[12px]">{text().mono}</span>
+        {value => (
+          <span class="ml-1.5 font-mono text-[12px]">
+            <HighlightedText text={value()} pattern={props.pattern} />
+          </span>
+        )}
       </Show>
     </RowFrame>
   )

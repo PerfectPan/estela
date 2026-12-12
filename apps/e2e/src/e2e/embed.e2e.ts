@@ -308,3 +308,46 @@ test('DSH-7: a slow source shows an indeterminate progressbar and enters the wor
     expect(opened.navigations()).toBe(1)
   })
 })
+
+test('find in session stays inside the focused shadow root and leaves host shortcuts and typing alone', async ({
+  page,
+}) => {
+  await withEmbedHost(sessions.claudePlain, 'find', async open => {
+    const opened = await open(page)
+    const ws = page.locator('#ws')
+    const ledger = ws.getByTestId('ledger')
+    await expect(ledger).toBeVisible()
+    await page.evaluate(() => {
+      const composer = document.createElement('input')
+      composer.id = 'composer'
+      document.querySelector('#host-chrome')!.append(composer)
+      document.addEventListener('keydown', event => {
+        if (['/', 'Enter', 'Escape'].includes(event.key)) {
+          document.body.dataset.hostKeys = (document.body.dataset.hostKeys ?? '') + event.key
+        }
+      })
+    })
+    const composer = page.locator('#composer')
+    await composer.press('/')
+    await expect(composer).toHaveValue('/')
+    await expect(ws.getByRole('searchbox')).toHaveCount(0)
+    await ledger.press('/')
+    const find = ws.getByRole('searchbox', { name: 'Find in session' })
+    await expect(find).toBeFocused()
+    await find.fill('1 FAILED')
+    await find.press('Enter')
+    await expect(ws.getByRole('tab', { name: 'Output' })).toHaveAttribute('aria-selected', 'true')
+    await expect(activePanel(page).locator('mark')).toHaveText('1 failed')
+    await expect(find).toBeFocused()
+    await page.evaluate(() => window.__embed!.setLang('zh-CN'))
+    const translated = ws.getByRole('searchbox', { name: '在会话中查找' })
+    await expect(translated).toHaveValue('1 FAILED')
+    await translated.press('Escape')
+    await expect(ledger).toBeFocused()
+    await expect(page.locator('body')).toHaveAttribute('data-host-keys', '/')
+    await expect(ws.getByRole('searchbox')).toHaveCount(0)
+    expect(await page.evaluate(() => window.__embed!.eventCalls())).toBe(0)
+    expect(page.url()).toBe(opened.url)
+    expect(opened.navigations()).toBe(1)
+  })
+})

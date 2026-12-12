@@ -33,7 +33,15 @@ export function LedgerEntryBody(props: {
   return (
     <Switch>
       <Match when={event()}>
-        {current => <EventRow entry={current()} depth={props.row.depth} ctx={props.ctx} lane={props.row.lane} />}
+        {current => (
+          <EventRow
+            entry={current()}
+            depth={props.row.depth}
+            ctx={props.ctx}
+            lane={props.row.lane}
+            pattern={props.state.search.matchFor(current().eventId)?.pattern}
+          />
+        )}
       </Match>
       <Match when={subagent()}>
         {current => (
@@ -41,6 +49,7 @@ export function LedgerEntryBody(props: {
             entry={current()}
             expanded={props.row.expanded}
             ctx={props.ctx}
+            pattern={props.state.search.matchFor(current().eventId)?.pattern}
             onToggle={() => props.state.toggleEntry(current().id)}
           />
         )}

@@ -334,6 +334,15 @@ export async function assertEmbeddedChromeAndJump(page: Page, geometry: Workspac
   await page.locator('estela-workspace [data-testid="jump-to"]').focus()
   await page.keyboard.press('Control+k')
   expect(await readFocusedTestId()).toBe('ledger')
+
+  await page.keyboard.press('/')
+  const workspace = page.locator('estela-workspace')
+  const search = workspace.getByRole('searchbox')
+  await search.fill('~/PROJECTS/APP', { timeout: 5_000 })
+  await search.press('Enter')
+  expect(await workspace.getByRole('tabpanel').locator('mark').innerText({ timeout: 5_000 })).toBe('~/projects/app')
+  await search.press('Escape')
+  expect(await readFocusedTestId()).toBe('ledger')
 }
 
 export async function writeLightZhPatch(dshHome: string): Promise<void> {

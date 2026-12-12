@@ -45,6 +45,7 @@ Anything a log does not record is shown as `unavailable`, never estimated.
 ## Features
 
 - **Session browser.** Every session on this machine in one list, newest first, with turns, requests, tokens, duration, and marks for compaction, subagents, and failed tool calls. Filter by agent, project and flag. Search titles, your prompts, replies, recorded reasoning and tool results. Open a content match at the event that contains it.
+- **[Find in session](docs/guide/workspace.md#find-in-session).** Press `/` to search the loaded events across turns and subagents. See matches on the timeline and jump between them with `Enter` and `Shift+Enter`. Works offline in a report and inside the dsh plugin.
 - **Timeline and ledger.** One bar per request (height is the input tokens), one row per subagent, compactions marked with the tokens before and after; every event in order, by turn or by agent, with live follow for running sessions.
 - **Model saw.** The context at any event, slot by slot, with the token counts the agent recorded and the events a compaction removed.
 - **Compare.** The context of two requests side by side: what entered, what a compaction hid, and whether the system prompt or tools changed.
@@ -80,7 +81,7 @@ Each agent's home override is honored. What each agent's log records (system pro
 
 ## Privacy
 
-Estela reads session logs locally. The CLI dev server (`@rivus/estela`) binds `localhost`. Its cache in `~/.cache/rivus-estela/` stores titles, paths, numbers and up to 200 of your prompts per session **without redaction**. Searching in the browser also caches up to 32 KiB of redacted replies, reasoning and tool results per session. Use `--no-content-index` to skip this additional cache or `--no-index` to skip both. Neither flag erases existing data. The DeepSeek Harness plugin (`@rivus/dsh-estela`) reads logs inside `dsh` without opening a port or creating this index.
+Estela reads session logs locally. The CLI dev server (`@rivus/estela`) binds `localhost`. Its cache in `~/.cache/rivus-estela/` stores titles, paths, numbers and up to 200 of your prompts per session **without redaction**. Searching across sessions in the session browser also caches up to 32 KiB of redacted replies, reasoning and tool results per session. Use `--no-content-index` to skip this additional cache or `--no-index` to skip both. Neither flag erases existing data. The DeepSeek Harness plugin (`@rivus/dsh-estela`) reads logs inside `dsh` without opening a port or creating this index.
 
 Redaction replaces home directories, known token shapes and the values of labelled credentials such as `PASSWORD=`. File contents and unrecognized secrets can remain in search excerpts and reports. Read a report before sharing it. See [Privacy and redaction](docs/guide/privacy.md) for the limits and how to delete the cache.
 

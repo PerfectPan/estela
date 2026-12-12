@@ -64,7 +64,7 @@ For demos and screenshots, `apps/e2e/src/demo/demo-home.ts <dir>` builds a home 
 
 `build <path> --out-dir <dir>` writes the report as one `<dir>/index.html`; open it straight from disk. "Export report" in the workspace writes the same into a new `estela-report-<traceId>-<time>/` directory under the server's working directory and shows the path.
 
-The session index lives at `$XDG_CACHE_HOME/rivus-estela/index.sqlite`, or `~/.cache/rivus-estela/index.sqlite` when `XDG_CACHE_HOME` is unset. It is a cache: delete it at any time. `--no-index` runs without reading or writing it (search then covers titles and first prompts only). Point `HOME` at a directory with fixture sessions to run against synthetic data:
+The session index lives at `$XDG_CACHE_HOME/rivus-estela/index.sqlite`, or `~/.cache/rivus-estela/index.sqlite` when `XDG_CACHE_HOME` is unset. It is a cache: delete it at any time. `--no-index` runs without reading or writing it (session browser search then covers titles and first prompts only). Point `HOME` at a directory with fixture sessions to run against synthetic data:
 
 ```bash
 HOME=/tmp/estela-home node apps/cli/bin.mjs --no-auth --no-open
@@ -182,6 +182,8 @@ npx playwright install chromium                                   # once; CI add
 pnpm run test:e2e
 ESTELA_E2E_CHANNEL=chrome pnpm run test:e2e   # use the installed Google Chrome instead
 ```
+
+The [Find in session](../guide/workspace.md#find-in-session) cases cover jumps in the live workspace, an offline report and a Shadow DOM embed, plus an append during live follow. The 10,000-event case checks that dense matches share a bounded SVG path and that request bars, compactions and the range brush still work.
 
 S8 runs `scripts/generate-trace.mjs` and S12 runs `packages/server/test/support/large-session.ts` by path, both into the run's temp directory, and delete the output; nothing generated is committed. `ESTELA_E2E_S12_BYTES` changes the S12 size for a quick local try; the default, and the value CI uses, is 350 MiB (367,001,600 bytes). `ESTELA_E2E_KEEP=1` keeps the temp directory. With `CI` set, the suite also writes an HTML report to `apps/e2e/playwright-report/`, which the CI job uploads when a test fails. CI runs the suite in the `test` job on Node.js `^26.13.1` only.
 

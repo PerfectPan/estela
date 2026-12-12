@@ -45,32 +45,65 @@ export function Workspace(props: WorkspaceProps) {
   let root: HTMLDivElement | undefined
   const focusLedger = () => root?.querySelector<HTMLElement>('[data-testid="ledger"]')?.focus()
 
-  // ⌘K / Ctrl+K focuses the ledger while this workspace is mounted, without stealing typing from host inputs.
+  // Why: the page can listen from anywhere, but a slash in a host page or another workspace is theirs.
   onMount(() => {
-    const owner = root?.ownerDocument ?? (typeof document === 'undefined' ? undefined : document)
-    if (!owner) {
+    const workspace = root
+    if (!workspace) {
       return
+    }
+    const owner = workspace.ownerDocument
+    const findTarget = props.embedded ? workspace : owner
+    const available = (event: KeyboardEvent) => {
+      const target = event.composedPath()[0] ?? event.target
+      return (
+        workspace.isConnected
+        && !workspace.closest('[hidden]')
+        && !event.defaultPrevented
+        && !event.isComposing
+        && !isEditableTarget(target)
+        && !(target instanceof Element && target.closest('[role=dialog]'))
+      )
+    }
+    const find = (event: Event) => {
+      if (
+        !(event instanceof KeyboardEvent)
+        || event.key !== '/'
+        || event.ctrlKey
+        || event.metaKey
+        || event.altKey
+        || !available(event)
+      ) {
+        return
+      }
+      const trigger = workspace.querySelector<HTMLButtonElement>('[data-testid="find-in-session"]')
+      if (trigger) {
+        event.preventDefault()
+        event.stopPropagation()
+        trigger.click()
+      }
     }
     const onKeyDown = (event: KeyboardEvent) => {
       if (!(event.metaKey || event.ctrlKey) || event.altKey || event.key.toLowerCase() !== 'k') {
         return
       }
-      if (!root?.isConnected || root.closest('[hidden]') !== null) {
+      const scope = workspace.getRootNode()
+      const active = scope instanceof ShadowRoot ? scope.activeElement : owner.activeElement
+      if (!available(event) || (props.embedded && !workspace.contains(active))) {
         return
       }
-      const target = event.composedPath()[0] ?? event.target
-      if (isEditableTarget(target)) {
-        return
-      }
-      const ledger = root.querySelector<HTMLElement>('[data-testid="ledger"]')
+      const ledger = workspace.querySelector<HTMLElement>('[data-testid="ledger"]')
       if (!ledger) {
         return
       }
       event.preventDefault()
       ledger.focus()
     }
+    findTarget.addEventListener('keydown', find)
     owner.addEventListener('keydown', onKeyDown)
-    onCleanup(() => owner.removeEventListener('keydown', onKeyDown))
+    onCleanup(() => {
+      findTarget.removeEventListener('keydown', find)
+      owner.removeEventListener('keydown', onKeyDown)
+    })
   })
 
   const baked = report ? ({ status: 'ready', session: reportSession(report) } as const) : undefined

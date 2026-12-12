@@ -169,3 +169,34 @@ test('live follow auto-tails newly appended rows when pinned at the bottom of th
   await expect.poll(() => readMetric(page, /^turns?$/i), { timeout: 10_000 }).toBe('15')
   await expect(ledger).toContainText('AUTO_TAIL_TURN_15', { timeout: 10_000 })
 })
+
+test('find in session updates the count on append without moving the selection, tab or scroll', async ({
+  page,
+  launch,
+}) => {
+  const file = await createLiveSessionFile('find', 32)
+  await openWorkspace(page, launch, file)
+  await page.getByRole('button', { name: 'Find in session' }).click()
+  const search = page.getByRole('searchbox')
+  const count = page.getByRole('search').getByRole('status')
+  await search.fill('Prompt number')
+  await search.press('Enter')
+  await expect(count).toHaveText('1 / 32')
+  const model = page.getByRole('tab', { name: 'Model saw' })
+  await model.click()
+  const ledger = page.getByTestId('ledger')
+  const top = await ledger.evaluate(element => {
+    element.scrollTop = 215
+    return element.scrollTop
+  })
+  expect(top).toBeGreaterThan(0)
+  await appendFile(file, claudeTurn(33, 'Prompt number 33'), 'utf8')
+  await expect(count).toHaveText('1 / 33', { timeout: 10_000 })
+  await expect(model).toHaveAttribute('aria-selected', 'true')
+  await expect(ledger.locator('[aria-selected=true]')).toHaveId('ledger-row-e_live-u-1')
+  expect(await ledger.evaluate(element => element.scrollTop)).toBe(top)
+  await search.press('Shift+Enter')
+  await expect(count).toHaveText('33 / 33')
+  await expect(ledger.locator('#ledger-row-e_live-u-33')).toBeInViewport()
+  await expect(page.getByRole('tabpanel').locator('mark')).toHaveText('Prompt number')
+})

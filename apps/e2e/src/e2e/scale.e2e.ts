@@ -140,3 +140,48 @@ test('S12: a 350 MB Codex file opens after progress, within 12 MB, and a shorten
     await rm(home, { recursive: true, force: true })
   }
 })
+
+test('find in session draws dense hits in one bounded path and keeps timeline controls interactive', async ({
+  page,
+  launch,
+}) => {
+  await openWorkspace(page, launch, await generateTrace(join(ctx.root, 'find-scale'), 10_000))
+  await page.keyboard.press('/')
+  const search = page.getByRole('searchbox')
+  const plot = page.getByTestId('timeline-plot')
+  const before = await plot.boundingBox()
+  const nodes = await page.locator('svg:has([data-testid=timeline-plot]) *').count()
+  await page.evaluate(() => {
+    window.longTasks = []
+    new PerformanceObserver(entries => {
+      window.longTasks.push(...entries.getEntries().map(task => task.duration))
+    }).observe({ type: 'longtask' })
+  })
+  await search.fill('e')
+  const progress = page.getByRole('search').getByRole('status')
+  const hits = Number((await progress.innerText()).replace(/\D/g, ''))
+  expect(hits).toBeGreaterThan(5000)
+  const path = page.locator('path[data-marker=search]')
+  await expect(path).toHaveCount(1)
+  const ticks = ((await path.getAttribute('d'))!.match(/M/g) ?? []).length
+  expect(ticks).toBeGreaterThan(100)
+  expect(ticks).toBeLessThanOrEqual(before!.width + 1)
+  await search.press('Shift+Enter')
+  await expect(page.getByTestId('ledger').locator('[aria-selected=true]')).toBeInViewport()
+  await expect(page.locator('[data-marker=search-current]')).toHaveCount(1)
+  expect(await page.locator('svg:has([data-testid=timeline-plot]) *').count()).toBeLessThan(nodes + 10)
+  expect(await plot.boundingBox()).toEqual(before)
+
+  const bar = (await page.locator('[data-marker=request]').first().boundingBox())!
+  await page.mouse.click(bar.x + bar.width / 2, bar.y + bar.height / 2)
+  await expect(page.getByTestId('inspector').locator('h2')).toContainText('Request')
+  const compaction = page.locator('[data-marker=compaction]').first()
+  await compaction.focus()
+  await expect(compaction).toBeFocused()
+  await page.getByTestId('brush-from').press('Shift+ArrowRight')
+  await expect(page.getByTestId('timeline-range')).toContainText('selected')
+  await expect(path).toHaveCount(1)
+  const longest = Math.max(0, ...(await page.evaluate(() => window.longTasks)))
+  note('Find', hits + ' matching events, ' + ticks + ' ticks, longest task ' + longest + ' ms')
+  expect(longest).toBeLessThanOrEqual(200)
+})

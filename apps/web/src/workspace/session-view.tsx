@@ -36,10 +36,7 @@ export function SessionView(props: {
     && model.byId.get(event.id) === event
     && model.locate.has(event.id)
   if (found) {
-    state.reveal(event.id)
-    if (event.kind === 'tool_result') {
-      state.setTab('output')
-    }
+    state.revealMatch(event)
   }
   const view = () => props.session().trace.view
   const start = () => state.timeline().start
@@ -81,6 +78,7 @@ export function SessionView(props: {
       </Show>
       <Timeline
         data={state.timeline()}
+        search={state.search}
         range={state.range()}
         onRange={state.setRange}
         count={state.eventCount()}

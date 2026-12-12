@@ -1,6 +1,6 @@
 > 中文阅读版。以英文原文 docs/development/setup.md 为准。
 
-<!-- source-blob: 48f1a169f95234f6991587ca40e6bc735f9530d5 -->
+<!-- source-blob: 0b27a8cc4d00cab5c459eda3bbda5da15f2ddfc0 -->
 
 # 开发
 
@@ -68,7 +68,7 @@ node packages/server/test/support/demo-trace.ts fixtures/demo.trace.json
 
 `build <path> --out-dir <dir>` 将报告写出为单个 `<dir>/index.html`；可直接从磁盘打开。工作区中的「导出报告」会将相同文件写入服务器工作目录下的新 `estela-report-<traceId>-<time>/` 目录并显示路径。
 
-会话索引位于 `$XDG_CACHE_HOME/rivus-estela/index.sqlite`，未设置 `XDG_CACHE_HOME` 时位于 `~/.cache/rivus-estela/index.sqlite`。它是一个缓存，可随时删除。`--no-index` 启动时不读写索引（此时搜索仅覆盖标题和首条提示词）。将 `HOME` 指向包含夹具会话的目录即可使用合成数据运行：
+会话索引位于 `$XDG_CACHE_HOME/rivus-estela/index.sqlite`，未设置 `XDG_CACHE_HOME` 时位于 `~/.cache/rivus-estela/index.sqlite`。它是一个缓存，可随时删除。`--no-index` 启动时不读写索引（此时会话浏览器仅搜索标题和首条提示词）。将 `HOME` 指向包含夹具会话的目录即可使用合成数据运行：
 
 ```bash
 HOME=/tmp/estela-home node apps/cli/bin.mjs --no-auth --no-open
@@ -186,6 +186,8 @@ npx playwright install chromium                                   # once; CI add
 pnpm run test:e2e
 ESTELA_E2E_CHANNEL=chrome pnpm run test:e2e   # use the installed Google Chrome instead
 ```
+
+[在会话中查找](../guide/workspace.zh-CN.md#在会话中查找)的用例覆盖本地工作区、离线报告和 Shadow DOM 嵌入场景中的跳转，以及实时跟踪期间的追加更新。10,000 个事件的用例验证密集匹配共用一条长度受限的 SVG 路径，且请求柱条、压缩标记和范围选择仍可操作。
 
 S8 运行 `scripts/generate-trace.mjs`，S12 按路径运行 `packages/server/test/support/large-session.ts`，两者均写入本次运行的临时目录并在之后删除输出；不会向仓库提交任何生成文件。`ESTELA_E2E_S12_BYTES` 可在本地快速试用时修改 S12 的大小；默认值（也是 CI 使用的值）为 350 MiB（367,001,600 字节）。`ESTELA_E2E_KEEP=1` 保留临时目录。设置了 `CI` 时，测试套件还会向 `apps/e2e/playwright-report/` 写出 HTML 报告，测试失败时由 CI 作业上传。CI 仅在 `test` 作业中使用 Node.js `^26.13.1` 运行该套件。
 
