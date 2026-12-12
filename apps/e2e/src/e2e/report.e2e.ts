@@ -46,6 +46,8 @@ test('S9: Export report writes a redacted report that opens from file:// without
   await page.getByTestId('export-report').click()
   const dialog = page.getByTestId('export-dialog')
   await expect(dialog).toContainText('会话文本和文件内容仍保留在报告中')
+  await page.keyboard.press('/')
+  await expect(page.getByRole('searchbox', { includeHidden: true })).toHaveCount(0)
   // A modal: Tab stays inside, Escape closes it without clearing anything behind it.
   for (let n = 0; n < 4; n++) {
     await page.keyboard.press('Tab')
@@ -98,12 +100,19 @@ test('build writes a report that names its truncation and marks events without a
     await page.goto(pathToFileURL(join(out, 'index.html')).href)
     await expect(page.getByTestId('ledger')).toBeVisible()
     await expect(page.getByTestId('report-truncated')).toHaveText(/first 2,000 of 10,\d{3} events/)
-    await page.getByTestId('ledger').evaluate(element => {
-      element.scrollTop = element.scrollHeight
-    })
-    await page.locator('[data-row-type=event]').last().click()
+    const network: string[] = []
+    page.on('request', request => network.push(request.url()))
+    page.on('websocket', socket => network.push(socket.url()))
+    await page.keyboard.press('/')
+    const find = page.getByRole('searchbox')
+    await find.fill('CLAUDE-SONNET-5')
+    await find.press('Shift+Enter')
+    await expect(page.getByTestId('ledger').locator('[aria-selected=true]')).toBeInViewport()
+    await expect(activePanel(page).locator('mark')).toHaveText('claude-sonnet-5')
+    await expect(page.locator('[data-marker=search-current]')).toBeVisible()
     await page.getByRole('tab', { name: 'Raw' }).click()
     await expect(activePanel(page)).toContainText('not included in this report')
+    expect(network).toEqual([])
   } finally {
     await rm(dir, { recursive: true, force: true })
   }

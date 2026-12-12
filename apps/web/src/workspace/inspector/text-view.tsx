@@ -3,6 +3,8 @@ import { locale, translate as t } from '@/i18n/locale.ts'
 import { cx } from '@/lib/cva'
 import { formatBytes } from '@/lib/format.ts'
 import { escapeBidi } from '@/lib/preview.ts'
+import type { EventMatch } from '../model/event-search.ts'
+import { HighlightedText } from '../highlighted-text.tsx'
 import { estimateBytes, textChunks } from './text-chunks.ts'
 
 const PRE = 'm-0 font-mono text-[11.5px] leading-[1.6] break-words whitespace-pre-wrap [unicode-bidi:isolate]'
@@ -12,8 +14,17 @@ const PRE = 'm-0 font-mono text-[11.5px] leading-[1.6] break-words whitespace-pr
  * `TEXT_CAP` characters it stops with a "Show all (N MB)" control; the rest is appended
  * one block per frame, and blocks off screen skip layout (`content-visibility: auto`).
  */
-export function TextView(props: { text: string; muted?: boolean }) {
+export function TextView(props: { text: string; muted?: boolean; match?: EventMatch }) {
   const chunks = createMemo(() => textChunks(props.text))
+  // Why: start at the matched field so a flag like "isError" cannot steal the mark from the output.
+  const fieldStart = createMemo(() => {
+    if (!props.match) {
+      return 0
+    }
+    return props.muted ? -1 : chunks().head.indexOf(props.match.text)
+  })
+  // The panel may show only arguments (no tool name), escape JSON, or stop before the matching field.
+  const excerpt = () => (fieldStart() < 0 ? props.match : undefined)
   const [shown, setShown] = createSignal(0)
   const [expanding, setExpanding] = createSignal(false)
   let frame = 0
@@ -47,7 +58,20 @@ export function TextView(props: { text: string; muted?: boolean }) {
   )
   return (
     <div class="flex flex-col" data-testid="inspector-body" dir="auto">
-      <pre class={cx(PRE, props.muted ? 'text-subtle' : 'text-foreground')}>{escapeBidi(chunks().head)}</pre>
+      <Show when={excerpt()}>
+        {hit => (
+          <pre class={cx(PRE, 'mb-3 text-muted-foreground')}>
+            <HighlightedText text={hit().text} pattern={hit().pattern} />
+          </pre>
+        )}
+      </Show>
+      <pre class={cx(PRE, props.muted ? 'text-subtle' : 'text-foreground')}>
+        <HighlightedText
+          text={chunks().head}
+          pattern={excerpt() ? undefined : props.match?.pattern}
+          fieldStart={fieldStart()}
+        />
+      </pre>
       <For each={chunks().rest.slice(0, shown())}>
         {block => (
           <pre class={cx(PRE, 'text-foreground [contain-intrinsic-size:auto_2000px] [content-visibility:auto]')}>

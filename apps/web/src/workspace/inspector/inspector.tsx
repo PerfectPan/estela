@@ -2,7 +2,7 @@ import type { JSX } from 'solid-js'
 import type { Entry, RowKind } from '@/workspace/model/ledger-model.ts'
 import type { SessionEvent } from '../model/load-session.ts'
 import type { WorkspaceState } from '../model/workspace-state.ts'
-import { For, Match, Show, Switch, createEffect, createMemo, createResource, createSignal } from 'solid-js'
+import { For, Match, Show, Switch, createEffect, createMemo, createResource, createSignal, on } from 'solid-js'
 import { CloseIcon } from '@/components/icons.tsx'
 import { KIND_TITLE } from '@/workspace/kind-mark.tsx'
 import { KindSquare } from '@/workspace/kind-square.tsx'
@@ -177,6 +177,31 @@ export function Inspector(props: { state: WorkspaceState; start: number; embedde
   const result = () => (resultId() ? lookup(resultId()!) : undefined)
   const input = createMemo(() => (entry() ? inputText(entry()!, primary(), lookup) : ''))
   const output = createMemo(() => (entry() ? outputText(entry()!, primary(), result(), state.model(), lookup) : ''))
+  const inputMatch = () => (primary()?.kind === 'tool_result' ? undefined : state.search.matchFor(primaryId()))
+  const outputMatch = () =>
+    state.search.matchFor(resultId() ?? (primary()?.kind === 'tool_result' ? primaryId() : undefined))
+  let scroller: HTMLDivElement | undefined
+  function scrollToMatch(): void {
+    const hit = tab() === 'input' ? inputMatch() : tab() === 'output' ? outputMatch() : undefined
+    if (hit && hit === state.search.current() && scroller?.isConnected) {
+      const mark = scroller.querySelector('[role=tabpanel]:not([hidden]) mark')
+      if (mark) {
+        scroller.scrollTop +=
+          mark.getBoundingClientRect().top - scroller.getBoundingClientRect().top - scroller.clientHeight / 3
+      }
+    }
+  }
+  // Why: the first visit mounts the panel in another effect. Wait for it, then scroll only the inspector.
+  createEffect(
+    on(
+      () => [state.revealCount(), full.state] as const,
+      () => {
+        if (state.search.current()) {
+          queueMicrotask(scrollToMatch)
+        }
+      },
+    ),
+  )
 
   const title = () => {
     const current = entry()
@@ -345,14 +370,19 @@ export function Inspector(props: { state: WorkspaceState; start: number; embedde
                 </For>
               </div>
             </div>
-            <div class={cx('min-h-0 flex-1 overflow-y-auto px-[22px]', props.embedded ? 'pt-4 pb-6' : 'py-4')}>
+            <div
+              ref={element => {
+                scroller = element
+              }}
+              class={cx('min-h-0 flex-1 overflow-y-auto px-[22px]', props.embedded ? 'pt-4 pb-6' : 'py-4')}
+            >
               <Panel id="input">
                 {shortenedNotice()}
-                <TextView text={input() || t('inspector.noInput')} muted={!input()} />
+                <TextView text={input() || t('inspector.noInput')} muted={!input()} match={inputMatch()} />
               </Panel>
               <Panel id="output">
                 {shortenedNotice()}
-                <TextView text={output() || t('inspector.noOutput')} muted={!output()} />
+                <TextView text={output() || t('inspector.noOutput')} muted={!output()} match={outputMatch()} />
               </Panel>
               <Panel id="model">
                 {/* Keyed on the event: "Show all" and other local state start fresh for each selection. */}

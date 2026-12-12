@@ -1,7 +1,7 @@
 import type { LedgerFilter, LedgerLayout } from '@/workspace/model/ledger-model.ts'
 import type { MessageKey } from '@/i18n/locale.ts'
 import { For, Show } from 'solid-js'
-import { EyeIcon } from '@/components/icons.tsx'
+import { EyeIcon, SearchIcon } from '@/components/icons.tsx'
 import { locale, translate as t } from '@/i18n/locale.ts'
 import { cx } from '@/lib/cva'
 import { formatNumber } from '@/lib/format.ts'
@@ -18,7 +18,7 @@ const LAYOUTS: { id: LedgerLayout; label: MessageKey; testId: string }[] = [
   { id: 'lanes', label: 'ledger.layoutLanes', testId: 'layout-lanes' },
 ]
 
-/** 42 px bar over the ledger: kind chips, the layout toggle, dim-hidden, and (on live hosts) Live/Paused. */
+/** The toolbar wraps as a group when the inspector leaves little room for the ledger. */
 export function LedgerToolbar(props: {
   filter: LedgerFilter
   onFilter: (filter: LedgerFilter) => void
@@ -27,6 +27,8 @@ export function LedgerToolbar(props: {
   onLayout: (layout: LedgerLayout) => void
   dim: boolean
   onDim: (dim: boolean) => void
+  finding: boolean
+  onFind: () => void
   follow?: {
     following: boolean
     error?: string
@@ -38,7 +40,7 @@ export function LedgerToolbar(props: {
   return (
     <div
       class={cx(
-        'flex min-h-[42px] shrink-0 flex-wrap items-center justify-between border-b border-border py-1',
+        '@container flex min-h-[42px] shrink-0 flex-wrap items-center justify-between border-b border-border py-1',
         props.embedded ? 'gap-x-2 gap-y-1 px-4' : 'gap-x-3 gap-y-1 pr-4 pl-5',
       )}
     >
@@ -71,6 +73,21 @@ export function LedgerToolbar(props: {
         </For>
       </div>
       <div class={cx('flex items-center', props.embedded ? 'gap-1.5' : 'gap-2')}>
+        <button
+          type="button"
+          class="flex h-[28px] items-center gap-1.5 rounded-[7px] border border-input px-2 text-muted-foreground hover:bg-accent hover:text-foreground"
+          aria-label={t('find.label')}
+          aria-keyshortcuts="/"
+          aria-expanded={props.finding}
+          title={t('find.label')}
+          data-testid="find-in-session"
+          onClick={props.onFind}
+        >
+          <SearchIcon />
+          <kbd class="font-mono text-[11px]" aria-hidden="true">
+            /
+          </kbd>
+        </button>
         <div class="flex items-center gap-1" role="radiogroup" aria-label={t('ledger.layoutLabel')}>
           <For each={LAYOUTS}>
             {item => (
@@ -96,7 +113,8 @@ export function LedgerToolbar(props: {
         <button
           type="button"
           aria-pressed={props.dim}
-          title={props.embedded ? t('ledger.dimHidden') : undefined}
+          title={t('ledger.dimHidden')}
+          aria-label={t('ledger.dimHidden')}
           class={cx(
             'flex items-center rounded-[7px] border px-2 py-1 text-[12.5px] whitespace-nowrap',
             props.embedded ? 'gap-1.5' : 'gap-2',
@@ -108,7 +126,10 @@ export function LedgerToolbar(props: {
           onClick={() => props.onDim(!props.dim)}
         >
           <EyeIcon />
-          {t(props.embedded ? 'ledger.dimHiddenCompact' : 'ledger.dimHidden')}
+          <span class={props.embedded ? undefined : '@min-[830px]:hidden'}>{t('ledger.dimHiddenCompact')}</span>
+          <Show when={!props.embedded}>
+            <span class="hidden @min-[830px]:inline">{t('ledger.dimHidden')}</span>
+          </Show>
         </button>
         <Show when={props.follow}>
           {follow => (

@@ -1,6 +1,6 @@
 > 中文阅读版。以英文原文 docs/guide/mcp.md 为准。
 
-<!-- source-blob: 72ea90c4a9678aae8bebf8e5ce03777fc3ab05d3 -->
+<!-- source-blob: ef1bbf4322aadddac3cfc02447d782ee9832cc92 -->
 
 # MCP 工具
 
@@ -84,7 +84,7 @@ pnpm approve -g
 | `estela_diff_context` | 对比同一泳道上两个事件之间模型上下文的变化：进入、离开、被压缩的事件、各槽位变化、提示词/工具变化及输入 Token 差值 |
 | `estela_session_cost` | 已记录 Token 的目录价费用（美元）：会话总计、按泳道汇总，以及可选的按轮次或按请求明细，附带未计价原因和价格快照版本 |
 
-只有会话浏览器会搜索回复、推理和工具结果。无论通过 stdio 还是 HTTP，`estela_search_sessions` 都仅搜索标题和你输入的提示词，不触发正文索引，也不返回正文片段。
+可在会话浏览器或[已打开的会话](workspace.zh-CN.md#在会话中查找)中搜索回复、推理和工具结果。无论通过 stdio 还是 HTTP，`estela_search_sessions` 都仅搜索标题和你输入的提示词，不触发正文索引，也不返回正文片段。
 
 每个工具都是只读的，接收带有命名属性的 JSON 对象。典型调用流程：列出或搜索会话，取一个 `traceId`，读取摘要，找到包含失败工具的轮次，列出该轮次的请求，并在失败前的请求处执行重建。
 

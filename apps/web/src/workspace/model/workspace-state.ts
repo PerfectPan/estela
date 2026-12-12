@@ -15,6 +15,8 @@ import {
 } from '@/workspace/model/ledger-model.ts'
 import { costOfEvents, mainAgentId, priceTrace, snapshotPricing } from '@rivus/estela-kernel'
 import { timelineData } from '../timeline/timeline-data.ts'
+import { createEventSearch } from './event-search.ts'
+import { inRange } from './timeline-scale.ts'
 
 function toggled(set: ReadonlySet<string>, id: string): Set<string> {
   const next = new Set(set)
@@ -153,43 +155,6 @@ export function createWorkspaceState(session: () => LoadedSession) {
   /** The request the user picked to compare the selected one with; used while it stays on the selected lane. */
   const [comparePick, setComparePick] = createSignal<string>()
 
-  // Clear or remap selection synchronously when a live update removes a key or reassigns a positional alias on reset.
-  let previousSnapshot: { model: LedgerModel; resetGen: number | undefined } = {
-    model: initialDerived.model,
-    resetGen: initialSession.resetGen,
-  }
-  createComputed(
-    on(
-      derived,
-      next => {
-        const current = next.model
-        const currentResetGen = untrack(session).resetGen
-        const prev = previousSnapshot
-        previousSnapshot = { model: current, resetGen: currentResetGen }
-        const isAppend = currentResetGen !== undefined && currentResetGen === prev.resetGen
-        const key = untrack(selectedKey)
-        if (key !== undefined) {
-          const resolved = isAppend
-            ? keyExistsInModel(current, key)
-              ? key
-              : undefined
-            : reconcileKeyOnReset(prev.model, current, key)
-          if (resolved !== key) {
-            setSelectedKey(resolved)
-          }
-        }
-        const pick = untrack(comparePick)
-        if (pick !== undefined && !isAppend && EVENT_ALIAS_RE.test(pick)) {
-          const resolvedPick = remapEventAlias(prev.model, current, pick)
-          if (resolvedPick !== pick) {
-            setComparePick(resolvedPick)
-          }
-        }
-      },
-      { defer: true },
-    ),
-  )
-
   const rows = createMemo(() => {
     const current = model()
     const view = {
@@ -230,18 +195,20 @@ export function createWorkspaceState(session: () => LoadedSession) {
     if (!place) {
       return
     }
-    const laneId = current.byId.get(eventId)?.agentId ?? mainAgentId(current.trace)
-    const closed = new Set(collapsed())
-    closed.delete(place.turnId)
-    closed.delete(`l:${laneId}`)
-    setCollapsed(closed)
-    const open = new Set(expanded())
-    for (const parent of place.parents) {
-      if (parent !== key) {
-        open.add(parent)
-      }
+    const entry = key && current.entries.get(key)
+    const primary = entry && 'eventId' in entry ? entry.eventId : undefined
+    const laneId = current.byId.get(primary ?? eventId)?.agentId ?? mainAgentId(current.trace)
+    const laneKey = `l:${laneId}`
+    if (collapsed().has(place.turnId) || collapsed().has(laneKey)) {
+      const closed = new Set(collapsed())
+      closed.delete(place.turnId)
+      closed.delete(laneKey)
+      setCollapsed(closed)
     }
-    setExpanded(open)
+    const parents = place.parents.filter(parent => parent !== key && !expanded().has(parent))
+    if (parents.length) {
+      setExpanded(new Set([...expanded(), ...parents]))
+    }
   }
 
   /** Preserve the selected event when its containing row changes between layouts. */
@@ -272,7 +239,7 @@ export function createWorkspaceState(session: () => LoadedSession) {
     })
   }
 
-  /** Select an event from outside the ledger (a timeline bar): open what hides it, and drop filters that exclude it. */
+  /** Reveal the event itself, even when a paired result or a child keeps its row in the range. */
   function reveal(eventId: string): void {
     const current = model()
     const place = current.locate.get(eventId)
@@ -282,15 +249,17 @@ export function createWorkspaceState(session: () => LoadedSession) {
     batch(() => {
       const key = selectionFor(eventId)
       openContainers(eventId, key)
-      const entry = key ? current.entries.get(key) : undefined
+      const row = key ? current.entries.get(key) : undefined
+      const entry = row?.type === 'subagent' && row.eventId ? current.entries.get(`e:${row.eventId}`) : row
       if (
-        entry
-        && !entryMatches(entry, current, {
-          collapsed: collapsed(),
-          expanded: expanded(),
-          filter: filter(),
-          range: range(),
-        })
+        !inRange(current.byId.get(eventId)!.ts, range())
+        || (entry
+          && !entryMatches(entry, current, {
+            collapsed: collapsed(),
+            expanded: expanded(),
+            filter: filter(),
+            range: range(),
+          }))
       ) {
         setFilter('all')
         setRange(undefined)
@@ -299,6 +268,59 @@ export function createWorkspaceState(session: () => LoadedSession) {
       setRevealCount(count => count + 1)
     })
   }
+
+  /** Calls and results share a ledger row, but a result (including an orphan) belongs on Output. */
+  function revealMatch(event: TraceEvent): void {
+    batch(() => {
+      reveal(event.id)
+      setTab(event.kind === 'tool_result' ? 'output' : 'input')
+    })
+  }
+
+  const search = createEventSearch(model, () => session().resetGen, revealMatch)
+
+  // Clear or remap selection synchronously when a live update removes a key or reassigns a positional alias on reset.
+  let previousSnapshot: { model: LedgerModel; resetGen: number | undefined } = {
+    model: initialDerived.model,
+    resetGen: initialSession.resetGen,
+  }
+  createComputed(
+    on(
+      derived,
+      next => {
+        const current = next.model
+        const currentResetGen = untrack(session).resetGen
+        const prev = previousSnapshot
+        previousSnapshot = { model: current, resetGen: currentResetGen }
+        const isAppend = currentResetGen !== undefined && currentResetGen === prev.resetGen
+        if (!isAppend) {
+          search.setCursor(id => {
+            const nextId = id && EVENT_ALIAS_RE.test(id) ? remapEventAlias(prev.model, current, id) : id
+            return search.matchFor(nextId)?.event.id
+          })
+        }
+        const key = untrack(selectedKey)
+        if (key !== undefined) {
+          const resolved = isAppend
+            ? keyExistsInModel(current, key)
+              ? key
+              : undefined
+            : reconcileKeyOnReset(prev.model, current, key)
+          if (resolved !== key) {
+            setSelectedKey(resolved)
+          }
+        }
+        const pick = untrack(comparePick)
+        if (pick !== undefined && !isAppend && EVENT_ALIAS_RE.test(pick)) {
+          const resolvedPick = remapEventAlias(prev.model, current, pick)
+          if (resolvedPick !== pick) {
+            setComparePick(resolvedPick)
+          }
+        }
+      },
+      { defer: true },
+    ),
+  )
 
   /** Compare the selected request with `eventId` (a timeline Shift-click or a quick pick) and show the diff. */
   function compareWith(eventId: string | undefined): void {
@@ -336,6 +358,8 @@ export function createWorkspaceState(session: () => LoadedSession) {
     selectedEntry,
     selectedEventId,
     reveal,
+    revealMatch,
+    search,
     tab,
     setTab,
     comparePick,

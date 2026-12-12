@@ -3,12 +3,13 @@ import type { FollowControl } from '../model/load-session.ts'
 import type { WorkspaceState } from '../model/workspace-state.ts'
 import type { RowContext } from './row-frame.tsx'
 import { createVirtualizer } from '@tanstack/solid-virtual'
-import { For, Show, createEffect, createMemo, on, onMount, untrack } from 'solid-js'
+import { For, Show, createEffect, createMemo, createSignal, on, onMount, untrack } from 'solid-js'
 import { translate as t } from '@/i18n/locale.ts'
 import { cx } from '@/lib/cva'
 import { anchorIndex, moveSelection } from '@/workspace/model/ledger-model.ts'
 import { LedgerToolbar } from './ledger-toolbar.tsx'
 import { LedgerRowBody } from './ledger-row-body.tsx'
+import { SearchBar } from './search-bar.tsx'
 
 /** Rows drawn above and below the viewport. With 36 px rows the DOM holds about 40 rows (S8: under 100). */
 const OVERSCAN = 10
@@ -32,6 +33,18 @@ function isAtBottom(element: HTMLElement): boolean {
 export function Ledger(props: { state: WorkspaceState; start: number; follow?: FollowControl; embedded?: boolean }) {
   let scroller: HTMLDivElement | undefined
   const state = props.state
+  const [finding, setFinding] = createSignal(false)
+  let searchInput: HTMLInputElement | undefined
+  function find(): void {
+    setFinding(true)
+    searchInput?.focus()
+    searchInput?.select()
+  }
+  function closeSearch(): void {
+    state.search.setQuery('')
+    setFinding(false)
+    scroller?.focus()
+  }
   const rows = state.rows
   const ctx = createMemo((): RowContext => ({
     model: state.model(),
@@ -196,9 +209,20 @@ export function Ledger(props: { state: WorkspaceState; start: number; follow?: F
         onLayout={state.setLayout}
         dim={state.dim()}
         onDim={state.setDim}
+        finding={finding()}
+        onFind={find}
         follow={followToolbar()}
         embedded={props.embedded}
       />
+      <Show when={finding()}>
+        <SearchBar
+          state={state}
+          onClose={closeSearch}
+          input={element => {
+            searchInput = element
+          }}
+        />
+      </Show>
       <div
         ref={element => {
           scroller = element

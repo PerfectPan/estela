@@ -31,6 +31,7 @@ export {
   type ToolsDiff,
 } from './context/diff.ts'
 export { fold, summaryOf, type TraceFold } from './projection/fold.ts'
+export { eventMatcher } from './projection/event-search.ts'
 export { isCanonicalTraceFile } from './trace/load.ts'
 export { mainAgentId } from './trace/lanes.ts'
 export {

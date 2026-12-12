@@ -29,13 +29,15 @@ The cache keeps the first 256 eligible nonempty events in log order, up to 8 KiB
 
 Use `estela --no-content-index` to skip indexing and searching this text while keeping title and prompt search. `--no-index` skips the entire index, even with `--content-index`. Neither option erases an existing cache.
 
-To remove the cache, stop Estela and delete its cache directory. The next indexed start rebuilds the summaries. A browser search rebuilds the event text.
+To remove the cache, stop Estela and delete its cache directory. The next indexed start rebuilds the summaries. A search in the session browser rebuilds the event text.
 
 ```sh
 rm -rf "${XDG_CACHE_HOME:-$HOME/.cache}/rivus-estela"
 ```
 
-With `--no-index` Estela computes summaries on every start and searches only titles and first prompts in memory.
+With `--no-index` Estela computes summaries on every start. The session browser searches only titles and first prompts in memory.
+
+[Find in session](workspace.md#find-in-session) works with either flag. It searches the view already in the browser, with the same redaction as that view. Estela keeps the query in memory and leaves it out of the URL, the index and exported reports.
 
 ## What redaction covers
 

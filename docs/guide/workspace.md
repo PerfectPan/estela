@@ -39,6 +39,19 @@ The ledger lists the events. The chips at the top show all events, only requests
 
 "Dim events hidden from the model" greys out events a compaction removed. A compaction is its own row, with the tokens before and after it and how many events it removed. On live hosts (the local dev server and `@rivus/dsh-estela`), the **Live** / **Paused** button beside it controls [live follow](#live-follow); static reports omit it.
 
+## Find in session
+
+Press `/` outside a text field or click the magnifying glass above the ledger. In an embedded workspace, focus the workspace first. `Cmd+F` and `Ctrl+F` still belong to the browser.
+
+Type a literal substring, such as `[error]` or a tool name. Search ignores case and counts each matching event once, in log order, even if the text occurs several times. It covers all turns and agents, including collapsed groups and events hidden from the model by compaction. It searches prompts, replies, reasoning unless marked redacted, tool names, arguments and outputs, compaction summaries, and recorded fields such as the model and stop reason.
+
+- Typing updates the count without changing your selection. The **Matches** row on the timeline marks events with a recorded time. Nearby marks can overlap.
+- Press `Enter` for the next match or `Shift+Enter` for the previous one, or use the arrow buttons. Navigation wraps at either end. A counter such as **2 / 5** shows your position, and a dot marks the current match on the timeline.
+- A jump expands the groups that hide the event and clears the filter and time range if they exclude it. The ledger scrolls to the row. The inspector highlights the match in **Output** for a tool result and **Input** otherwise. A call and its result can count as two matches on the same row.
+- Press `Escape` in the search bar to clear the query, close the bar and return focus to the ledger. The selected event stays open.
+
+Search uses only the text in the loaded view. A notice appears if the view shortened any events. Omitted text stays outside the search even when the inspector loads a full event. Search does not read **Raw** or use the [session index](privacy.md#the-session-index). It works offline in a [report](exports.md#report). During [live follow](#live-follow), new matches update the count without jumping to them.
+
 ## Inspector
 
 Selecting an event opens it in the inspector. Its first line shows, for a request, the model, input and output tokens, duration, output speed (when recorded), finish reason, and cost; below it the cost split by token class (see [Cost](#cost)). The tabs:

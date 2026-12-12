@@ -2,7 +2,7 @@ import type { Trace } from '@rivus/estela-schema'
 import type { LoadedSession } from './load-session.ts'
 import { createRoot, createSignal } from 'solid-js'
 import { describe, expect, it } from 'vite-plus/test'
-import { sample } from '../../../test/support/ledger-trace.ts'
+import { event, sample } from '../../../test/support/ledger-trace.ts'
 import { createWorkspaceState, type WorkspaceState } from './workspace-state.ts'
 
 function sessionOf(trace = sample(), summary = {}, traceId = 't'): LoadedSession {
@@ -52,6 +52,107 @@ describe('setLayout', () => {
       state.setSelectedKey('l:main')
       state.setLayout('turns')
       expect(state.selectedKey()).toBeUndefined()
+    })
+  })
+})
+
+describe('find in session', () => {
+  it('reveals results through collapsed turns, hooks and both subagent layouts, keeping filters that pass', () => {
+    withState(state => {
+      const { search } = state
+      state.toggleTurn('t0')
+      state.setFilter('tools')
+      state.setRange({ from: 10000, to: 12000 })
+      search.setQuery('found')
+      expect(search.matches().map(hit => hit.event.id)).toEqual(['s2'])
+      expect(state.selectedKey()).toBeUndefined()
+      expect(state.filter()).toBe('tools')
+      expect(state.range()).toBeDefined()
+      search.jump(1)
+      expect(state.selectedKey()).toBe('e:s2')
+      expect(state.collapsed().has('t0')).toBe(false)
+      expect(state.expanded().has('s:t0:sub')).toBe(true)
+      expect(state.filter()).toBe('all')
+      expect(state.range()).toBeUndefined()
+      expect(state.rows().some(row => row.key === 'e:s2')).toBe(true)
+
+      state.setLayout('lanes')
+      state.toggleLane('sub')
+      search.jump(-1)
+      expect(state.rows().some(row => row.key === 'e:s2')).toBe(true)
+      expect(state.revealCount()).toBe(2)
+      state.toggleLane('main')
+      search.setQuery('hook_success')
+      search.jump(-1)
+      expect(state.selectedKey()).toBe('e:h2')
+      expect(state.rows().some(row => row.key === 'e:h2')).toBe(true)
+      state.setFilter('failures')
+      state.setRange({ from: 1000, to: 3000 })
+      search.setQuery('bash')
+      search.jump(1)
+      expect(state.selectedKey()).toBe('e:c1')
+      expect(state.filter()).toBe('failures')
+      expect(state.range()).toEqual({ from: 1000, to: 3000 })
+    })
+  })
+
+  it('counts events once, distinguishes both sides of a row and wraps through an orphan result', () => {
+    withState((state, setSession) => {
+      const trace = sample()
+      trace.events = [
+        event({ id: 'call', kind: 'tool_call', payload: { name: 'Log', callId: 'c', args: 'log log' } }),
+        event({ id: 'out', kind: 'tool_result', payload: { callId: 'c', output: ['Log 1', 'Log 2'] } }),
+        event({ id: 'orphan', kind: 'tool_result', payload: { callId: 'd', output: 'Log 3' } }),
+      ]
+      setSession(sessionOf(trace))
+      const { search } = state
+      state.setTab('raw')
+      search.setQuery('LOG')
+      expect(search.matches()).toHaveLength(3)
+      expect(search.index()).toBe(-1)
+      const jump = (step: 1 | -1) => {
+        search.jump(step)
+        return [search.index(), state.selectedKey(), state.tab()]
+      }
+      expect(jump(1)).toEqual([0, 'e:call', 'input'])
+      const callTime = trace.events[0]!.ts
+      state.setRange({ from: callTime, to: callTime })
+      expect(jump(1)).toEqual([1, 'e:call', 'output'])
+      expect(state.range()).toBeUndefined()
+      expect(jump(1)).toEqual([2, 'e:orphan', 'output'])
+      expect(jump(1)).toEqual([0, 'e:call', 'input'])
+      expect(jump(-1)).toEqual([2, 'e:orphan', 'output'])
+      search.setQuery('absent')
+      expect(jump(1)).toEqual([-1, 'e:orphan', 'output'])
+      search.setQuery('')
+      expect(search.current()).toBeUndefined()
+      expect(state.revealCount()).toBe(5)
+    })
+  })
+
+  it('adds matches without jumping, drops obsolete ids and rebuilds after a same-length reset', () => {
+    withState((state, setSession) => {
+      const trace = sample()
+      const { search } = state
+      setSession({ ...sessionOf(trace), resetGen: 1 })
+      search.setQuery('found')
+      search.jump(1)
+      state.setTab('model')
+      const after = [...trace.events, event({ id: 'new', kind: 'assistant', payload: { text: 'Found more' } })]
+      setSession({ ...sessionOf({ ...trace, events: after }), resetGen: 1 })
+      expect(search.matches().map(hit => hit.event.id)).toEqual(['s2', 'new'])
+      expect(search.index()).toBe(0)
+      expect(state.revealCount()).toBe(1)
+      expect(state.selectedKey()).toBe('e:s2')
+      expect(state.tab()).toBe('model')
+      const rewritten = after.map(item =>
+        item.id === 's2' ? event({ id: 's2', kind: 'assistant', payload: { text: 'replacement' } }) : item,
+      )
+      setSession({ ...sessionOf({ ...trace, events: rewritten }), resetGen: 2 })
+      expect(search.matches().map(hit => hit.event.id)).toEqual(['new'])
+      expect(search.index()).toBe(-1)
+      search.jump(1)
+      expect(state.selectedKey()).toBe('e:new')
     })
   })
 })
@@ -134,22 +235,27 @@ describe('reactive session updates', () => {
     }
     const traceRewritten: Trace = {
       ...traceV1,
-      events: [aliasedEvent('@e0', 0, 500, 100, 'different-record')],
+      events: [traceShifted.events[0]!, aliasedEvent('@e1', 1, 1000, 0, 'different original')],
     }
 
     createRoot(dispose => {
       try {
         const [session, setSession] = createSignal<LoadedSession>({ ...sessionOf(traceV1), resetGen: 1 })
         const state = createWorkspaceState(session)
-        state.setSelectedKey('e:@e0')
+        state.search.setQuery('original')
+        state.search.jump(1)
+        expect(state.selectedKey()).toBe('e:@e0')
 
         // Inserting a new unsafe-ID event ahead of `@e0` shifts the original to `@e1` -> remaps cleanly.
         setSession({ ...sessionOf(traceShifted), resetGen: 2 })
         expect(state.selectedKey()).toBe('e:@e1')
+        expect(state.search.current()?.event.id).toBe('@e1')
 
         // Replacing the record entirely clears the alias selection instead of jumping to another event.
         setSession({ ...sessionOf(traceRewritten), resetGen: 3 })
         expect(state.selectedKey()).toBeUndefined()
+        expect(state.search.matches()).toHaveLength(1)
+        expect(state.search.current()).toBeUndefined()
       } finally {
         dispose()
       }

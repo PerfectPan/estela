@@ -22,6 +22,8 @@ In the workspace, "Export report" writes the same file into a new directory `est
 
 The report is the session's workspace as one static page. It opens from disk (`file://`) in a browser with no server and no network: the data, script, styles, and fonts are inside the file. It has the timeline, ledger, Model saw, Compare, and cost, in the language that was active when it was exported (the browser's language for `build`), with the language and theme switches.
 
+[Find in session](workspace.md#find-in-session) works offline across the view of every event, including those without an original record in the report. It skips text omitted from the view.
+
 What the report holds:
 
 - every event, with long texts shortened as in the workspace view;

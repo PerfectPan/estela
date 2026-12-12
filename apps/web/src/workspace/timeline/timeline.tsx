@@ -1,5 +1,6 @@
 import type { LaneDraw, TimelineData } from './timeline-data.ts'
 import type { TimeRange } from '@/workspace/model/timeline-scale.ts'
+import type { WorkspaceState } from '../model/workspace-state.ts'
 import { For, Show, createMemo, createSignal, onCleanup, onMount } from 'solid-js'
 import { translate as t } from '@/i18n/locale.ts'
 import { fitMeasured, measureText } from '@/workspace/timeline/measure-text.ts'
@@ -20,6 +21,7 @@ import { TimelineAxis } from './timeline-axis.tsx'
 import { SubLane } from './sub-lane.tsx'
 import { TimelineHeader } from './timeline-header.tsx'
 import { BrushHandle, type Edge } from './brush-handle.tsx'
+import { SearchMarks } from './search-marks.tsx'
 
 /** Lane labels are 12 px in the UI font, read from the mounted element so a shadow root ignores `document.body`. */
 function labelFont(element?: Element): string {
@@ -54,6 +56,7 @@ const CLICK_PX = 3
  */
 export function Timeline(props: {
   data: TimelineData
+  search: WorkspaceState['search']
   range?: TimeRange
   onRange: (range: TimeRange | undefined) => void
   count: number
@@ -91,7 +94,8 @@ export function Timeline(props: {
   const scale = createMemo(() => makeScale(props.data.start, props.data.end, plotStart(), width() - LAYOUT.right))
   const extra = () => props.data.subs.length - subs().length
   const bottom = createMemo(() => axisTop(subs().length, extra() > 0))
-  const height = () => bottom() + 22
+  const axis = () => bottom() + (props.search.pattern() ? 18 : 0)
+  const height = () => axis() + 22
   const range = () => (isFullRange(props.range, scale()) ? undefined : props.range)
   const edges = () => range() ?? { from: scale().start, to: scale().end }
   const compactions = createMemo(() =>
@@ -301,7 +305,10 @@ export function Timeline(props: {
               {t('timeline.moreLanes', { count: extra() })}
             </text>
           </Show>
-          <TimelineAxis scale={scale()} top={bottom()} />
+          <Show when={props.search.pattern()}>
+            <SearchMarks search={props.search} scale={scale()} top={bottom()} />
+          </Show>
+          <TimelineAxis scale={scale()} top={axis()} />
           <rect
             x={scale().x0}
             y="0"

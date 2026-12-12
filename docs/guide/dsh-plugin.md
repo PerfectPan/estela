@@ -24,6 +24,7 @@ When you select the **Estela** tab on a conversation in `dsh web`, the View show
 - A **Go to events** button (`⌘K` / `Ctrl+K`) that moves focus to the event ledger; the arrow keys then move between events.
 - Timeline of requests, lanes, and compactions.
 - Event ledger (by turn or by agent).
+- [Find in session](workspace.md#find-in-session) across the loaded events. Click the magnifying glass or press `/` with focus inside Estela. The shortcut leaves the dsh composer alone.
 - Inspector with **Input**, **Output**, **Model saw** (the reconstructed context the model received), **Compare** (context diff between two requests of one lane, including events hidden by compaction), and **Raw**.
 
 Missing data is never estimated or invented.

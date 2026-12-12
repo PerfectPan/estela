@@ -80,7 +80,7 @@ Without pnpm, or on an older pnpm version, copy the `skills/estela` folder from 
 | `estela_diff_context` | What changed in the model's context between two events on the same lane: entered, left, compacted events, per-slot changes, prompt/tool changes, and input token delta |
 | `estela_session_cost` | List-price USD cost of recorded tokens: session total, per-lane totals, and optional per-turn or per-request breakdown with unpriced reasons and price snapshot version |
 
-Only the session browser searches replies, reasoning and tool results. `estela_search_sessions` searches titles and your own prompts over both stdio and HTTP. It never triggers event indexing or returns excerpts.
+You can search replies, reasoning and tool results in the session browser and [inside an open session](workspace.md#find-in-session). `estela_search_sessions` searches titles and your own prompts over both stdio and HTTP. It never triggers event indexing or returns excerpts.
 
 Every tool is read-only and takes a JSON object with named properties. A typical walk: list or search sessions, take a `traceId`, read the summary, find the turn with a failed tool, list that turn's requests, and reconstruct at the request before the failure.
 

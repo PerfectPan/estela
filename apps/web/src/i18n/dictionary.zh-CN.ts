@@ -140,6 +140,17 @@ export const zhCN = {
     cappedNotice: '为了让视图保持在 12 MB 以内，长文本被截短到 {{ count }} 个字符。选中事件即可加载完整文本。',
     overBudget: '即使使用最短的文本长度，这个会话仍超过 12 MB 的视图预算，页面可能较慢。',
   },
+  find: {
+    label: '在会话中查找',
+    matches: '匹配事件',
+    count: '{{ count }} 个匹配事件',
+    countOne: '1 个匹配事件',
+    progress: '{{ index }} / {{ count }}',
+    previous: '上一个匹配事件',
+    next: '下一个匹配事件',
+    close: '关闭搜索',
+    shortened: '部分事件已截短，搜索不包含省略的文本。',
+  },
   timeline: {
     title: '时间线',
     label:

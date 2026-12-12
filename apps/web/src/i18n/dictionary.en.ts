@@ -111,6 +111,17 @@ export const en = {
     overBudget:
       'This session is larger than the 12 MB view budget even with the shortest text, so the page may be slow.',
   },
+  find: {
+    label: 'Find in session',
+    matches: 'Matches',
+    count: '{{ count }} matches',
+    countOne: '1 match',
+    progress: '{{ index }} / {{ count }}',
+    previous: 'Previous match',
+    next: 'Next match',
+    close: 'Close search',
+    shortened: 'Some events are shortened. Search skips the omitted text.',
+  },
   timeline: {
     title: 'Timeline',
     label:
