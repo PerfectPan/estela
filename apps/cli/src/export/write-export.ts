@@ -248,19 +248,15 @@ export async function writeExplicitTarget(
 }
 
 /**
- * How one projection reaches its file. OTLP is redacted and serialized as it is written, piece by piece: its
- * document grows to several times the session, past what one string can hold. ATIF is one string, made before the
- * file is opened.
+ * How one projection reaches its file. Both ATIF and OTLP are redacted and serialized as they are written, piece by
+ * piece: an aggregate document can grow past what one V8 string can hold, and redacting per object avoids cloning the
+ * whole projection tree in memory.
  */
-function writerOf(value: unknown, format: ExportFormat, redaction: HomeRedaction | undefined): ExportWriter {
-  if (format === 'otlp') {
-    return async handle => {
-      await writeJson(handle, value, { redaction })
-      await handle.writeFile('\n', 'utf8')
-    }
+function writerOf(value: unknown, redaction: HomeRedaction | undefined): ExportWriter {
+  return async handle => {
+    await writeJson(handle, value, { redaction })
+    await handle.writeFile('\n', 'utf8')
   }
-  const payload = `${JSON.stringify(redaction === undefined ? value : redaction.value(value), null, 2)}\n`
-  return handle => handle.writeFile(payload, 'utf8')
 }
 
 /**
@@ -278,7 +274,7 @@ export async function writeExport(
   const value = exportOf(trace, format)
   // The server's redaction: it keeps every value of object keys that redact to the same text, as in a tool call's arguments.
   const redaction = redacts ? homeRedaction(home) : undefined
-  const write = writerOf(value, format, redaction)
+  const write = writerOf(value, redaction)
   if (outFile === undefined) {
     const written = await writeDefaultUnique(trace.session.id, format, home, write)
     return redactText(written, { home })

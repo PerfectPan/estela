@@ -58,14 +58,23 @@ estela export-otlp <session> --out session.otlp.json
 
 Writes one OTLP/JSON `ExportTraceServiceRequest` (default name `estela-<id>.otlp.json`, with `<id>` as for ATIF). The spans carry the OpenTelemetry GenAI attributes of `gen-ai-dev/1.42.0-dev`: one `invoke_agent` span per agent lane, one `chat` span per model request with its usage and the messages the model saw, and one `execute_tool` span per tool call. Requests and tool calls a compaction later removed keep their spans; they are left out of the messages of the requests after the compaction. The OTLP export is experimental: the GenAI conventions have no release yet, so attribute names can change when Estela moves to a newer version. It carries no cost, because those conventions define no cost attribute.
 
-Post the file to a backend yourself; Estela sends nothing. Langfuse accepts OTLP/JSON as it is:
+Post the file to a backend yourself; Estela sends nothing. Langfuse and LangSmith accept OTLP/JSON as it is:
 
 ```sh
+# Langfuse
 curl -H "Content-Type: application/json" -u "$LANGFUSE_PUBLIC_KEY:$LANGFUSE_SECRET_KEY" \
   --data-binary @session.otlp.json https://cloud.langfuse.com/api/public/otel/v1/traces
+
+# LangSmith
+curl -H "Content-Type: application/json" \
+  -H "x-api-key: $LANGSMITH_API_KEY" \
+  -H "Langsmith-Project: default" \
+  --data-binary @session.otlp.json https://api.smith.langchain.com/otel/v1/traces
 ```
 
-LangSmith and Phoenix take OTLP/protobuf. Convert the file once with this script, saved as `otlp-to-pb.py`. OTLP/JSON writes trace and span ids as hex, while protobuf's JSON reader expects base64, so the script converts the ids first:
+The `Langsmith-Project` header is optional and selects the target project. LangSmith also accepts OTLP/protobuf on the same endpoint, and rejects spans whose `startTimeUnixNano` is outside ±24 hours of the current time (`HTTP 422`), so only recent sessions ingest as-is.
+
+Phoenix takes OTLP/protobuf (and LangSmith accepts it too). Convert the file once with this script, saved as `otlp-to-pb.py`. OTLP/JSON writes trace and span ids as hex, while protobuf's JSON reader expects base64, so the script converts the ids first:
 
 ```python
 import base64, json, sys
@@ -85,7 +94,7 @@ uv run --with opentelemetry-proto python otlp-to-pb.py session.otlp.json > sessi
 curl -H "Content-Type: application/x-protobuf" --data-binary @session.otlp.pb http://localhost:6006/v1/traces
 ```
 
-The last line posts to a local Phoenix; for LangSmith, use its OTLP endpoint and API key header as its documentation describes. These recipes produce valid requests (16-byte trace ids, 8-byte span ids); ingestion into each backend was not re-tested for this guide.
+The last line posts to a local Phoenix; for LangSmith protobuf, post `session.otlp.pb` to `https://api.smith.langchain.com/otel/v1/traces` with `x-api-key` (and optional `Langsmith-Project`). Both OTLP/JSON and OTLP/protobuf ingestion were verified against LangSmith (`https://api.smith.langchain.com/otel/v1/traces`; see [Export formats](../reference/export-formats.md#checks) for what it maps). The Langfuse and Phoenix recipes produce valid requests (16-byte trace ids, 8-byte span ids) and were not re-tested against live instances for this guide.
 
 ## Redaction of exports
 

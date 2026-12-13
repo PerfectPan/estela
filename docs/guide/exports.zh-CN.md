@@ -1,6 +1,6 @@
 > 中文阅读版。以英文原文 docs/guide/exports.md 为准。
 
-<!-- source-blob: 5ed3528be0c25f1bebd12cf3df662239bb1149f3 -->
+<!-- source-blob: afc323efa0c384c6120589bd22367e0428a8c76e -->
 
 # 报告与导出
 
@@ -62,14 +62,23 @@ estela export-otlp <session> --out session.otlp.json
 
 写出一份 OTLP/JSON `ExportTraceServiceRequest`（默认文件名为 `estela-<id>.otlp.json`，`<id>` 与 ATIF 相同）。其中的 span 携带 `gen-ai-dev/1.42.0-dev` 的 OpenTelemetry GenAI 属性：每条代理泳道一个 `invoke_agent` span、每次模型请求一个 `chat` span（含其用量和模型所见的消息），以及每次工具调用一个 `execute_tool` span。之后被上下文压缩移除的请求和工具调用仍保留各自的 span，但不再出现在压缩后各请求的消息列表中。OTLP 导出处于实验阶段：GenAI 语义约定尚未发布正式版，因此当 Estela 升级到更新版本时，属性名称可能会发生变化。由于这些约定未定义费用属性，该导出不包含费用信息。
 
-需由你自行将文件发送到后端；Estela 不发送任何数据。Langfuse 可直接接收 OTLP/JSON：
+需由你自行将文件发送到后端；Estela 不发送任何数据。Langfuse 和 LangSmith 可直接接收 OTLP/JSON：
 
 ```sh
+# Langfuse
 curl -H "Content-Type: application/json" -u "$LANGFUSE_PUBLIC_KEY:$LANGFUSE_SECRET_KEY" \
   --data-binary @session.otlp.json https://cloud.langfuse.com/api/public/otel/v1/traces
+
+# LangSmith
+curl -H "Content-Type: application/json" \
+  -H "x-api-key: $LANGSMITH_API_KEY" \
+  -H "Langsmith-Project: default" \
+  --data-binary @session.otlp.json https://api.smith.langchain.com/otel/v1/traces
 ```
 
-LangSmith 和 Phoenix 接收 OTLP/protobuf。可使用保存为 `otlp-to-pb.py` 的以下脚本将文件转换一次。OTLP/JSON 将 trace id 和 span id 写作十六进制字符串，而 protobuf 的 JSON 读取器要求 base64，因此脚本会先转换这些 id：
+`Langsmith-Project` 请求头为可选，用于指定目标项目。LangSmith 在同一端点上也接收 OTLP/protobuf，并且会拒绝 `startTimeUnixNano` 超出当前时间 ±24 小时的 span（`HTTP 422`），因此只有近期会话可直接原样导入。
+
+Phoenix 接收 OTLP/protobuf（LangSmith 同样支持）。可使用保存为 `otlp-to-pb.py` 的以下脚本将文件转换一次。OTLP/JSON 将 trace id 和 span id 写作十六进制字符串，而 protobuf 的 JSON 读取器要求 base64，因此脚本会先转换这些 id：
 
 ```python
 import base64, json, sys
@@ -89,7 +98,7 @@ uv run --with opentelemetry-proto python otlp-to-pb.py session.otlp.json > sessi
 curl -H "Content-Type: application/x-protobuf" --data-binary @session.otlp.pb http://localhost:6006/v1/traces
 ```
 
-最后一行将数据发送到本地 Phoenix；对于 LangSmith，请按其文档说明使用对应的 OTLP 端点和 API 密钥请求头。这些步骤生成有效请求（16 字节 trace id、8 字节 span id）；本指南编写时未重新测试向各后端的写入。
+最后一行将数据发送到本地 Phoenix；若向 LangSmith 发送 protobuf，可将 `session.otlp.pb` 配合 `x-api-key`（以及可选的 `Langsmith-Project`）发送到 `https://api.smith.langchain.com/otel/v1/traces`。向 LangSmith（`https://api.smith.langchain.com/otel/v1/traces`）的 OTLP/JSON 与 OTLP/protobuf 导入均已实测验证（具体映射情况见[导出格式](../reference/export-formats.zh-CN.md#检查)）。Langfuse 和 Phoenix 的命令生成有效请求（16 字节 trace id、8 字节 span id），本指南编写时未针对它们的在线实例重新测试。
 
 ## 导出文件的脱敏
 
