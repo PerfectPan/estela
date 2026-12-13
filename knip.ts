@@ -50,6 +50,7 @@ const config = {
       entry: [
         'src/host/index.ts!',
         'src/client/index.ts!',
+        'src/report-shell/main.ts!',
         'src/contract/channel.ts!',
         'scripts/capture-screenshots.ts',
       ],

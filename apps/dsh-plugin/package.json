@@ -26,6 +26,7 @@
   "files": [
     "dist/host.mjs",
     "dist/client.js",
+    "dist/report-shell.html",
     "cordis.patch.yml",
     "dist/THIRD-PARTY-NOTICES.txt",
     "assets",
@@ -51,7 +52,7 @@
     }
   },
   "scripts": {
-    "build": "vp pack 2>&1 && node scripts/build-client.mjs",
+    "build": "vp pack 2>&1 && node scripts/build-client.mjs && node scripts/build-report-shell.mjs",
     "lint": "vp lint src test scripts vite.config.ts 2>&1",
     "test": "vp test 2>&1",
     "test:smoke": "ESTELA_DSH_SMOKE=1 vp test run 2>&1",

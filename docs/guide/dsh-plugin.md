@@ -21,6 +21,7 @@ Only the `web` profile is supported; dsh Desktop and the TUI profile are not sup
 When you select the **Estela** tab on a conversation in `dsh web`, the View shows the workspace for that session — the same content the `estela` command line shows for the same log file:
 
 - One row of session numbers above the timeline: duration, turns, requests, tokens, and list-price cost, plus compactions, subagents, and failed tool calls when the session has any. `dsh` already shows the session title, so the View does not repeat it.
+- An **Export report** button that downloads one self-contained, always-redacted HTML report (`estela-report-<session>.html`) directly through your browser without writing files to disk. The downloaded file opens from `file://` with no server, preserves theme and language switches, timeline, ledger, Model saw, Compare, Bottlenecks, Find in session, and list-price cost, uses system fonts, and holds the originals of up to the first 2,000 events or 20 MB.
 - A **Go to events** button (`⌘K` / `Ctrl+K`) that moves focus to the event ledger; the arrow keys then move between events.
 - Timeline of requests, lanes, and compactions.
 - [Bottlenecks](workspace.md#bottlenecks) in the timeline header. Rank tools, inspect failures and large outputs, or open the request with the highest list cost, token count, or duration. The panel follows live updates and scrolls inside the View.
@@ -34,7 +35,7 @@ The View follows `dsh`'s appearance setting (light, dark, or system) and uses `d
 
 Large sessions follow the same 12 MB view budget as the CLI: long text is shortened to fit, and selecting an event loads its full text. If the view still exceeds 12 MB even at the shortest text length, it still opens with a notice that the page may be slow, and selecting an event still loads its full text.
 
-The plugin focuses on the active conversation: it does not include a session browser, "Export report", or ATIF and OTLP exports. Use the `@rivus/estela` CLI for those. It also adds no separate time view: use `dsh`'s Trajectory view for first-token latency and decode time.
+The plugin focuses on the active conversation: it does not include a session browser, cross-session comparison, or ATIF and OTLP exports. Use the `@rivus/estela` CLI for those. It also adds no separate time view: use `dsh`'s Trajectory view for first-token latency and decode time.
 
 ## A session must have started
 
@@ -55,9 +56,9 @@ The plugin never mixes two states of a log: each update validates its file stamp
 
 Redaction is on by default. Home directory paths and the token patterns listed in [Privacy and redaction](privacy.md#what-redaction-covers) are replaced across the View and in error messages, the same way the `estela` dev server redacts them.
 
-To inspect recorded session text unredacted, start `dsh` with `ESTELA_REDACT=0` in its environment.
+To inspect recorded session text unredacted, start `dsh` with `ESTELA_REDACT=0` in its environment. Exported HTML reports are always redacted, whatever `ESTELA_REDACT` says; session text and file contents remain in the report, so review it before sharing.
 
-The plugin is read-only and writes nothing to disk: not to the session log, not to `dsh` files, and not to Estela's session index.
+The plugin is read-only and writes nothing to disk: not to the session log, not to `dsh` files, not to Estela's session index, and not when exporting a report (the report is sent over `dsh`'s RPC channel and downloaded by the browser).
 
 ## Uninstall
 

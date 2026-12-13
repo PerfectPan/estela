@@ -371,4 +371,117 @@ describe('createEstelaSource', () => {
       vi.unstubAllGlobals()
     }
   })
+
+  it('calls trace/report, triggers a Blob download with the returned filename, and revokes the object URL', async () => {
+    vi.useFakeTimers()
+    const calls: Array<{ channel: string; endpoint: string; payload: unknown }> = []
+    const clicked: Array<{ href: string; download: string }> = []
+    const appended: unknown[] = []
+    let removed = false
+    const fakeAnchor = {
+      href: '',
+      download: '',
+      style: { display: '' },
+      click() {
+        clicked.push({ href: this.href, download: this.download })
+      },
+      remove() {
+        removed = true
+      },
+    }
+    const prevDoc = globalThis.document
+    const createObjectURL = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:estela-report-test')
+    const revokeObjectURL = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+    Object.assign(globalThis, {
+      document: {
+        addEventListener() {},
+        createElement: (tag: string) => {
+          expect(tag).toBe('a')
+          return fakeAnchor
+        },
+        body: {
+          append(node: unknown) {
+            appended.push(node)
+          },
+        },
+      },
+    })
+
+    try {
+      const rpc: ClientRpc = {
+        async call<E extends ChannelEndpoint>(
+          channel: typeof CHANNEL,
+          endpoint: E,
+          payload: ChannelInput<E>,
+        ): Promise<ClientRpcResult<ChannelResult<E>>> {
+          calls.push({ channel, endpoint, payload })
+          return {
+            ok: true,
+            value: {
+              filename: 'estela-report-sess-42.html',
+              html: '<!doctype html><html><body>report</body></html>',
+              truncated: true,
+              events: 2000,
+              total: 2500,
+            } as ChannelResult<E>,
+          }
+        },
+      }
+
+      const source = createEstelaSource(rpc, 'sess-42')
+      const summary = await source.exportReport!('trace-9', 'zh-CN')
+
+      expect(summary).toEqual({
+        filename: 'estela-report-sess-42.html',
+        truncated: true,
+        events: 2000,
+        total: 2500,
+      })
+      expect(calls).toEqual([
+        { channel: CHANNEL, endpoint: 'trace/report', payload: { traceId: 'trace-9', locale: 'zh-CN' } },
+      ])
+      expect(createObjectURL).toHaveBeenCalledTimes(1)
+      const blob = createObjectURL.mock.calls[0]?.[0]
+      expect(blob).toBeInstanceOf(Blob)
+      if (blob instanceof Blob) {
+        expect(blob.type).toBe('text/html;charset=utf-8')
+        expect(await blob.text()).toBe('<!doctype html><html><body>report</body></html>')
+      }
+      expect(appended).toEqual([fakeAnchor])
+      expect(clicked).toEqual([{ href: 'blob:estela-report-test', download: 'estela-report-sess-42.html' }])
+      expect(removed).toBe(true)
+      expect(revokeObjectURL).not.toHaveBeenCalled()
+      vi.advanceTimersByTime(1_000)
+      expect(revokeObjectURL).toHaveBeenCalledWith('blob:estela-report-test')
+    } finally {
+      Object.assign(globalThis, { document: prevDoc })
+      createObjectURL.mockRestore()
+      revokeObjectURL.mockRestore()
+      vi.useRealTimers()
+    }
+  })
+
+  it('rejects exportReport on channel refusals and malformed payloads without creating a blob URL', async () => {
+    const createObjectURL = vi.spyOn(URL, 'createObjectURL')
+    try {
+      const staleRpc: ClientRpc = {
+        async call() {
+          return { ok: false, error: { code: 'estela/stale', message: 'snapshot changed' } }
+        },
+      }
+      await expect(createEstelaSource(staleRpc, 'sess-1').exportReport!('t-1', 'en')).rejects.toBeInstanceOf(StaleError)
+
+      const malformedRpc: ClientRpc = {
+        async call<E extends ChannelEndpoint>(): Promise<ClientRpcResult<ChannelResult<E>>> {
+          return { ok: true, value: { filename: '', html: '' } as unknown as ChannelResult<E> }
+        },
+      }
+      await expect(createEstelaSource(malformedRpc, 'sess-1').exportReport!('t-1', 'en')).rejects.toThrow(
+        'invalid report export payload',
+      )
+      expect(createObjectURL).not.toHaveBeenCalled()
+    } finally {
+      createObjectURL.mockRestore()
+    }
+  })
 })

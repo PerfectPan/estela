@@ -9,6 +9,7 @@ import { messageOf } from '@/lib/error-message.ts'
 import { ErrorPanel } from '@/workspace/error-panel.tsx'
 import { Workspace } from '@/workspace/workspace.tsx'
 import embedCss from '../styles.css?inline'
+import { EmbeddedExportReport } from './embedded-export-report.tsx'
 import { createSourceClient } from './load-client.ts'
 import { acquireSharedStyles, splitStylesheet } from './stylesheet.ts'
 
@@ -85,7 +86,16 @@ export class EstelaWorkspaceElement extends HTMLElement {
                   </div>
                 )}
               >
-                <Workspace traceId="" connect={async () => createSourceClient(current)} embedded />
+                <Workspace
+                  traceId=""
+                  connect={async () => createSourceClient(current)}
+                  embedded
+                  embeddedActions={
+                    current.exportReport
+                      ? traceId => <EmbeddedExportReport traceId={traceId} onExport={current.exportReport!} />
+                      : undefined
+                  }
+                />
               </ErrorBoundary>
             )}
           </Show>

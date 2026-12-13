@@ -14,6 +14,7 @@ The Estela View renders the workspace for the active DeepSeek Harness session, c
 - **Timeline and event ledger:** request bars whose height is the context tokens, one row per lane, failed tool markers, and an ordered event ledger grouped by turn or by agent, with filters for requests, tools, and failures.
 - **List-price cost:** prices recorded tokens per request, turn, lane, and session (with cache hit rate) using the bundled LiteLLM model price snapshot; requests missing input/output tokens, a model name, or a snapshot price are left unpriced with the reason stated (`Cost unavailable: <reason>`) rather than priced as `$0` or estimated, while a request that records 0 tokens costs `$0`.
 - **Raw:** loads the original log record on disk for any selected event.
+- **Export report:** downloads one self-contained, always-redacted HTML report (`estela-report-<session>.html`) directly in your browser without writing to disk, opening from `file://` with no server.
 
 Missing data is never estimated or invented.
 
@@ -40,7 +41,7 @@ The plugin has no configuration of its own.
 1. Start `dsh web` and open a session that has already started (or send a first prompt to start one).
 2. Select the **Estela** tab beside Chat and Trajectory.
 3. Click a request bar on the timeline or an event in the ledger to inspect **Input**, **Output**, **Model saw**, **Compare**, or **Raw**.
-4. **Go to events** (`⌘K` / `Ctrl+K`) moves focus to the event ledger; the arrow keys then move between events.
+4. Click **Export report** to download a redacted standalone HTML report of the active session, or **Go to events** (`⌘K` / `Ctrl+K`) to focus the event ledger and step through events with the arrow keys.
 
 The View follows `dsh`'s appearance setting (light, dark, or system) and language setting (Simplified Chinese for Chinese, English for every other language) live. Language changes translate only the interface; session text stays in its recorded language.
 
@@ -49,7 +50,7 @@ The View follows `dsh`'s appearance setting (light, dark, or system) and languag
 - **Current DeepSeek Harness session only:** shows only the active conversation in `dsh web` and reads only DeepSeek Harness session logs.
 - **Snapshot, not live follow:** displays a snapshot of the session log as it was on disk when the View loaded. Reload the `dsh web` page and open the Estela tab again to pick up new turns written while a session is running.
 - **Blank sessions:** `dsh web` hides View tabs until a turn has started, so the Estela tab does not appear on a blank session.
-- **No session browser or exports:** cross-agent session browsing, standalone HTML reports ("Export report"), ATIF and OTLP exports, and MCP tools are provided by the [`@rivus/estela`](https://www.npmjs.com/package/@rivus/estela) CLI rather than this plugin.
+- **No session browser or ATIF/OTLP exports:** cross-agent session browsing, cross-session comparison, ATIF and OTLP exports, and MCP tools are provided by the [`@rivus/estela`](https://www.npmjs.com/package/@rivus/estela) CLI rather than this plugin.
 - **Large sessions:** follows the 12 MB view budget (shortening long text in the overview and loading full text when you select an event) and the 512 MB log decompression limit.
 
 ## Privacy
@@ -57,7 +58,7 @@ The View follows `dsh`'s appearance setting (light, dark, or system) and languag
 - Runs inside `dsh`'s own process: starts no extra process, listens on no extra port, and registers no HTTP route of its own.
 - Read-only: writes nothing to disk (not to session logs, not to `dsh` files, and not to Estela's session index).
 - Reads the session log from disk and serves session content over `dsh`'s existing connection, only to `dsh`'s admitted owner.
-- Redaction is on by default across the View and error messages, replacing home directory paths and the token patterns listed in [Privacy and redaction](https://perfectpan.github.io/estela/docs/guide/privacy/#what-redaction-covers). Start `dsh` with `ESTELA_REDACT=0` to view recorded session text unredacted.
+- Redaction is on by default across the View and error messages, replacing home directory paths and the token patterns listed in [Privacy and redaction](https://perfectpan.github.io/estela/docs/guide/privacy/#what-redaction-covers). Start `dsh` with `ESTELA_REDACT=0` to view recorded session text unredacted; exported HTML reports are always redacted.
 
 ## Uninstall
 

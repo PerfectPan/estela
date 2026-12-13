@@ -1,8 +1,10 @@
+import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { REPORT_DATA_PLACEHOLDER } from '@rivus/estela-core'
 import { x } from 'tinyexec'
 import { describe, expect, it } from 'vite-plus/test'
 import * as z from 'zod/mini'
@@ -67,6 +69,7 @@ describe('@rivus/dsh-estela built artifacts', () => {
       expect(listing).toContain(patchFile)
       expect(listing).toContain('dist/host.mjs')
       expect(listing).toContain('dist/client.js')
+      expect(listing).toContain('dist/report-shell.html')
       expect(listing).toContain('dist/THIRD-PARTY-NOTICES.txt')
       expect(listing).toContain('assets/icon.png')
       expect(listing).toContain('README.md')
@@ -123,5 +126,27 @@ describe('@rivus/dsh-estela built artifacts', () => {
   it('exports only name, inject, and apply from dist/host.mjs', async () => {
     const hostModule: Record<string, unknown> = await import(pathToFileURL(join(pluginDir, 'dist/host.mjs')).href)
     expect(Object.keys(hostModule).toSorted()).toEqual(['apply', 'inject', 'name'])
+  })
+
+  it('ships a self-contained system-font dist/report-shell.html with matching sha256 CSP and keeps it out of dist/client.js', async () => {
+    const shell = await readFile(join(pluginDir, 'dist/report-shell.html'), 'utf8')
+    expect(shell).toContain(REPORT_DATA_PLACEHOLDER)
+    expect(shell).toContain('<style>')
+    expect(shell).not.toContain('<base ')
+    expect(shell).not.toContain('@font-face')
+    expect(shell).not.toMatch(/\.woff2?\b/i)
+    expect(shell).not.toContain('devframe')
+
+    const scriptMatch = /<script type="module">([\s\S]+)<\/script>/.exec(shell)
+    expect(scriptMatch).not.toBeNull()
+    const hash = createHash('sha256').update(scriptMatch![1]!, 'utf8').digest('base64')
+    expect(shell).toContain(`script-src 'sha256-${hash}'`)
+    expect(shell).toContain("default-src 'none'")
+    expect(shell).toContain("connect-src 'none'")
+    expect(shell).toContain("base-uri 'none'")
+
+    const client = await readFile(join(pluginDir, 'dist/client.js'), 'utf8')
+    expect(client).not.toContain(REPORT_DATA_PLACEHOLDER)
+    expect(client).not.toContain('report-shell.html')
   })
 })

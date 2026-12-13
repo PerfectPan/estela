@@ -26,7 +26,8 @@ scripts/budgets/budgets.mjs:
   large session    a ${Math.round(LARGE_SESSION_BYTES / 1e6)} MB Codex rollout given on the command line, from
                    process start to the get-trace-view response, and peak RSS
   sizes            web JS and CSS (raw, gzip), dist/cli.mjs, the CLI tarball,
-                   dsh plugin dist/client.js (raw, gzip), dist/host.mjs, and the plugin tarball
+                   dsh plugin dist/client.js (raw, gzip), dist/report-shell.html (raw, gzip),
+                   dist/host.mjs, and the plugin tarball
 
 Prints a table, appends it to $GITHUB_STEP_SUMMARY when that is set, and exits 1
 when an enforced budget is exceeded. ESTELA_BUDGETS_KEEP=1 keeps the temp directory.
@@ -49,6 +50,7 @@ if (!existsSync(join(root, 'apps/cli/dist/cli.mjs')) || !existsSync(join(root, '
 if (
   !existsSync(join(root, 'apps/dsh-plugin/dist/host.mjs'))
   || !existsSync(join(root, 'apps/dsh-plugin/dist/client.js'))
+  || !existsSync(join(root, 'apps/dsh-plugin/dist/report-shell.html'))
 ) {
   process.stderr.write(
     `check-budgets: apps/dsh-plugin/dist is missing. Run "pnpm --filter '@rivus/dsh-estela...' run build" first.\n`,

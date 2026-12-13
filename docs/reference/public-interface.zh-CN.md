@@ -1,6 +1,6 @@
 > 中文阅读版。以英文原文 docs/reference/public-interface.md 为准。
 
-<!-- source-blob: 853e295e3d05babe40cf02ac70be8f5ebc9a2f28 -->
+<!-- source-blob: 5c12e69150dbe5dcc5a5bcd6bdd9fa4f19a8a7cf -->
 
 # 公共接口与兼容性
 
@@ -88,14 +88,14 @@ HTTP 路由 `/__estela/__mcp` 仅在使用 `--mcp` 时存在（`--mcp` 要求回
 DeepSeek Harness 插件以 `@rivus/dsh-estela` 发布，支持 `web` profile（见[DeepSeek Harness 插件](../guide/dsh-plugin.zh-CN.md)）。覆盖范围：
 
 - 包名（`@rivus/dsh-estela`）、安装命令 `dsh plugin --profile web add @rivus/dsh-estela` 以及卸载命令 `dsh plugin --profile web remove @rivus/dsh-estela`。
-- 在已开始会话的 Chat 和 Trajectory 旁名为「Estela」的对话视图标签页。
+- 在已开始会话的 Chat 和 Trajectory 旁名为「Estela」的对话视图标签页，包含视图内的「导出报告」功能，无需写盘即可下载单个自包含且始终脱敏的 HTML 报告。
 - `engines.dsh` 中声明的受支持 DeepSeek Harness 版本范围（`>=0.2.2-rc.5 <0.3.0-0`）。
-- 默认开启脱敏，在 `dsh` 进程环境中设置 `ESTELA_REDACT=0` 可关闭脱敏。
+- 默认开启脱敏，在 `dsh` 进程环境中设置 `ESTELA_REDACT=0` 可关闭实时视图的脱敏；导出的报告始终脱敏。
 - 插件没有任何配置项。
 
 其版本策略与 `@rivus/estela` 的 0.x 策略相同：在 1.0 之前，对已覆盖接口的破坏性变更随 minor 版本发布（从 1.0 起随 major 版本发布），问题修复随 patch 版本发布。收窄 `engines.dsh` 范围属于破坏性变更，在 0.x 期间随 minor 版本发布。
 
-测试：`apps/dsh-plugin/src/package.test.ts`（清单字段与 `engines.dsh`）、`apps/dsh-plugin/src/host/channel.test.ts`（脱敏、仅限 owner 访问、失败模式）、`apps/dsh-plugin/src/host/sessions.test.ts` 与 `stale.test.ts`（快照保障）以及 `apps/dsh-plugin/test/package-artifacts.test.ts`（打包后的 tarball 与产物边界）。
+测试：`apps/dsh-plugin/src/package.test.ts`（清单字段与 `engines.dsh`）、`apps/dsh-plugin/src/host/channel.test.ts` 与 `channel-report.test.ts`（脱敏、始终脱敏的报告导出、仅限 owner 访问、失败模式）、`apps/dsh-plugin/src/host/sessions.test.ts` 与 `stale.test.ts`（快照保障）、`apps/dsh-plugin/test/worker-report.test.ts`（工作线程报告构建与 CSP）以及 `apps/dsh-plugin/test/package-artifacts.test.ts`（打包后的 tarball 与产物边界）。
 
 ## 实验性内容
 

@@ -1,5 +1,6 @@
-import type { LoadHandle, ResolvedSession, WatchedTarget } from '@rivus/estela-core'
+import type { LoadHandle, ReportLocale, ResolvedSession, WatchedTarget } from '@rivus/estela-core'
 import * as z from 'zod/mini'
+import { reportExportPayloadSchema, type ReportExportPayload } from '../../contract/channel.ts'
 import {
   encodedEventDetailSchema,
   encodedTraceViewSchema,
@@ -28,6 +29,8 @@ export interface HostTraceStore {
   /** Async watched-target lookup on in-process `TraceStore`. */
   watchedTarget?(traceId: string): Promise<WatchedTarget>
   event(traceId: string, id: string): Promise<EventDetailPayload>
+  /** Builds a self-contained redacted HTML report inside the worker thread. */
+  report?(traceId: string, locale: ReportLocale | undefined, templateHtml: string): Promise<ReportExportPayload>
 }
 
 export const WORKER_MARKER = '@rivus/dsh-estela/trace-worker'
@@ -78,6 +81,14 @@ export const workerRequestSchema = z.discriminatedUnion('type', [
     id: z.string(),
     session: resolvedSessionSchema,
   }),
+  z.object({
+    type: z.literal('report'),
+    reqId: z.int(),
+    traceId: z.string(),
+    locale: z.optional(z.enum(['en', 'zh-CN'])),
+    templateHtml: z.string(),
+    session: resolvedSessionSchema,
+  }),
   z.object({ type: z.literal('has-cache'), reqId: z.int(), key: z.string() }),
 ])
 
@@ -107,6 +118,12 @@ export const workerResponseSchema = z.discriminatedUnion('type', [
     type: z.literal('event-ok'),
     reqId: z.int(),
     value: eventDetailPayloadSchema,
+    cachedKeys: z.array(z.string()),
+  }),
+  z.object({
+    type: z.literal('report-ok'),
+    reqId: z.int(),
+    value: reportExportPayloadSchema,
     cachedKeys: z.array(z.string()),
   }),
   z.object({

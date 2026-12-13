@@ -84,14 +84,14 @@ Cost numbers depend on the price snapshot bundled with each release; every cost 
 The DeepSeek Harness plugin is published as `@rivus/dsh-estela` for the `web` profile (see [DeepSeek Harness plugin](../guide/dsh-plugin.md)). Covered:
 
 - The package name (`@rivus/dsh-estela`), installing with `dsh plugin --profile web add @rivus/dsh-estela`, and removing with `dsh plugin --profile web remove @rivus/dsh-estela`.
-- The conversation View tab labeled "Estela" beside Chat and Trajectory for sessions that have started.
+- The conversation View tab labeled "Estela" beside Chat and Trajectory for sessions that have started, including in-view "Export report" that downloads one self-contained, always-redacted HTML report without writing to disk.
 - The supported DeepSeek Harness version range in `engines.dsh` (`>=0.2.2-rc.5 <0.3.0-0`).
-- Redaction on by default, with `ESTELA_REDACT=0` in the `dsh` process environment disabling redaction.
+- Redaction on by default, with `ESTELA_REDACT=0` in the `dsh` process environment disabling redaction for the live View; exported reports always redact.
 - No plugin configuration.
 
 Its version policy is the same 0.x policy as `@rivus/estela`: a breaking change to a covered surface ships in a minor release before 1.0 (and a major release from 1.0), and a fix ships in a patch release. Narrowing the `engines.dsh` range is breaking and ships in a minor release while on 0.x.
 
-Tests: `apps/dsh-plugin/src/package.test.ts` (manifest fields and `engines.dsh`), `apps/dsh-plugin/src/host/channel.test.ts` (redaction, owner-only access, failure modes), `apps/dsh-plugin/src/host/sessions.test.ts` and `stale.test.ts` (snapshot guarantees), and `apps/dsh-plugin/test/package-artifacts.test.ts` (packed tarball and bundle boundaries).
+Tests: `apps/dsh-plugin/src/package.test.ts` (manifest fields and `engines.dsh`), `apps/dsh-plugin/src/host/channel.test.ts` and `channel-report.test.ts` (redaction, always-redacted report export, owner-only access, failure modes), `apps/dsh-plugin/src/host/sessions.test.ts` and `stale.test.ts` (snapshot guarantees), `apps/dsh-plugin/test/worker-report.test.ts` (worker report build and CSP), and `apps/dsh-plugin/test/package-artifacts.test.ts` (packed tarball and bundle boundaries).
 
 ## Experimental
 

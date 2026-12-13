@@ -23,10 +23,21 @@ const boundedId = z.string().check(
   z.refine(value => !/\p{Cc}/u.test(value), { error: 'must not contain control characters' }),
 )
 
+export const reportExportPayloadSchema = z.object({
+  filename: z.string().check(z.minLength(1)),
+  html: z.string().check(z.minLength(1)),
+  truncated: z.boolean(),
+  events: z.int(),
+  total: z.int(),
+})
+
+export type ReportExportPayload = z.output<typeof reportExportPayloadSchema>
+
 export const channelInputs = {
   'session/open': z.object({ sessionId: boundedId }),
   'trace/view': z.object({ traceId: boundedId, sinceTraceId: z.optional(boundedId) }),
   'trace/event': z.object({ traceId: boundedId, id: boundedId }),
+  'trace/report': z.object({ traceId: boundedId, locale: z.optional(z.enum(['en', 'zh-CN'])) }),
 } as const
 
 export type ChannelInputs = typeof channelInputs
@@ -36,6 +47,7 @@ export interface ChannelResults {
   'session/open': { traceId: string }
   'trace/view': TraceViewPayload
   'trace/event': EventDetailPayload
+  'trace/report': ReportExportPayload
 }
 
 export type ChannelInput<E extends ChannelEndpoint> = z.output<ChannelInputs[E]>

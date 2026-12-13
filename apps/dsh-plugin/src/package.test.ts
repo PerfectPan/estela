@@ -68,6 +68,7 @@ const EXPECTED_MANIFEST = {
   files: [
     'dist/host.mjs',
     'dist/client.js',
+    'dist/report-shell.html',
     'cordis.patch.yml',
     'dist/THIRD-PARTY-NOTICES.txt',
     'assets',

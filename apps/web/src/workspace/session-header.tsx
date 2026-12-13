@@ -1,6 +1,7 @@
 import type { SessionSummary } from '@rivus/agent-kit/transcript'
 import type { TraceCost } from '@rivus/estela-kernel'
 import type { Trace } from '@rivus/estela-schema'
+import type { JSX } from 'solid-js'
 import { Show } from 'solid-js'
 import { AgentMark } from '@/components/agent-mark.tsx'
 import { Metric } from '@/components/metric.tsx'
@@ -33,6 +34,7 @@ export function SessionHeader(props: {
   summary: SessionSummary
   cost: TraceCost
   embedded?: boolean
+  actions?: JSX.Element
   onJump?: () => void
 }) {
   const num = (value: number | undefined) => formatOptional(value, v => formatNumber(v, locale()), dash())
@@ -171,22 +173,27 @@ export function SessionHeader(props: {
         data-testid="embedded-header"
       >
         <dl class="m-0 flex min-w-0 flex-1 flex-wrap items-center gap-x-5 gap-y-1">{metrics(true)}</dl>
-        <Show when={props.onJump}>
-          <button
-            type="button"
-            class="flex h-[26px] shrink-0 items-center gap-2 rounded-[var(--radius)] border border-input bg-background px-2.5 text-[12px] text-muted-foreground hover:bg-accent hover:text-foreground"
-            data-testid="jump-to"
-            aria-keyshortcuts="Meta+K Control+K"
-            onClick={() => props.onJump?.()}
-          >
-            <span>{t('common.goToEvents')}</span>
-            <kbd
-              aria-hidden="true"
-              class="rounded border border-input px-1 py-px font-mono text-[10.5px] leading-none text-subtle"
-            >
-              ⌘K
-            </kbd>
-          </button>
+        <Show when={props.actions || props.onJump}>
+          <div class="flex shrink-0 items-center gap-2">
+            {props.actions}
+            <Show when={props.onJump}>
+              <button
+                type="button"
+                class="flex h-[26px] shrink-0 items-center gap-2 rounded-[var(--radius)] border border-input bg-background px-2.5 text-[12px] text-muted-foreground hover:bg-accent hover:text-foreground"
+                data-testid="jump-to"
+                aria-keyshortcuts="Meta+K Control+K"
+                onClick={() => props.onJump?.()}
+              >
+                <span>{t('common.goToEvents')}</span>
+                <kbd
+                  aria-hidden="true"
+                  class="rounded border border-input px-1 py-px font-mono text-[10.5px] leading-none text-subtle"
+                >
+                  ⌘K
+                </kbd>
+              </button>
+            </Show>
+          </div>
         </Show>
       </section>
     </Show>

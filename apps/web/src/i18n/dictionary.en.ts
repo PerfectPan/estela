@@ -368,6 +368,9 @@ export const en = {
   report: {
     title: 'Report',
     export: 'Export report',
+    exporting: 'Exporting…',
+    downloaded: 'Downloaded {{ filename }}',
+    exportFailed: 'Export failed: {{ reason }}',
     dialogTitle: 'Export a report of this session',
     dialogBody:
       'The report is one index.html file that opens in a browser without a server. It is redacted: your home directory becomes ~, and tokens of known shapes, private-key blocks, and the values of labelled credentials such as PASSWORD= are replaced; other secrets are not removed.',
