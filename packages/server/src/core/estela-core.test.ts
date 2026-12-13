@@ -114,11 +114,15 @@ describe('createEstelaCore', () => {
     const report = await raw.report(traceId, 'zh-CN')
     expect(report.locale).toBe('zh-CN')
     expect(report.events.length).toBeGreaterThan(0)
+    const jsonHome = JSON.stringify(home).slice(1, -1)
+    const jsonProcessHome = JSON.stringify(processHome).slice(1, -1)
     const reportJson = JSON.stringify(report)
     expect(reportJson).not.toContain(home)
+    expect(reportJson).not.toContain(jsonHome)
     expect(reportJson).not.toContain(processHome)
+    expect(reportJson).not.toContain(jsonProcessHome)
     expect(reportJson).not.toContain('sk-abcdefghijklmnop')
-    expect(reportJson).toContain('~/secret.txt')
+    expect(reportJson).toContain(JSON.stringify(join('~', 'secret.txt')).slice(1, -1))
   })
 
   it('redacts non-stale report errors even when redacts is false', async () => {
@@ -135,7 +139,7 @@ describe('createEstelaCore', () => {
         return false
       }
       return (
-        error.message.includes('~/file.jsonl')
+        error.message.includes(join('~', 'file.jsonl'))
         && !error.message.includes(home)
         && !error.message.includes('sk-abcdefghijklmnop')
       )

@@ -154,11 +154,13 @@ describe('dsh host trace/report endpoint', () => {
     const { traceId } = z.parse(openValueSchema, opened.value)
 
     // View is unredacted under ESTELA_REDACT=0, and the report shell has not been read yet.
+    const jsonHome = JSON.stringify(home).slice(1, -1)
+    const jsonProcessHome = JSON.stringify(processHome).slice(1, -1)
     const view = await harness.call('trace/view', { traceId })
     expect(view.ok).toBe(true)
     if (view.ok) {
       expect(JSON.stringify(view.value)).toContain(SECRET_TOKEN)
-      expect(JSON.stringify(view.value)).toContain(home)
+      expect(JSON.stringify(view.value)).toContain(jsonHome)
     }
     expect(readShell).not.toHaveBeenCalled()
 
@@ -175,8 +177,10 @@ describe('dsh host trace/report endpoint', () => {
     expect(payload.events).toBeGreaterThan(0)
     expect(payload.html).not.toContain(REPORT_DATA_PLACEHOLDER)
     expect(payload.html).not.toContain(home)
+    expect(payload.html).not.toContain(jsonHome)
     expect(payload.html).not.toContain(FAKE_USER)
     expect(payload.html).not.toContain(processHome)
+    expect(payload.html).not.toContain(jsonProcessHome)
     expect(payload.html).not.toContain(SECRET_TOKEN)
     expect(payload.html).toContain('~/secret.txt')
     expect(payload.html).toContain('price $& $$')
