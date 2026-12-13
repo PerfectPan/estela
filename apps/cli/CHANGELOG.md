@@ -2,6 +2,15 @@
 
 Versions up to 0.1.0 were published as `@rivus/agent-trace`.
 
+## 0.8.1
+
+### Patch Changes
+
+- [#239](https://github.com/PerfectPan/estela/pull/239) [`bc5b095`](https://github.com/PerfectPan/estela/commit/bc5b09526d4afaea7a0a6e93c7e5085aa5dc954a) Thanks [@PerfectPan](https://github.com/PerfectPan)! - - `estela export-atif` now writes the ATIF file piece by piece through the same `writeJson` path as `estela export-otlp`, redacting and serializing each object as it is written instead of cloning the full redacted trajectory and building one document-sized string in memory. Large uncompacted sessions export with lower peak memory and no longer fail with `Invalid string length` when the aggregate document exceeds V8's single-string limit (as long as individual serialized leaves stay within it). The output is unchanged byte for byte.
+  - `estela export-otlp` now hashes `trace.agent` and `trace.session.id` into every `spanId` (`invoke_agent`, `chat`, and `execute_tool`), matching the documented rule and preventing `spanId` collisions (such as LangSmith HTTP 409 duplicate-run rejections) when exporting multiple sessions of the same agent.
+
+- [#241](https://github.com/PerfectPan/estela/pull/241) [`0abd427`](https://github.com/PerfectPan/estela/commit/0abd42760632c0ee4bf6cd954399a22396c2bf90) Thanks [@PerfectPan](https://github.com/PerfectPan)! - Share the pure report HTML escaping, CSP header, and report-data injection helpers in `@rivus/estela-core` across the CLI report builder and the DeepSeek Harness plugin, and expose optional embedded report export support on `<estela-workspace>`.
+
 ## 0.8.0
 
 ### Minor Changes
