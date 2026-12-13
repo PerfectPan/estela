@@ -117,21 +117,38 @@ export const BUDGETS = [
     reason: '96.7 kB (96,722 B) gzipped with Node zlib defaults; about 20 % of headroom.',
   },
   {
+    id: 'dsh-report-shell-raw',
+    label: 'dsh plugin dist/report-shell.html, raw',
+    unit: 'bytes',
+    limit: 480 * KB,
+    enforced: true,
+    reason:
+      '401.2 kB (401,226 B) for the pre-baked report-only SPA shell using system fonts (no @fontsource webfonts, DevFrame, session browser, or cross-session comparison); about 20 % of headroom.',
+  },
+  {
+    id: 'dsh-report-shell-gzip',
+    label: 'dsh plugin dist/report-shell.html, gzip',
+    unit: 'bytes',
+    limit: 135 * KB,
+    enforced: true,
+    reason: '111.9 kB (111,946 B) gzipped with Node zlib defaults; about 20 % of headroom.',
+  },
+  {
     id: 'dsh-host',
     label: 'dsh plugin dist/host.mjs',
     unit: 'bytes',
     limit: 1260 * KB,
     enforced: true,
     reason:
-      '1,053.1 kB with the DevFrame-free server core, TraceStore, and @rivus/agent-kit 0.30.0 (eighteen built-in agents); about 20 % of headroom.',
+      '1,108.9 kB with the DevFrame-free server core, TraceStore, always-redacted report export, and @rivus/agent-kit 0.30.0 (eighteen built-in agents); about 14 % of headroom.',
   },
   {
     id: 'dsh-tarball',
     label: 'dsh plugin tarball (pnpm pack)',
     unit: 'bytes',
-    limit: 500 * KB,
+    limit: 650 * KB,
     enforced: true,
     reason:
-      '432.3 kB with @rivus/agent-kit 0.30.0 (eighteen built-in agents), live-follow ctx.sessions binding, worker delta codec, third-party notices, icon, and cordis.patch.yml; about 15 % of headroom.',
+      '561.6 kB with @rivus/agent-kit 0.30.0 (eighteen built-in agents), live-follow ctx.sessions binding, worker delta codec, system-font dist/report-shell.html for in-view Export report, third-party notices, icon, and cordis.patch.yml; about 16 % of headroom.',
   },
 ]

@@ -38,6 +38,7 @@ export function measureSizes(root, outDir) {
   const pluginDir = join(root, 'apps/dsh-plugin')
   const web = webBundle(cliDir)
   const dshClient = readFileSync(join(pluginDir, 'dist/client.js'))
+  const dshReportShell = readFileSync(join(pluginDir, 'dist/report-shell.html'))
   return {
     'web-raw': web.raw,
     'web-gzip': web.gzip,
@@ -45,6 +46,8 @@ export function measureSizes(root, outDir) {
     tarball: tarballBytes(cliDir, outDir),
     'dsh-client-raw': dshClient.length,
     'dsh-client-gzip': gzipSync(dshClient).length,
+    'dsh-report-shell-raw': dshReportShell.length,
+    'dsh-report-shell-gzip': gzipSync(dshReportShell).length,
     'dsh-host': statSync(join(pluginDir, 'dist/host.mjs')).size,
     'dsh-tarball': tarballBytes(pluginDir, outDir),
   }

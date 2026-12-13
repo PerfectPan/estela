@@ -12,6 +12,8 @@ interface MountHostOptions {
   readonly workerEntry?: string | URL
   /** Overrides `platform.home` passed to the worker when `workerEntry` is used. */
   readonly workerHome?: string
+  /** Optional override for reading the pre-baked report shell HTML template in tests. */
+  readonly readReportShell?: () => Promise<string>
 }
 
 /**
@@ -47,7 +49,11 @@ export function mountHost(ctx: HostContext, options: MountHostOptions = {}): voi
     redact: core.redact,
   })
   resolveTrace = traceId => sessions.resolve(traceId)
-  const channel = createChannelHost({ core: { store, redact: core.redact }, sessions })
+  const channel = createChannelHost({
+    core: { store, redact: core.redact, report: core.report },
+    sessions,
+    ...(options.readReportShell ? { readReportShell: options.readReportShell } : {}),
+  })
 
   ctx.effect(() => {
     const rpc = resolveConnectionRpc(ctx.connection)

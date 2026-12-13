@@ -1,5 +1,12 @@
-import type { EventDetail, TraceViewAppend, TraceViewResult } from '@rivus/estela-core'
+import type { EventDetail, ReportLocale, TraceViewAppend, TraceViewResult } from '@rivus/estela-core'
 export { NoLogError, StaleError } from '@/workspace/model/load-errors.ts'
+
+export interface WorkspaceReportResult {
+  readonly filename: string
+  readonly truncated: boolean
+  readonly events: number
+  readonly total: number
+}
 
 /** Host-provided data source for `<estela-workspace>`. */
 export interface WorkspaceSource {
@@ -18,4 +25,9 @@ export interface WorkspaceSource {
    * writes on disk. Returns an unsubscribe function called on pause, unmount, or session switch.
    */
   subscribe?: (onUpdate: () => void) => () => void
+  /**
+   * Optional static HTML report export for the displayed snapshot (`traceId`) in `locale`.
+   * When omitted, `<estela-workspace>` renders no Export report control.
+   */
+  exportReport?: (traceId: string, locale: ReportLocale) => Promise<WorkspaceReportResult>
 }

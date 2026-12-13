@@ -12,8 +12,8 @@ const failOnWarn = true
 
 const PLUGIN_NOTICES_INTRO: readonly string[] = [
   'dist/host.mjs bundles the packages in the first section; rolldown is listed there',
-  'for the runtime helpers it writes into it. dist/client.js is built from the packages in the second',
-  'section; it may list a package whose code was tree-shaken away.',
+  'for the runtime helpers it writes into it. dist/client.js and dist/report-shell.html are built from',
+  'the packages in the second section; it may list a package whose code was tree-shaken away.',
   'react is supplied by DeepSeek Harness at runtime through its module loader.',
   'The last section covers code adapted into the Estela sources themselves.',
 ]
@@ -30,12 +30,13 @@ export default defineConfig({
       entry: { host: './src/host/index.ts' },
       target: 'node24',
       failOnWarn,
+      define: { ESTELA_DSH_BUNDLE: 'true' },
       deps: { alwaysBundle: [/^@rivus\//, 'zod', 'es-toolkit'] },
       plugins: [
         thirdPartyNotices({
           packageName: '@rivus/dsh-estela',
           bundleLabel: 'dist/host.mjs',
-          webLabel: 'dist/client.js',
+          webLabel: 'dist/client.js and dist/report-shell.html',
           intro: PLUGIN_NOTICES_INTRO,
           packPackage: fileURLToPath(new URL('.', import.meta.url)),
         }),

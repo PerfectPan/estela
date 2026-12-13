@@ -5,7 +5,8 @@
   "version": "0.0.0",
   "license": "GPL-3.0-only",
   "exports": {
-    "./embed": "./src/embed/index.ts"
+    "./embed": "./src/embed/index.ts",
+    "./report": "./src/shell/mount-report.tsx"
   },
   "scripts": {
     "build": "vp build 2>&1 && vp build --mode embed 2>&1",

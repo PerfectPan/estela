@@ -395,6 +395,9 @@ export const zhCN = {
   report: {
     title: '报告',
     export: '导出报告',
+    exporting: '正在导出…',
+    downloaded: '已下载 {{ filename }}',
+    exportFailed: '导出失败：{{ reason }}',
     dialogTitle: '导出此会话的报告',
     dialogBody:
       '报告是一个 index.html 文件，无需服务即可在浏览器中打开。报告已脱敏：主目录显示为 ~，已知形式的令牌、私钥块以及 PASSWORD= 这类带名称凭据的值会被替换；其他机密不会被移除。',

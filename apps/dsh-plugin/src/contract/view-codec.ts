@@ -8,6 +8,7 @@ import {
   viewInfoSchema,
 } from '@rivus/estela-schema'
 import * as z from 'zod/mini'
+import { reportExportPayloadSchema, type ReportExportPayload } from './channel.ts'
 
 /**
  * Gzip-compressed JSON payload produced inside the host worker thread so large multi-event views
@@ -150,4 +151,13 @@ export async function decodeEventDetail(payload: unknown): Promise<EventDetail> 
     throw new Error('invalid trace event payload')
   }
   return raw
+}
+
+/** Validates a `trace/report` channel payload at the client boundary. */
+export function decodeReportExport(payload: unknown): ReportExportPayload {
+  const parsed = z.safeParse(reportExportPayloadSchema, payload)
+  if (!parsed.success) {
+    throw new Error('invalid report export payload')
+  }
+  return parsed.data
 }

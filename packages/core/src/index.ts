@@ -7,6 +7,15 @@ export {
   type ReportTrace,
 } from './report/build.ts'
 export {
+  injectReportData,
+  jsonSafe,
+  REPORT_DATA_PLACEHOLDER,
+  REPORT_ELEMENT_ID,
+  reportCspMeta,
+  reportFilename,
+  scriptSafe,
+} from './report/html.ts'
+export {
   CURRENT_TRACE_ID,
   LoadCancelledError,
   SnapshotChangedError,

@@ -109,5 +109,40 @@ describe('createEstelaCore', () => {
 
     const rawView = JSON.stringify(await raw.store.view(traceId))
     expect(rawView).toContain('sk-abcdefghijklmnop')
+
+    // core.report always redacts homes and tokens even when redacts is false.
+    const report = await raw.report(traceId, 'zh-CN')
+    expect(report.locale).toBe('zh-CN')
+    expect(report.events.length).toBeGreaterThan(0)
+    const jsonHome = JSON.stringify(home).slice(1, -1)
+    const jsonProcessHome = JSON.stringify(processHome).slice(1, -1)
+    const reportJson = JSON.stringify(report)
+    expect(reportJson).not.toContain(home)
+    expect(reportJson).not.toContain(jsonHome)
+    expect(reportJson).not.toContain(processHome)
+    expect(reportJson).not.toContain(jsonProcessHome)
+    expect(reportJson).not.toContain('sk-abcdefghijklmnop')
+    expect(reportJson).toContain(JSON.stringify(join('~', 'secret.txt')).slice(1, -1))
+  })
+
+  it('redacts non-stale report errors even when redacts is false', async () => {
+    const home = await tempHome('core-report-err')
+    const secretId = `bad ${join(home, 'file.jsonl')} sk-abcdefghijklmnop`
+    const raw = createEstelaCore({
+      platform: createNodePlatform({ home, env: {} }),
+      redacts: false,
+      resolve: () => undefined,
+    })
+
+    await expect(raw.report(secretId)).rejects.toSatisfy((error: unknown) => {
+      if (!(error instanceof Error)) {
+        return false
+      }
+      return (
+        error.message.includes(join('~', 'file.jsonl'))
+        && !error.message.includes(home)
+        && !error.message.includes('sk-abcdefghijklmnop')
+      )
+    })
   })
 })

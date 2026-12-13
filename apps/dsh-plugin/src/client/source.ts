@@ -1,6 +1,11 @@
 import { NoLogError, StaleError, type WorkspaceSource } from '@rivus/estela-web/embed'
 import { CHANNEL } from '../contract/channel.ts'
-import { decodeEventDetail, decodeTraceView, decodeTraceViewOrDelta } from '../contract/view-codec.ts'
+import {
+  decodeEventDetail,
+  decodeReportExport,
+  decodeTraceView,
+  decodeTraceViewOrDelta,
+} from '../contract/view-codec.ts'
 import { createSessionFollower, type SessionFollowerOptions } from './follow.ts'
 import type { ClientRpc, ClientRpcFailure, ClientRpcResult, ClientSessions } from './types.ts'
 
@@ -24,6 +29,23 @@ function unwrapResult<T>(result: ClientRpcResult<T>): T {
 }
 
 const MAX_OPEN_STALE_RETRIES = 3
+
+function downloadHtmlFile(filename: string, html: string): void {
+  const blob = new Blob([html], { type: 'text/html;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  link.style.display = 'none'
+  document.body.append(link)
+  try {
+    link.click()
+  } finally {
+    link.remove()
+    // Defer revocation so browsers reading the blob URL asynchronously after `click()` complete the download.
+    setTimeout(() => URL.revokeObjectURL(url), 1_000)
+  }
+}
 
 /**
  * Builds the `WorkspaceSource` for one dsh session over `ctx.connection.rpc`, plus optional live
@@ -100,6 +122,14 @@ export function createEstelaSource(
 
     async event(traceId, id) {
       return await decodeEventDetail(unwrapResult(await rpc.call(CHANNEL, 'trace/event', { traceId, id })))
+    },
+
+    async exportReport(traceId, locale) {
+      const { filename, html, truncated, events, total } = decodeReportExport(
+        unwrapResult(await rpc.call(CHANNEL, 'trace/report', { traceId, locale })),
+      )
+      downloadHtmlFile(filename, html)
+      return { filename, truncated, events, total }
     },
 
     ...(follower ? { subscribe: (onUpdate: () => void) => follower.subscribe(onUpdate) } : {}),

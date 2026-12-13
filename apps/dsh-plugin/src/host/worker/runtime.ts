@@ -1,7 +1,15 @@
 import { Buffer } from 'node:buffer'
 import { isMainThread, parentPort, workerData } from 'node:worker_threads'
 import { gzipSync } from 'node:zlib'
-import type { EventDetail, LoadHandle, ResolvedSession, TraceViewAppend, TraceViewResult } from '@rivus/estela-core'
+import {
+  injectReportData,
+  reportFilename,
+  type EventDetail,
+  type LoadHandle,
+  type ResolvedSession,
+  type TraceViewAppend,
+  type TraceViewResult,
+} from '@rivus/estela-core'
 import { createEstelaCore } from '@rivus/estela-server/core'
 import * as z from 'zod/mini'
 import {
@@ -306,6 +314,26 @@ function runWorker(bootstrap: WorkerBootstrap): void {
     })
   }
 
+  function handleReport(req: Extract<WorkerRequest, { type: 'report' }>): Promise<void> {
+    return runPinned(req.reqId, req.traceId, req.session, async () => {
+      await assertExpectedStampIfCold(req.traceId, req.session)
+      const report = await core.report(req.traceId, req.locale)
+      const html = injectReportData(req.templateHtml, report)
+      return {
+        type: 'report-ok',
+        reqId: req.reqId,
+        value: {
+          filename: reportFilename(report.trace.session.id),
+          html,
+          truncated: report.truncated,
+          events: report.events.length,
+          total: report.total,
+        },
+        cachedKeys: core.store.cachedKeys(),
+      }
+    })
+  }
+
   async function handleHasCache(req: Extract<WorkerRequest, { type: 'has-cache' }>): Promise<void> {
     try {
       const current = core.store.cachedKeys()
@@ -358,6 +386,10 @@ function runWorker(bootstrap: WorkerBootstrap): void {
       }
       case 'event': {
         void handleEvent(req)
+        break
+      }
+      case 'report': {
+        void handleReport(req)
         break
       }
       case 'has-cache': {

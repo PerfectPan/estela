@@ -1,6 +1,7 @@
 import { Worker } from 'node:worker_threads'
-import type { LoadHandle, ResolvedSession } from '@rivus/estela-core'
+import type { LoadHandle, ReportLocale, ResolvedSession } from '@rivus/estela-core'
 import * as z from 'zod/mini'
+import type { ReportExportPayload } from '../../contract/channel.ts'
 import type { EventDetailPayload, TraceViewPayload } from '../../contract/view-codec.ts'
 import {
   cloneResolvedSession,
@@ -44,6 +45,11 @@ type PendingCall =
   | {
       readonly kind: 'event'
       readonly resolve: (value: EventDetailPayload) => void
+      readonly reject: (error: Error) => void
+    }
+  | {
+      readonly kind: 'report'
+      readonly resolve: (value: ReportExportPayload) => void
       readonly reject: (error: Error) => void
     }
   | { readonly kind: 'has-cache'; readonly resolve: (value: boolean) => void; readonly reject: (error: Error) => void }
@@ -171,6 +177,10 @@ export function createWorkerTraceStore(options: WorkerTraceStoreOptions): Worker
       return
     }
     if (message.type === 'event-ok' && call.kind === 'event') {
+      call.resolve(message.value)
+      return
+    }
+    if (message.type === 'report-ok' && call.kind === 'report') {
       call.resolve(message.value)
       return
     }
@@ -360,6 +370,27 @@ export function createWorkerTraceStore(options: WorkerTraceStoreOptions): Worker
       return new Promise<EventDetailPayload>((resolve, reject) => {
         pending.set(reqId, { kind: 'event', resolve, reject })
         post(active, { type: 'event', reqId, traceId, id, session })
+      })
+    },
+
+    async report(
+      traceId: string,
+      locale: ReportLocale | undefined,
+      templateHtml: string,
+    ): Promise<ReportExportPayload> {
+      const session = requireSession(traceId)
+      const active = ensureWorker()
+      const reqId = nextReqId++
+      return new Promise<ReportExportPayload>((resolve, reject) => {
+        pending.set(reqId, { kind: 'report', resolve, reject })
+        post(active, {
+          type: 'report',
+          reqId,
+          traceId,
+          ...(locale === undefined ? {} : { locale }),
+          templateHtml,
+          session,
+        })
       })
     },
 

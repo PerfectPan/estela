@@ -3,7 +3,7 @@ import type { ExportReportInput, ExportReportResult, ReportSource } from '@rivus
 import { lstat, mkdir, readdir, readFile, realpath } from 'node:fs/promises'
 import { join, parse, resolve } from 'node:path'
 import process from 'node:process'
-import { buildReport, loadedReport } from '@rivus/estela-core'
+import { buildReport, loadedReport, REPORT_ELEMENT_ID } from '@rivus/estela-core'
 import { homeDir } from '@rivus/estela-runtime-node'
 import type { DevframeDefinition } from 'devframe'
 import { createBuild } from 'devframe/adapters/build'
@@ -41,7 +41,7 @@ export function createReportQueue(): ReportQueue {
   }
 }
 
-const REPORT_MARKER = '<script type="application/json" id="report-trace">'
+const REPORT_MARKER = `<script type="application/json" id="${REPORT_ELEMENT_ID}">`
 const MAX_EXISTING_REPORT_BYTES = 128 * 1024 * 1024
 const notFound = z.object({ code: z.literal('ENOENT') })
 

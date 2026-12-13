@@ -38,11 +38,13 @@ import {
   writeLightZhPatch,
 } from './dsh-page.ts'
 import { verifyDsh9LiveFollow } from './dsh-live.ts'
+import { verifyDshReportExport } from './dsh-report.ts'
 import { startMockAnthropicServer, type MockAnthropicServer } from './mock-llm.ts'
 import { seedLargeSession } from './seed-large-session.mjs'
 import { appendTurnFrame, seedSession, type SeededSession } from './seed-session.mjs'
 
 const TARGET_DSH_VERSION = process.env.ESTELA_DSH_VERSION || DSH_VERSION
+const SMOKE_SECRET_TOKEN = 'sk-dshreportsecret123456'
 /**
  * Maximum allowed extra latency (ms) on dsh's own `POST /api/session/list` during a cold load
  * inside the plugin's `worker_threads` worker (single-digit ms on Apple Silicon; generous ceiling
@@ -117,7 +119,7 @@ describe('@rivus/dsh-estela smoke on dsh web', () => {
       home: mainDshHome,
       cwd: mainWorkspace,
       title: 'Estela primary smoke',
-      userText: `inspect secret path ${mainFakeHome}/projects/app`,
+      userText: `inspect secret path ${mainFakeHome}/projects/app with ${SMOKE_SECRET_TOKEN}`,
     })
 
     activeDsh = await startDshWeb(dshBin, mainEnv, tracker)
@@ -173,9 +175,10 @@ describe('@rivus/dsh-estela smoke on dsh web', () => {
       expect(geometry.hasTimeline).toBe(true)
       expect(geometry.hasLedger).toBe(true)
       expect(geometry.hasInspector).toBe(true)
-      expect(geometry.shadowText.includes('Export report')).toBe(false)
+      expect(geometry.shadowText.includes('Export report')).toBe(true)
       expect(geometry.hasError).toBe(false)
       expect(geometry.shadowText.includes(mainFakeHome)).toBe(false)
+      expect(geometry.shadowText.includes(SMOKE_SECRET_TOKEN)).toBe(false)
       expect(geometry.shadowText.includes('~/projects/app')).toBe(true)
       expect(geometry.htmlDataTheme).toBeNull()
       assertWorkspaceHeightBounds(geometry)
@@ -244,6 +247,18 @@ describe('@rivus/dsh-estela smoke on dsh web', () => {
       const decodedEventText = JSON.stringify(await parseTraceEvent(eventRes))
       expect(decodedEventText).toContain('~/projects/app')
       expect(decodedEventText).not.toContain(mainFakeHome)
+
+      // Export report from the Estela View, verify download & redaction, and open via file://.
+      const downloadDir = join(rootTmp, 'downloads')
+      await mkdir(downloadDir, { recursive: true })
+      await verifyDshReportExport({
+        browser: browser!,
+        page,
+        downloadDir,
+        fakeHome: mainFakeHome,
+        secretToken: SMOKE_SECRET_TOKEN,
+        cleanDirs: [mainWorkspace, mainFakeHome, mainDshHome, process.cwd()],
+      })
     })
   })
 

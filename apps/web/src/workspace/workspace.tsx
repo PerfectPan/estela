@@ -26,6 +26,8 @@ type WorkspaceProps = (
   export?: JSX.Element
   /** Embedded inside a shadow root: no `#/` links, switches, or `location.reload()`. */
   embedded?: boolean
+  /** Optional controls drawn on the right of the embedded header once the session is ready. */
+  embeddedActions?: (traceId: () => string) => JSX.Element
 }
 
 function isEditableTarget(target: EventTarget | null): boolean {
@@ -167,6 +169,7 @@ export function Workspace(props: WorkspaceProps) {
                 report={report !== undefined}
                 follow={load.follow}
                 embedded={props.embedded}
+                headerActions={props.embeddedActions?.(() => session().traceId)}
                 onJump={focusLedger}
               />
             </>

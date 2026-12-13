@@ -1,11 +1,10 @@
 import { createHash } from 'node:crypto'
 import { readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { jsonSafe, REPORT_ELEMENT_ID, reportCspMeta, scriptSafe } from '@rivus/estela-core'
 import { NAMESPACE } from '@rivus/estela-rpc'
 import * as z from 'zod/mini'
 
-/** The `<script type="application/json">` id the SPA looks for (`apps/web/src/shell/report.ts`). */
-const REPORT_ELEMENT_ID = 'report-trace'
 const METHOD = `${NAMESPACE}:report-trace`
 
 /** What is read of DevFrame's `__rpc-dump/index.json`: the query entry of `report-trace`, if there is one. */
@@ -37,20 +36,6 @@ async function bakedReport(outDir: string): Promise<unknown> {
     throw new Error(`${METHOD} failed while baking: ${record.data.error.message ?? 'unknown error'}`)
   }
   return record.data.output
-}
-
-/**
- * Text that stays inside its `<script>` or `<style>` element: `</` and `<!--` are the only
- * sequences that end or change HTML's script data state. In JavaScript and CSS a backslash
- * before `/` or `!` means the same character.
- */
-function scriptSafe(text: string): string {
-  return text.replaceAll('</', '<\\/').replaceAll('<!--', '<\\!--')
-}
-
-/** The same for JSON, where both sequences can only sit inside strings: `\/` and `\u0021` are JSON escapes. */
-function jsonSafe(value: unknown): string {
-  return JSON.stringify(value).replaceAll('</', '<\\/').replaceAll('<!--', '<\\u0021--')
 }
 
 /** `woff2` fonts become data URIs; `woff` fallbacks are dropped (every supported browser reads `woff2`). */
@@ -91,7 +76,7 @@ export async function packForFile(outDir: string): Promise<void> {
   const css = await inlineFonts(await readFile(join(assets, style[1]!), 'utf8'), assets)
   const inlinedScript = scriptSafe(code)
   const scriptHash = createHash('sha256').update(inlinedScript, 'utf8').digest('base64')
-  const reportCsp = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-${scriptHash}'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'" />`
+  const reportCsp = reportCspMeta(scriptHash)
   const data = `<script type="application/json" id="${REPORT_ELEMENT_ID}">${jsonSafe(report)}</script>`
   // Replacer functions: `$` in the inlined text must not be read as a replacement pattern.
   html = html

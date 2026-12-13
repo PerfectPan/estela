@@ -1,4 +1,5 @@
 import type { SessionContentHit } from '@rivus/estela-rpc'
+import type { JSX } from 'solid-js'
 import type { FollowControl, LoadedSession } from './model/load-session.ts'
 import { Show } from 'solid-js'
 import { locale, translate as t } from '@/i18n/locale.ts'
@@ -21,6 +22,7 @@ export function SessionView(props: {
   hit?: SessionContentHit
   follow?: FollowControl
   embedded?: boolean
+  headerActions?: JSX.Element
   onJump?: () => void
 }) {
   const state = createWorkspaceState(() => props.session())
@@ -55,6 +57,7 @@ export function SessionView(props: {
         summary={props.session().summary}
         cost={state.cost()}
         embedded={props.embedded}
+        actions={props.headerActions}
         onJump={props.onJump}
       />
       <Show when={hit && !found}>
