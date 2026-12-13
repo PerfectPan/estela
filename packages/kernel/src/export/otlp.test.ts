@@ -199,4 +199,40 @@ describe('toOtlp', () => {
     const second = spansOf(build())
     expect(first.map(span => [span.traceId, span.spanId])).toEqual(second.map(span => [span.traceId, span.spanId]))
   })
+
+  it('produces disjoint spanIds across different sessions or agents even when lane and event ids match', () => {
+    const build = (agent: string, sessionId: string): Trace => ({
+      ...traceOf(
+        [
+          event('u1', { kind: 'user', payload: { text: 'Go' } }, 0),
+          event('t1', { kind: 'tool_call', requestId: 'g1', payload: { callId: 'c1', name: 'Task', args: {} } }, 1),
+          event('t2', { kind: 'tool_result', requestId: 'g1', payload: { callId: 'c1', output: 'done' } }, 2),
+          requestOf('r1', 3, 'g1', { model: 'm' }),
+          event('b1', { kind: 'user', agentId: 'sub', payload: { text: 'help' } }, 4),
+          event('b2', { kind: 'request', agentId: 'sub', requestId: 'g2', payload: { model: 'm' } }, 5),
+        ],
+        [{ id: 'main' }, { id: 'sub', parentId: 'main', spawnEventId: 't1', title: 'Helper' }],
+        { id: sessionId },
+      ),
+      agent,
+    })
+
+    const sessionA = spansOf(build('claude-code', 'session-a'))
+    const sessionB = spansOf(build('claude-code', 'session-b'))
+    const otherAgent = spansOf(build('codex', 'session-a'))
+
+    // Covers main invoke_agent, main chat, execute_tool, subagent invoke_agent, and subagent chat.
+    expect(sessionA).toHaveLength(5)
+    expect(sessionA[0]!.traceId).not.toBe(sessionB[0]!.traceId)
+    expect(sessionA[0]!.traceId).not.toBe(otherAgent[0]!.traceId)
+
+    const idsA = new Set(sessionA.map(span => span.spanId))
+    expect(idsA.size).toBe(sessionA.length)
+    for (const span of sessionB) {
+      expect(idsA.has(span.spanId)).toBe(false)
+    }
+    for (const span of otherAgent) {
+      expect(idsA.has(span.spanId)).toBe(false)
+    }
+  })
 })

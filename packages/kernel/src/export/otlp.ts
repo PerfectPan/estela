@@ -287,7 +287,7 @@ function chatSpan(
   maps: SpanMaps,
 ): OtlpSpan {
   const payload = event.payload
-  const spanId = spanIdHex(`request:${trace.agent}\0${event.id}`)
+  const spanId = spanIdHex(`request:${trace.agent}\0${trace.session.id}\0${event.id}`)
   maps.spanIdOfEvent.set(event.id, spanId)
   if (event.requestId !== undefined && !maps.spanIdOfGroup.has(`${laneId}\0${event.requestId}`)) {
     maps.spanIdOfGroup.set(`${laneId}\0${event.requestId}`, spanId)
@@ -320,6 +320,7 @@ function chatSpan(
 
 /** One tool execution: the call's attributes and, when it has one, its result and error status. */
 function toolSpan(
+  trace: Trace,
   event: EventOf<'tool_call'>,
   laneEvents: TraceEvent[],
   laneId: string,
@@ -349,7 +350,7 @@ function toolSpan(
       ? [kv('gen_ai.tool.call.result', json(result.payload.output))]
       : []),
   ]
-  const spanId = spanIdHex(`tool:${event.id}`)
+  const spanId = spanIdHex(`tool:${trace.agent}\0${trace.session.id}\0${event.id}`)
   maps.spanIdOfEvent.set(event.id, spanId)
   return {
     traceId,
@@ -394,7 +395,7 @@ export function toOtlp(trace: Trace): OtlpExportTraceRequest {
     const agentName = isMain ? trace.agent : (lane?.title ?? laneId)
     const rootSpan: OtlpSpan = {
       traceId,
-      spanId: spanIdHex(`lane:${trace.agent}\0${laneId}`),
+      spanId: spanIdHex(`lane:${trace.agent}\0${trace.session.id}\0${laneId}`),
       ...(parentSpanId !== undefined ? { parentSpanId } : {}),
       name: `invoke_agent ${agentName}`,
       kind: SPAN_KIND_INTERNAL,
@@ -418,7 +419,7 @@ export function toOtlp(trace: Trace): OtlpExportTraceRequest {
     }
     for (const event of laneEvents) {
       if (event.kind === 'tool_call') {
-        spans.push(toolSpan(event, laneEvents, laneId, rootSpan.spanId, traceId, maps))
+        spans.push(toolSpan(trace, event, laneEvents, laneId, rootSpan.spanId, traceId, maps))
       }
     }
   }

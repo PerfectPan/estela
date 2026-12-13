@@ -111,7 +111,7 @@ function checkAtif(trajectory: Record<string, unknown>, embedded: boolean): void
   expect(new Set(ids).size).toBe(ids.length)
 }
 
-/** Both export formats, which reach their files differently: OTLP piece by piece, ATIF as one string. */
+/** Both export formats, written piece by piece through staged temporary files. */
 const FORMATS: readonly ExportFormat[] = ['atif', 'otlp']
 
 /** The one-shot text of an export: the projection, redacted as a server does when `redacts`, then one `JSON.stringify`. */

@@ -1,6 +1,6 @@
 > 中文阅读版。以英文原文 docs/reference/export-formats.md 为准。
 
-<!-- source-blob: cd58037e9225b3bdee414c63732c52a17743f47b -->
+<!-- source-blob: a226deb8c1f9c2c8c613a5a17a6295e1ffe5d5b0 -->
 
 # 导出格式
 
@@ -99,5 +99,6 @@ OTLP 导出不包含费用：固定版本的语义约定未定义费用属性。
 ## 检查
 
 - `packages/kernel/src/export/atif.test.ts`、`atif-cost.test.ts` 和 `otlp.test.ts` 在合成 trace 上测试映射逻辑。
-- `apps/cli/src/export/write-export.test.ts` 在 CI 中对示例 trace 和夹具会话执行导出，并通过结构化 ATIF 检查。`apps/cli/src/export/write-export-otlp.test.ts` 与 `write-json.test.ts` 在示例 trace 以及每个已注册代理的一致性测试夹具上校验 OTLP 文件的字节与一次 `JSON.stringify(redact(toOtlp(trace)), null, 2)` 的结果完全一致（脱敏与原样两种模式），验证暂存写入的失败语义，并保证写出是逐片段进行的：只要单个序列化叶节点未超限，整体超过 V8 单字符串上限的文档也能导出。
+- `apps/cli/src/export/write-export.test.ts` 在 CI 中对示例 trace 和夹具会话执行导出，并通过结构化 ATIF 检查。`apps/cli/src/export/write-export-atif.test.ts`、`write-export-otlp.test.ts` 与 `write-json.test.ts` 在示例 trace 以及每个已注册代理的一致性测试夹具上校验 ATIF 和 OTLP 导出文件的字节与一次 `JSON.stringify(redact(projection), null, 2)` 的结果完全一致（脱敏与原样两种模式），验证暂存写入的失败语义，并保证两种格式的写出都是逐片段进行的：只要单个序列化叶节点未超限，整体超过 V8 单字符串上限的文档也能导出。
 - `node scripts/validate-exports.mjs` 导出相同夹具并运行 Harbor 的校验器（`python -m harbor.utils.trajectory_validator`，需通过 uv 使用 Python 3.12）。该检查需要联网，仅手动运行，不在 CI 中执行。
+- 向 LangSmith（`https://api.smith.langchain.com/otel/v1/traces`，OTLP/JSON 与 OTLP/protobuf 两种格式）的在线 OTLP 导入已通过合成 trace 手动验证，覆盖主 `invoke_agent`、挂在其启动工具调用下的子代理 `invoke_agent`、跨越上下文压缩的 `chat` span 以及成功和报错的 `execute_tool` span：全部 8/8 个 span 均正确导入为 `chain`、`llm` 和 `tool` 运行记录（`execute_tool <name>` 重命名为 `<name>`；错误状态映射为 `status: "error"` 并保留错误消息），消息（`gen_ai.system_instructions`、`gen_ai.input.messages`、含推理片段与工具调用的 `gen_ai.output.messages` 以及压缩后的可见表面）、`gen_ai.tool.definitions`（`invocation_params.tools`）、`gen_ai.request.model`（`ls_model_name`）、`gen_ai.agent.name`、`gen_ai.conversation.id` 以及全部五个 Token 计数器（`input_tokens`、`output_tokens`、`cache_read.input_tokens`、`cache_write.input_tokens`、`reasoning.output_tokens`）均准确映射并汇总到根运行记录。实测后端差异：LangSmith 会拒绝 `startTimeUnixNano` 超出当前时间 ±24 小时的 span（`HTTP 422`），字符串形式的 `gen_ai.tool.call.result` 与 `tool_call_response.response` 会保持 JSON 引号形态，且运行元数据不展示 `gen_ai.agent.version`、`gen_ai.response.id`、`gen_ai.response.finish_reasons` 或 `gen_ai.conversation.compacted`。
