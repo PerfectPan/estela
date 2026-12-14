@@ -129,6 +129,14 @@ describe('toAtif', () => {
     expect(toAtif(mk([], { session: { id: 's1', systemPrompt: 'Sys.' } })).steps).toMatchObject([
       { source: 'system', message: 'Sys.' },
     ])
+    const userSpawn = toAtif(
+      mk([u('u1', 'Delegate'), asst('a-sub', 'Done.', { agentId: 'sub' })], {
+        agents: [{ id: 'main' }, { id: 'sub', parentId: 'main', spawnEventId: 'u1' }],
+      }),
+    )
+    expect(userSpawn.steps[0]?.observation?.results).toEqual([
+      { subagent_trajectory_ref: [{ trajectory_id: 'sub', session_id: 's1' }] },
+    ])
   })
 
   it('prices steps, subagents, and hidden requests, and omits totals when unpriced or unconfigured', () => {

@@ -1,12 +1,12 @@
 import type { LoadedEvents, ReportTrace } from '@rivus/estela-core'
 import type { HomeRedaction } from '../sessions/redaction.ts'
 import { createHash } from 'node:crypto'
-import { mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises'
+import { link, mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises'
 import { join, parse } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { tempBag, traceOf, userEv } from '../../test/support/helpers.ts'
 import { packReportHtml } from './pack-for-file.ts'
-import { checkReportOutDir, reportOf, ReportOutDirError, reserveReportDir } from './report.ts'
+import { checkReportOutDir, reportOf, ReportOutDirError, reserveReportDir, writeReport } from './report.ts'
 
 const bag = tempBag('at-rep-')
 afterEach(() => bag.clean())
@@ -34,6 +34,15 @@ describe('report packing, directory safety, and reportOf', () => {
     expect(packed).toContain("connect-src 'none'")
     expect(packed).not.toContain('<base ')
     expect(packed).toContain('<\\/script><\\u0021--<script>')
+
+    const rebuildDir = join(await bag.dir(), 'rebuild')
+    const backup = join(await bag.dir(), 'backup.html')
+    await writeReport(assetsDir, rebuildDir, fakeRep('first-report'))
+    await link(join(rebuildDir, 'index.html'), backup)
+    await writeReport(assetsDir, rebuildDir, fakeRep('second-report'))
+    expect(await readFile(backup, 'utf8')).toContain('first-report')
+    expect(await readFile(join(rebuildDir, 'index.html'), 'utf8')).toContain('second-report')
+
     await writeFile(join(assetsDir, 'assets/chunk.js'), 'export const x = 1')
     await expect(packReportHtml(assetsDir, fakeRep('ok'))).rejects.toThrow('scripts besides its entry')
 

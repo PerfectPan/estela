@@ -25,8 +25,8 @@ const createSourceDriver = (source: WorkspaceSource): SessionDriver => ({
   follow: source.subscribe
     ? {
         kind: 'notify',
-        subscribe: source.subscribe,
-        refresh: source.refresh ?? (() => source.open()),
+        subscribe: onUpdate => source.subscribe!(onUpdate),
+        refresh: current => (source.refresh ? source.refresh(current) : source.open()),
         open: () => source.open(),
       }
     : { kind: 'none' },

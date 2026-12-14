@@ -6,7 +6,8 @@ import type {
   ReportTrace,
   TraceStore,
 } from '@rivus/estela-core'
-import { lstat, mkdir, readdir, readFile, realpath, writeFile } from 'node:fs/promises'
+import { randomBytes } from 'node:crypto'
+import { lstat, mkdir, readdir, readFile, realpath, rename, unlink, writeFile } from 'node:fs/promises'
 import { homedir as homeDir } from 'node:os'
 import { join, parse, resolve } from 'node:path'
 import process from 'node:process'
@@ -94,7 +95,14 @@ export async function checkReportOutDir(rawOutDir: string, options?: { cwd?: str
 async function emitReport(clientAssets: string, dir: string, report: ReportTrace): Promise<void> {
   const html = await packReportHtml(clientAssets, report)
   await mkdir(dir, { recursive: true })
-  await writeFile(join(dir, 'index.html'), html)
+  const staged = join(dir, `.index-${process.pid}-${randomBytes(6).toString('hex')}.tmp`)
+  try {
+    await writeFile(staged, html, { flag: 'wx' })
+    await rename(staged, join(dir, 'index.html'))
+  } catch (error) {
+    await unlink(staged).catch(() => {})
+    throw error
+  }
 }
 export async function writeReport(clientAssets: string, outDir: string, report: ReportTrace): Promise<void> {
   await emitReport(clientAssets, await checkReportOutDir(outDir), report)

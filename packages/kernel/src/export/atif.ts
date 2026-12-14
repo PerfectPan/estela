@@ -96,7 +96,7 @@ type AgentDraft = {
 }
 type StepDraft =
   | { source: 'system'; text: string; results: AtifObservationResult[]; extras: TraceExtras }
-  | { source: 'user'; event: EventOf<'user'>; text: string; extras: TraceExtras }
+  | { source: 'user'; event: EventOf<'user'>; text: string; results: AtifObservationResult[]; extras: TraceExtras }
   | AgentDraft
 type LaneBuild = { drafts: StepDraft[]; compactionSeqs: number[]; rootExtras: RootExtras }
 
@@ -185,7 +185,7 @@ export function toAtif(trace: Trace, options: { pricing?: TracePricing } = {}): 
         open = undefined
         const flags = USER_FLAGS.filter(f => e.payload[f] === true)
         const extras = compact({ eventIds: [e.id], flags: flags.length ? [...flags] : undefined })
-        build.drafts.push({ source: 'user', event: e, text: strOf(e.payload.text) ?? '', extras })
+        build.drafts.push({ source: 'user', event: e, text: strOf(e.payload.text) ?? '', results: [], extras })
       } else if (e.kind === 'system') {
         const snap = promptSnapshot(e)
         if (snap) {
@@ -299,7 +299,7 @@ export function toAtif(trace: Trace, options: { pricing?: TracePricing } = {}): 
       const req = d.source === 'agent' ? d.request : undefined
       const price = req ? traceCost?.requests.get(req.id) : undefined
       const [gran, model] = [req?.payload.granularity, req?.payload.model]
-      const results = d.source === 'user' ? [] : d.results
+      const { results } = d
       const cm = d.extras.compaction ? { type: 'compaction', boundary: 'replace' } : undefined
       const extra =
         Object.keys(d.extras).length || cm ? compact({ context_management: cm, estela: { ...d.extras } }) : undefined
@@ -348,21 +348,21 @@ export function toAtif(trace: Trace, options: { pricing?: TracePricing } = {}): 
   }
 
   const builds = new Map(ids.map(id => [id, buildLane(id)]))
-  const [embedded, subagents]: [Set<string>, AtifTrajectory[]] = [new Set(), []]
-  for (const id of ids) {
-    const b = builds.get(id)!
-    if (id !== mainId && b.drafts.length) {
-      embedded.add(id)
-      subagents.push(finish(b, id, true, traceCost?.lanes.get(id)))
-    }
-  }
-  const allAgents = [...builds.values()].flatMap(b => b.drafts).filter((d): d is AgentDraft => d.source === 'agent')
+  const embedded = new Set(ids.filter(id => id !== mainId && builds.get(id)!.drafts.length > 0))
+  const spawnDrafts = [...builds.values()].flatMap(b => b.drafts).filter(d => d.source !== 'system')
   for (const lane of trace.agents) {
     if (!lane.parentId || !lane.spawnEventId || !embedded.has(lane.id)) {
       continue
     }
-    const draft = allAgents.find(d => d.events.some(e => e.id === lane.spawnEventId))
-    const spawn = draft?.events.find(e => e.id === lane.spawnEventId)
+    const draft = spawnDrafts.find(d =>
+      d.source === 'user' ? d.event.id === lane.spawnEventId : d.events.some(e => e.id === lane.spawnEventId),
+    )
+    const spawn =
+      draft === undefined
+        ? undefined
+        : draft.source === 'user'
+          ? draft.event
+          : draft.events.find(e => e.id === lane.spawnEventId)
     if (draft && spawn) {
       const source_call_id = spawn.kind === 'tool_call' ? spawn.payload.callId : undefined
       draft.results.push(
@@ -373,6 +373,9 @@ export function toAtif(trace: Trace, options: { pricing?: TracePricing } = {}): 
       )
     }
   }
+  const subagents = ids
+    .filter(id => embedded.has(id))
+    .map(id => finish(builds.get(id)!, id, true, traceCost?.lanes.get(id)))
   const root = finish(builds.get(mainId)!, mainId, false, traceCost?.total)
   if (subagents.length) {
     root.subagent_trajectories = subagents

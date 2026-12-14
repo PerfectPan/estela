@@ -157,8 +157,7 @@ describe('embed stylesheet and <estela-workspace>', () => {
     race.remove()
 
     const base = f.sample()
-    let emit: (() => void) | undefined
-    let [subs, unsubs, step, attempt] = [0, 0, 0, 0]
+    let attempt = 0
     const exportReport = vi.fn<(traceId: string, locale: ReportLocale) => Promise<WorkspaceReportResult>>(async () => {
       if (++attempt === 1) {
         throw new Error('snapshot changed')
@@ -166,29 +165,42 @@ describe('embed stylesheet and <estela-workspace>', () => {
       return { filename: 'estela-report-v2.html', truncated: true, events: 2000, total: 2500 }
     })
     const r3 = f.event({ id: 'r3', seq: base.events.length, ts: 9000, kind: 'request', payload: {} })
-    const liveEl = mountEl(
-      {
-        open: async () => viewOf(base, 't-1'),
-        refresh: async cur =>
-          step === 0
-            ? undefined
-            : f.appendOf(base, cur.revision ?? 1, (cur.revision ?? 1) + 1, [r3], 't-2', { turns: 2, requests: 3 }),
-        event: f.noEv,
-        subscribe: fn => ((subs += 1), (emit = fn), () => ((unsubs += 1), emit === fn && (emit = undefined))),
-        exportReport,
+    const statefulSource: WorkspaceSource & { step: number; subs: number; unsubs: number; emit?: () => void } = {
+      step: 0,
+      subs: 0,
+      unsubs: 0,
+      async open() {
+        return viewOf(base, 't-1')
       },
-      { lang: 'zh-CN' },
-    )
+      async refresh(cur: TraceViewResult) {
+        return this.step === 0
+          ? undefined
+          : f.appendOf(base, cur.revision ?? 1, (cur.revision ?? 1) + 1, [r3], 't-2', { turns: 2, requests: 3 })
+      },
+      event: f.noEv,
+      subscribe(fn: () => void) {
+        this.subs += 1
+        this.emit = fn
+        return () => {
+          this.unsubs += 1
+          if (this.emit === fn) {
+            this.emit = undefined
+          }
+        }
+      },
+      exportReport,
+    }
+    const liveEl = mountEl(statefulSource, { lang: 'zh-CN' })
     await f.tick()
     const sh = liveEl.shadowRoot!
     const ledger = byId(sh, 'ledger')!
     const expBtn = byId(sh, 'export-report')!
-    expect([subs, expBtn.textContent.includes('导出报告')]).toEqual([1, true])
+    expect([statefulSource.subs, expBtn.textContent.includes('导出报告')]).toEqual([1, true])
     expBtn.click()
     await f.tick()
     expect(byId(sh, 'export-report-error')?.textContent).toContain('snapshot changed')
-    step = 1
-    emit!()
+    statefulSource.step = 1
+    statefulSource.emit!()
     await f.tick()
     expect([byId(sh, 'ledger') === ledger, sh.textContent.includes('3')]).toEqual([true, true])
     expBtn.click()
@@ -197,6 +209,6 @@ describe('embed stylesheet and <estela-workspace>', () => {
     expect(exportReport).toHaveBeenNthCalledWith(2, 't-2', 'zh-CN')
     expect(byId(sh, 'export-report-status')?.textContent).toContain('estela-report-v2.html')
     liveEl.remove()
-    expect(unsubs).toBe(1)
+    expect(statefulSource.unsubs).toBe(1)
   })
 })

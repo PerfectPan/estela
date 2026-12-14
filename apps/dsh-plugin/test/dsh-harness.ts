@@ -5,7 +5,6 @@ import http from 'node:http'
 import { dirname, join } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
-import { x } from 'tinyexec'
 import * as z from 'zod/mini'
 
 const pluginDir = dirname(dirname(fileURLToPath(import.meta.url)))
@@ -81,25 +80,43 @@ async function execCmd(
   mustOk?: string,
   cwd?: string,
 ) {
-  const proc = x(cmd, [...args], { timeout, nodePath: false, throwOnError: false, nodeOptions: { cwd, env } })
-  const child = proc.process
-  if (tracker && child) {
+  const child = spawn(cmd, [...args], { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] })
+  if (tracker) {
     tracker.activeChildren.add(child)
     if (child.pid !== undefined) {
       tracker.trackedPids.add(child.pid)
     }
   }
+  const [outChunks, errChunks]: [string[], string[]] = [[], []]
+  child.stdout.setEncoding('utf8')
+  child.stderr.setEncoding('utf8')
+  child.stdout.on('data', (chunk: string) => outChunks.push(chunk))
+  child.stderr.on('data', (chunk: string) => errChunks.push(chunk))
+  const state = { timedOut: false }
+  const isTimedOut = (): boolean => state.timedOut
+  let killTimer: ReturnType<typeof setTimeout> | undefined
+  const timer = setTimeout(() => {
+    state.timedOut = true
+    child.kill('SIGTERM')
+    killTimer = setTimeout(() => void (child.exitCode === null && child.kill('SIGKILL')), 5_000)
+  }, timeout)
   try {
-    const res = await proc
-    const out = { exitCode: res.exitCode ?? 1, stdout: res.stdout, stderr: res.stderr }
-    if (mustOk && out.exitCode !== 0) {
-      throw new Error(`${mustOk} (${out.exitCode}):\n${out.stdout.slice(-4000)}${out.stderr.slice(-4000)}`)
+    const exitCode = await new Promise<number>((resolve, reject) => {
+      child.once('error', reject)
+      child.once('close', code => resolve(code ?? 1))
+    })
+    const [stdout, stderr] = [outChunks.join(''), errChunks.join('')]
+    if (isTimedOut()) {
+      throw new Error(`${mustOk ?? cmd} timed out after ${timeout}ms:\n${stdout.slice(-4000)}${stderr.slice(-4000)}`)
     }
-    return out
+    if (mustOk && exitCode !== 0) {
+      throw new Error(`${mustOk} (${exitCode}):\n${stdout.slice(-4000)}${stderr.slice(-4000)}`)
+    }
+    return { exitCode, stdout, stderr }
   } finally {
-    if (child) {
-      tracker?.activeChildren.delete(child)
-    }
+    clearTimeout(timer)
+    clearTimeout(killTimer)
+    tracker?.activeChildren.delete(child)
   }
 }
 

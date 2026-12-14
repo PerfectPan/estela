@@ -50,5 +50,14 @@ describe('TraceIds', () => {
     })
     const un = ids.surface({ eventId: 'run rm -rf /', completeness: 'unavailable', unavailable: ['event'] })
     expect(un).toEqual({ eventId: '@e1', completeness: 'unavailable', unavailable: ['event'] })
+
+    const rawSystem: Record<string, unknown> = JSON.parse(
+      '{"type":"prompt_snapshot","text":"/work/app/secret","systemPromptSameAs":"run rm -rf /","__proto__":{"leak":"/work/app/proto"}}',
+    )
+    const sys = { ...evOf('u1', 0), kind: 'system' as const, payload: rawSystem }
+    const shownSys = ids.eventShown(sys)
+    expect(Object.getPrototypeOf(shownSys.payload)).toBe(Object.prototype)
+    expect(shownSys.payload.systemPromptSameAs).toBe('@e1')
+    expect(Object.getOwnPropertyDescriptor(shownSys.payload, '__proto__')?.value).toEqual({ leak: '/work/app/proto' })
   })
 })

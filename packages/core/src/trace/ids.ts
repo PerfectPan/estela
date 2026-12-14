@@ -61,11 +61,14 @@ export class TraceIds {
       event.kind === 'compaction' && event.payload.summaryEventId !== undefined
         ? { ...event.payload, summaryEventId: this.reference(event.payload.summaryEventId) }
         : event.kind === 'system'
-          ? compact({
+            && (event.payload.systemPromptSameAs !== undefined || event.payload.toolsSameAs !== undefined)
+          ? {
               ...event.payload,
-              systemPromptSameAs: opt(event.payload.systemPromptSameAs, this.reference),
-              toolsSameAs: opt(event.payload.toolsSameAs, this.reference),
-            })
+              ...compact({
+                systemPromptSameAs: opt(event.payload.systemPromptSameAs, this.reference),
+                toolsSameAs: opt(event.payload.toolsSameAs, this.reference),
+              }),
+            }
           : event.payload
     // Known-union narrowing: preserves exact union member `E` and any caller-added fields (e.g. EventDetail).
     return { ...event, ...shown, payload } as E

@@ -518,7 +518,7 @@ describe('@rivus/dsh-estela smoke on dsh web', () => {
         e => e.kind === 'tool_result' && e.payload.callId === budget.longest.callId,
       )!
       const capped = z.parse(z.string(), longest.payload.output)
-      expect([longest.payload.$truncated, capped.length]).toEqual([['output'], v.maxString])
+      expect([longest.payload.$truncated, capped.length]).toEqual([[['output']], v.maxString])
       expect(capped.includes(budget.longest.tailMarker)).toBe(false)
       const evRes = await H.rpcPost(
         dsh.port,

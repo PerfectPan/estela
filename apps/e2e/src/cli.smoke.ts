@@ -60,9 +60,20 @@ describe('installed tarball', () => {
     expect(built.stdout).toContain('Load: 9 events')
     expect(built.stdout).toContain('Redact: redacted 9 events')
     expect(await readdir(outDir)).toEqual(['index.html'])
+    const expectNoPath = (text: string, dir: string) => {
+      const variants = new Set([
+        dir,
+        dir.replaceAll('\\', '/'),
+        JSON.stringify(dir).slice(1, -1),
+        JSON.stringify(JSON.stringify(dir)).slice(2, -2),
+      ])
+      for (const needle of variants) {
+        expect(text).not.toContain(needle)
+      }
+    }
     const html = await readFile(join(outDir, 'index.html'), 'utf8')
-    expect(html).not.toContain(ctx.home)
-    expect(html).not.toContain(homedir())
+    expectNoPath(html, ctx.home)
+    expectNoPath(html, homedir())
     expect((await runCli(['build', ctx.claudePlain, '--out-dir', outDir], 's15-re')).code).toBe(0)
 
     const nonEmpty = join(ctx.root, 'build-non-empty')
@@ -73,29 +84,51 @@ describe('installed tarball', () => {
 
     const session = join(ctx.root, 'export-smoke.jsonl')
     const secret = 'sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789ABCDEF'
+    const fixtureFile = `${ctx.home}/secret-export/a.ts`
     const expOpts = { timestamp: '2026-01-01T00:00:00.000Z', cwd: `${ctx.home}/secret-export` }
     const toolUse = {
       type: 'tool_use',
       id: 'tu-exp',
       name: 'Read',
-      input: { file_path: `${ctx.home}/secret-export/a.ts` },
+      input: { file_path: fixtureFile },
     }
     await writeFile(
       session,
-      claudeUser('u-exp', `Read ${ctx.home}/secret-export/a.ts ${secret}`, expOpts)
+      claudeUser('u-exp', `Read ${fixtureFile} ${secret}`, expOpts)
         + claudeAssistant('a-exp', [toolUse], { requestId: 'req-exp', stop: 'tool_use', extra: expOpts }),
     )
     const [atifPath, otlpPath] = [join(ctx.root, 'out.atif.json'), join(ctx.root, 'out.otlp.json')]
     expect((await runCli(['export-atif', session, '--out', atifPath], 'atif')).code).toBe(0)
     const atif = await readFile(atifPath, 'utf8')
-    expect(atif).not.toContain(ctx.home)
+    expectNoPath(atif, ctx.home)
     expect(atif).not.toContain(secret)
     expect(atif).toContain('~/secret-export/a.ts')
     expect(JSON.parse(atif)).toMatchObject({ schema_version: 'ATIF-v1.8' })
     expect((await runCli(['export-otlp', session, '--out', otlpPath], 'otlp', { ESTELA_REDACT: '0' })).code).toBe(0)
-    const otlp = await readFile(otlpPath, 'utf8')
-    expect(otlp).toContain(ctx.home)
-    expect(JSON.parse(otlp)).toMatchObject({ resourceSpans: expect.any(Array) })
+    const otlpSchema = z.object({
+      resourceSpans: z.array(
+        z.object({
+          scopeSpans: z.array(
+            z.object({
+              spans: z.array(
+                z.object({
+                  attributes: z.optional(
+                    z.array(z.object({ key: z.string(), value: z.object({ stringValue: z.optional(z.string()) }) })),
+                  ),
+                }),
+              ),
+            }),
+          ),
+        }),
+      ),
+    })
+    const otlp = z.parse(otlpSchema, JSON.parse(await readFile(otlpPath, 'utf8')))
+    const toolArgsRaw = otlp.resourceSpans
+      .flatMap(rs => rs.scopeSpans)
+      .flatMap(ss => ss.spans)
+      .flatMap(s => s.attributes ?? [])
+      .find(a => a.key === 'gen_ai.tool.call.arguments')?.value.stringValue
+    expect(z.parse(z.object({ file_path: z.string() }), JSON.parse(toolArgsRaw ?? '{}')).file_path).toBe(fixtureFile)
   })
 
   it('S2, port errors, and S16 --pick: dev server OTP launch, busy --port exit, and TTY picker', async () => {
