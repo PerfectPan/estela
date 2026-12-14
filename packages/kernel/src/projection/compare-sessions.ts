@@ -1,4 +1,4 @@
-import type { EventOf, Trace } from '@rivus/estela-schema'
+import type { EventOf, Trace } from '../schema/index.ts'
 import type { TracePricing } from '../cost/price-trace.ts'
 import type { ToolBreakdown } from './bottlenecks.ts'
 import { priceTrace } from '../cost/price-trace.ts'
@@ -7,195 +7,146 @@ import { projectBottlenecks } from './bottlenecks.ts'
 import { fold } from './fold.ts'
 import { isWholeRequest, requestTokensPerSecond } from './tokens-per-second.ts'
 
-function nonnegative(value: number | undefined): number | undefined {
-  return value !== undefined && value >= 0 && Number.isFinite(value) ? value : undefined
-}
-
-function reading(value: number | undefined, recorded = 0, total = 0, shortened = false) {
-  return {
-    value: nonnegative(value),
-    partial: recorded < total ? { recorded, total } : undefined,
-    shortened,
-  }
-}
-
-type Reading = ReturnType<typeof reading>
 type Request = EventOf<'request'>
+export type Reading =
+  | { status: 'unavailable'; partial?: { recorded: number; total: number } }
+  | { status: 'complete'; value: number }
+  | { status: 'partial'; value: number; partial?: { recorded: number; total: number }; shortened: boolean }
+export type ComparedReading = { a: Reading; b: Reading; delta?: number }
 
-/** A partial sum or peak is useful on its own, but cannot establish a difference between whole runs. */
-function compare(a: Reading, b: Reading, comparable = true) {
-  const delta =
-    comparable
-    && !a.partial
-    && !b.partial
-    && !a.shortened
-    && !b.shortened
-    && a.value !== undefined
-    && b.value !== undefined
-      ? b.value - a.value
-      : undefined
-  return { a, b, delta }
-}
+const nonneg = (v: number | undefined): number | undefined =>
+  v !== undefined && v >= 0 && Number.isFinite(v) ? v : undefined
 
-function toolDiff(name: string | undefined, a: ToolBreakdown | undefined, b: ToolBreakdown | undefined) {
-  // Why: two truncated or absent names do not establish that the calls were to the same tool.
-  const metric = (read: (tool: ToolBreakdown) => Reading) =>
-    compare(a ? read(a) : reading(undefined), b ? read(b) : reading(undefined), name !== undefined)
-  return {
-    name,
-    calls: metric(tool => reading(tool.calls)),
-    paired: metric(tool => reading(tool.paired)),
-    failures: metric(tool => reading(tool.failures)),
-    failureRate: metric(tool => reading(tool.failureRate)),
-    elapsed: metric(tool => reading(tool.timing?.totalMs, tool.timing?.count ?? 0, tool.paired)),
-    bytes: metric(tool => reading(tool.output?.bytes, tool.output?.count ?? 0, tool.paired, tool.output?.shortened)),
+function reading(value: number | undefined, recorded = 0, total = 0, shortened = false): Reading {
+  const [valid, partial] = [nonneg(value), recorded < total ? { recorded, total } : undefined]
+  if (valid === undefined) {
+    return partial ? { status: 'unavailable', partial } : { status: 'unavailable' }
   }
+  return !partial && !shortened
+    ? { status: 'complete', value: valid }
+    : partial
+      ? { status: 'partial', value: valid, partial, shortened }
+      : { status: 'partial', value: valid, shortened }
 }
 
-/** Input samples keep their request positions even when a count is missing. A marker is a boundary between calls. */
-function mainContext(trace: Trace) {
-  const main = mainAgentId(trace)
-  const input: (number | undefined)[] = []
-  const compactions: number[] = []
-  const usage = trace.capabilities.includes('usage')
-  const compact = trace.capabilities.includes('compaction')
-  for (const event of trace.events) {
-    if (laneOf(event, main) !== main) {
-      continue
-    }
-    if (event.kind === 'request' && isWholeRequest(event)) {
-      input.push(usage ? nonnegative(event.payload.usage?.inputTokens) : undefined)
-    } else if (compact && event.kind === 'compaction') {
-      compactions.push(input.length)
-    }
-  }
-  return { input, compactions }
-}
+const compare = (a: Reading, b: Reading, ok = true): ComparedReading =>
+  ok && a.status === 'complete' && b.status === 'complete' ? { a, b, delta: b.value - a.value } : { a, b }
 
-function shortenedModel({ payload }: Request, name?: string) {
-  return payload.$truncated?.some(path =>
-    name === undefined ? path[0] === 'model' : path[0] === 'usageByModel' && path[1] === name && path.length === 2,
+const shortModel = ({ payload }: Request, name?: string) =>
+  payload.$truncated?.some(p =>
+    name === undefined ? p[0] === 'model' : p[0] === 'usageByModel' && p[1] === name && p.length === 2,
   )
-}
 
-function modelsOf(records: Request[]) {
-  const models = new Set<string>()
-  for (const event of records) {
-    const { payload } = event
-    if (payload.model?.trim() && !shortenedModel(event)) {
-      models.add(payload.model)
-    }
-    for (const name of Object.keys(payload.usageByModel ?? {})) {
-      if (name.trim() && !shortenedModel(event, name)) {
-        models.add(name)
-      }
-    }
-  }
-  return [...models]
-}
-
-function invalidUsage(usage: Request['payload']['usage']) {
-  return (
-    usage
-    && [
-      usage.inputTokens,
-      usage.outputTokens,
-      usage.cacheReadTokens,
-      usage.cacheWriteTokens,
-      usage.cacheWrite1hTokens,
-    ].some(value => value !== undefined && nonnegative(value) === undefined)
+const badUsage = (u: Request['payload']['usage']) =>
+  u
+  && [u.inputTokens, u.outputTokens, u.cacheReadTokens, u.cacheWriteTokens, u.cacheWrite1hTokens].some(
+    v => v !== undefined && nonneg(v) === undefined,
   )
-}
 
-// Why: a cut model id can match another price. Keep an unpriced entry in its original position for peak coverage.
-function forPricing(event: Request): Request {
-  const { usage, usageByModel, pricingMultiplier } = event.payload
+function forPricing(e: Request): Request {
+  const { usage, usageByModel, pricingMultiplier } = e.payload
   const split = Object.entries(usageByModel ?? {})
-  if (invalidUsage(usage) || split.some(([, part]) => invalidUsage(part.usage))) {
-    return { ...event, payload: {} }
+  if (badUsage(usage) || split.some(([, part]) => badUsage(part.usage))) {
+    return { ...e, payload: {} }
   }
-  if (
-    (pricingMultiplier !== undefined && nonnegative(pricingMultiplier) === undefined)
-    || (split.length ? split.some(([name]) => shortenedModel(event, name)) : shortenedModel(event))
-  ) {
-    return { ...event, payload: split.length ? {} : { usage } }
-  }
-  return event
-}
-
-function durationOf(trace: Trace, records: Request[], summary: ReturnType<typeof fold>) {
-  // Why: fold prefers turn clocks (including tool time). They cannot be subtracted from model time.
-  const markers = trace.events.flatMap(event =>
-    event.kind === 'system' && event.payload.type === 'turn_duration' ? [event.payload.durationMs] : [],
-  )
-  const timed = markers.some(ms => ms !== undefined)
-  const durations = timed ? markers : records.map(event => event.payload.durationMs)
-  const count = durations.filter(ms => nonnegative(ms) !== undefined).length
-  const scopes = new Set(records.map(event => event.payload.granularity ?? 'request'))
-  const basis = timed ? 'turn' : scopes.size === 1 ? scopes.values().next().value : undefined
-  const valid = durations.every(ms => ms === undefined || nonnegative(ms) !== undefined)
-  const total = timed ? Math.max(markers.length, summary.turns ?? 0) : records.length
-  return { basis, amount: reading(valid ? summary.durationMs : undefined, count, total) }
+  const badMult = pricingMultiplier !== undefined && nonneg(pricingMultiplier) === undefined
+  const badModel = split.length ? split.some(([n]) => shortModel(e, n)) : shortModel(e)
+  return badMult || badModel ? { ...e, payload: split.length ? {} : { usage } } : e
 }
 
 function snapshot(trace: Trace, pricing: TracePricing) {
-  const summary = fold(trace)
-  const records = trace.events.filter(event => event.kind === 'request')
+  const [summary, records] = [fold(trace), trace.events.filter(e => e.kind === 'request')]
   const cost = priceTrace({ ...trace, events: records.map(forPricing) }, pricing)
   const { tools, requests, aggregates, peaks, unpairedResults } = projectBottlenecks(trace, cost)
-  const usage = trace.capabilities.includes('usage')
-  const tokens = (field: 'inputTokens' | 'outputTokens') => {
-    const amounts = records.map(event => event.payload.usage?.[field])
-    const valid = amounts.every(value => value === undefined || nonnegative(value) !== undefined)
-    return reading(
-      valid ? summary[field] : undefined,
-      amounts.filter(value => value !== undefined).length,
-      records.length,
-    )
+  const [usage, compact, main] = [
+    trace.capabilities.includes('usage'),
+    trace.capabilities.includes('compaction'),
+    mainAgentId(trace),
+  ]
+  const [ctxInput, compactions]: [(number | undefined)[], number[]] = [[], []]
+  const models = new Set<string>()
+  for (const e of trace.events) {
+    if (laneOf(e, main) === main) {
+      if (e.kind === 'request' && isWholeRequest(e)) {
+        ctxInput.push(usage ? nonneg(e.payload.usage?.inputTokens) : undefined)
+      } else if (compact && e.kind === 'compaction') {
+        compactions.push(ctxInput.length)
+      }
+    }
+    if (e.kind === 'request') {
+      if (e.payload.model?.trim() && !shortModel(e)) {
+        models.add(e.payload.model)
+      }
+      Object.keys(e.payload.usageByModel ?? {}).forEach(n => {
+        if (n.trim() && !shortModel(e, n)) {
+          models.add(n)
+        }
+      })
+    }
   }
-  const speedCount = records.filter(event => requestTokensPerSecond(event) !== undefined).length
+  const markers = trace.events.flatMap(e =>
+    e.kind === 'system' && e.payload.type === 'turn_duration' ? [e.payload.durationMs] : [],
+  )
+  const timed = markers.some(ms => ms !== undefined)
+  const durations = timed ? markers : records.map(e => e.payload.durationMs)
+  const scopes = new Set(records.map(e => e.payload.granularity ?? 'request'))
+  const durBasis = timed ? 'turn' : scopes.size === 1 ? scopes.values().next().value : undefined
+  const durValid = durations.every(ms => ms === undefined || nonneg(ms) !== undefined)
+  const durTotal = timed ? Math.max(markers.length, summary.turns ?? 0) : records.length
+  const tokens = (field: 'inputTokens' | 'outputTokens') => {
+    const amounts = records.map(e => e.payload.usage?.[field])
+    const valid = amounts.every(v => v === undefined || nonneg(v) !== undefined)
+    return reading(valid ? summary[field] : undefined, amounts.filter(v => v !== undefined).length, records.length)
+  }
   const cacheCount = cost.byOrder.filter(
-    ({ tokens }) => tokens.inputTokens !== undefined && tokens.cacheReadTokens !== undefined,
+    ({ tokens: t }) => t.inputTokens !== undefined && t.cacheReadTokens !== undefined,
   ).length
   const validCache = cost.byOrder.every(
-    ({ tokens: { inputTokens, cacheReadTokens } }) =>
-      cacheReadTokens === undefined
-      || inputTokens === undefined
-      || (cacheReadTokens >= 0 && cacheReadTokens <= inputTokens),
+    ({ tokens: { inputTokens: i, cacheReadTokens: r } }) => r === undefined || i === undefined || (r >= 0 && r <= i),
   )
-  const rate = cost.total.cacheHitRate
-  const peak = (key: keyof typeof peaks, enabled: boolean) =>
-    reading(enabled ? peaks[key]?.value : undefined, peaks[key]?.count ?? 0, requests)
+  const peak = (k: keyof typeof peaks, on: boolean) =>
+    reading(on ? peaks[k]?.value : undefined, peaks[k]?.count ?? 0, requests)
   const { title, cwd, startedAt } = trace.session
+  const start =
+    startedAt !== undefined && startedAt > 0 && Number.isFinite(new Date(startedAt).getTime()) ? startedAt : undefined
   return {
     info: {
       agent: trace.agent,
       agentVersion: trace.agentVersion,
       title,
       cwd,
-      startedAt:
-        startedAt !== undefined && startedAt > 0 && Number.isFinite(new Date(startedAt).getTime())
-          ? startedAt
-          : undefined,
-      models: modelsOf(records),
+      startedAt: start,
+      models: [...models],
       capabilities: trace.capabilities,
       aggregates,
-      skipped: trace.skipped.reduce((total, entry) => total + (entry.count ?? 1), 0),
+      skipped: trace.skipped.reduce((n, entry) => n + (entry.count ?? 1), 0),
       unpairedResults,
-      context: mainContext(trace),
+      context: { input: ctxInput, compactions },
     },
+    durBasis,
     turns: reading(summary.turns),
-    // Why: an aggregate can include preceding sibling calls. Its modelCalls cannot be added to the request count.
     requests: reading(summary.requests === undefined || (aggregates > 0 && !requests) ? undefined : requests),
     input: tokens('inputTokens'),
     output: tokens('outputTokens'),
-    duration: durationOf(trace, records, summary),
-    speed: reading(summary.tokensPerSecond, speedCount, requests),
+    duration: reading(
+      durValid ? summary.durationMs : undefined,
+      durations.filter(ms => nonneg(ms) !== undefined).length,
+      durTotal,
+    ),
+    speed: reading(
+      summary.tokensPerSecond,
+      records.filter(e => requestTokensPerSecond(e) !== undefined).length,
+      requests,
+    ),
     compactions: reading(summary.compactions),
     subagents: reading(summary.subagents),
-    failedTools: reading(trace.events.some(event => event.kind === 'tool_result') ? summary.failedTools : undefined),
-    usd: reading(usage ? cost.total.usd : undefined, usage ? cost.total.priced : 0, records.length),
-    cache: reading(usage && validCache ? rate : undefined, cacheCount, records.length),
+    failedTools: reading(trace.events.some(e => e.kind === 'tool_result') ? summary.failedTools : undefined),
+    usd: reading(
+      usage && cost.total.status === 'priced' ? cost.total.usd : undefined,
+      usage ? cost.total.priced : 0,
+      records.length,
+    ),
+    cache: reading(usage && validCache ? cost.total.cacheHitRate : undefined, cacheCount, records.length),
     peaks: {
       input: peak('input', usage),
       output: peak('output', usage),
@@ -206,42 +157,53 @@ function snapshot(trace: Trace, pricing: TracePricing) {
   }
 }
 
-/** Two independent snapshots at one list-price version. Differences always run from A to B. */
+const val = (r: Reading) => (r.status === 'unavailable' ? 0 : r.value)
+
 export function compareSessions(first: Trace, second: Trace, pricing: TracePricing) {
-  const a = snapshot(first, pricing)
-  const b = snapshot(second, pricing)
-  const names = new Set([...a.tools.keys(), ...b.tools.keys()])
-  const tools = [...names].map(name => toolDiff(name, a.tools.get(name), b.tools.get(name)))
-  const calls = (tool: (typeof tools)[number]) => (tool.calls.a.value ?? 0) + (tool.calls.b.value ?? 0)
-  tools.sort((x, y) => {
-    const order = calls(y) - calls(x)
-    if (order || x.name === y.name) {
-      return order
+  const [a, b] = [snapshot(first, pricing), snapshot(second, pricing)]
+  const tools = [...new Set([...a.tools.keys(), ...b.tools.keys()])].map(name => {
+    const [ta, tb] = [a.tools.get(name), b.tools.get(name)]
+    const m = (read: (t: ToolBreakdown) => Reading) =>
+      compare(ta ? read(ta) : reading(undefined), tb ? read(tb) : reading(undefined), name !== undefined)
+    return {
+      name,
+      calls: m(t => reading(t.calls)),
+      paired: m(t => reading(t.paired)),
+      failures: m(t => reading(t.status === 'paired' ? t.failures.count : undefined)),
+      failureRate: m(t => reading(t.status === 'paired' ? t.failures.rate : undefined)),
+      elapsed: m(t =>
+        t.status === 'paired' ? reading(t.timing?.totalMs, t.timing?.count ?? 0, t.paired) : reading(undefined),
+      ),
+      bytes: m(t =>
+        t.status === 'paired'
+          ? reading(t.output?.bytes, t.output?.count ?? 0, t.paired, t.output?.shortened)
+          : reading(undefined),
+      ),
     }
-    return x.name !== undefined && (y.name === undefined || x.name < y.name) ? -1 : 1
+  })
+  tools.sort((x, y) => {
+    const order = val(y.calls.a) + val(y.calls.b) - (val(x.calls.a) + val(x.calls.b))
+    return order || x.name === y.name
+      ? order
+      : x.name !== undefined && (y.name === undefined || x.name < y.name)
+        ? -1
+        : 1
+  })
+  const side = (s: typeof a, other: typeof a) => ({
+    ...s.info,
+    durationBasis: s.durBasis,
+    unique: s.info.capabilities.filter(k => !other.info.capabilities.includes(k)),
   })
   return {
-    a: {
-      ...a.info,
-      durationBasis: a.duration.basis,
-      unique: a.info.capabilities.filter(key => !b.info.capabilities.includes(key)),
-    },
-    b: {
-      ...b.info,
-      durationBasis: b.duration.basis,
-      unique: b.info.capabilities.filter(key => !a.info.capabilities.includes(key)),
-    },
+    a: side(a, b),
+    b: side(b, a),
     version: pricing.version,
     totals: {
       usd: compare(a.usd, b.usd),
       cache: compare(a.cache, b.cache),
       input: compare(a.input, b.input),
       output: compare(a.output, b.output),
-      duration: compare(
-        a.duration.amount,
-        b.duration.amount,
-        a.duration.basis !== undefined && a.duration.basis === b.duration.basis,
-      ),
+      duration: compare(a.duration, b.duration, a.durBasis !== undefined && a.durBasis === b.durBasis),
       speed: compare(a.speed, b.speed),
       turns: compare(a.turns, b.turns),
       requests: compare(a.requests, b.requests),

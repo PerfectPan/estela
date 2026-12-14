@@ -1,26 +1,13 @@
-import type { Trace } from '@rivus/estela-schema'
 import type { Transcript } from '@rivus/agent-kit/transcript'
+import type { Trace } from '@rivus/estela-kernel'
 
-/**
- * Maps a kit `Transcript` onto the repo's canonical `Trace`: the kit's `Transcript` is what
- * reading produces, `Trace` is the repo-internal model (schema head, flattened `skipped`).
- * `Trace.events` are the kit's events themselves: the kit parsed the agent's records at its
- * boundary and types each payload by kind, which is the type `TraceEvent` is built on, so the
- * events need no copy, parse, or cast here.
- */
-export function transcriptToTrace(transcript: Transcript): Trace {
-  return {
-    schema: 'estela',
-    agent: transcript.agent,
-    ...(transcript.agentVersion !== undefined ? { agentVersion: transcript.agentVersion } : {}),
-    session: transcript.session,
-    capabilities: [...transcript.capabilities],
-    agents: transcript.agents,
-    events: transcript.events,
-    skipped: transcript.skipped.map(skip => ({
-      file: skip.source.file,
-      line: skip.source.line,
-      reason: skip.reason,
-    })),
-  }
-}
+export const transcriptToTrace = (transcript: Transcript): Trace => ({
+  schema: 'estela',
+  agent: transcript.agent,
+  ...(transcript.agentVersion !== undefined ? { agentVersion: transcript.agentVersion } : {}),
+  session: transcript.session,
+  capabilities: [...transcript.capabilities],
+  agents: transcript.agents,
+  events: transcript.events,
+  skipped: transcript.skipped.map(({ source: { file, line }, reason }) => ({ file, line, reason })),
+})

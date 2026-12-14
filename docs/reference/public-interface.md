@@ -31,7 +31,7 @@ Every command takes `-h` / `--help` and `-v` / `--version`. A session is a sessi
 - `build --out-dir` accepts only a new directory, an empty directory, or a directory whose sole entry is an earlier Estela `index.html` report, and refuses `/`, the working directory, the home directory, symbolic links, and non-directories.
 - `export-atif` and `export-otlp` append `-2`, `-3`, … when the default filename already exists (including symbolic links), and refuse to write through a symbolic link passed to `--out`.
 
-The browser tests in `apps/e2e/src/e2e/content-search.e2e.ts` cover the event jump and opt-out on the installed package. Other tests that catch a change include `apps/cli/src/entry/routes.test.ts` (every route, option, default, and both help texts), `apps/cli/src/entry/app.test.ts` (usage failures, `--`, version line), `apps/cli/src/entry/commands/mcp.test.ts` (`mcp --index` / `--no-index`), `apps/cli/test/cli-smoke.test.ts` (`mcp --no-index`), and `apps/e2e/src/cli.smoke.ts` (`--help`, `--version`, an unknown flag, and the bundled skill on the installed tarball).
+The browser tests in `apps/e2e/src/e2e/browser.e2e.ts` cover the event jump and opt-out on the installed package. Other tests that catch a change include `apps/cli/src/entry/routes.test.ts` (every route, option, default, and both help texts), `apps/cli/src/entry/app.test.ts` (usage failures, `--`, version line), `apps/e2e/src/mcp.smoke.ts` (`mcp --index` / `--no-index`), `apps/cli/test/cli-smoke.test.ts` (`mcp --no-index`), and `apps/e2e/src/cli.smoke.ts` (`--help`, `--version`, an unknown flag, and the bundled skill on the installed tarball).
 
 The wording and layout of `--help`, the progress lines, and error messages are for people and may change in any release.
 
@@ -50,9 +50,9 @@ The failure kinds and their exit code are one table in `apps/cli/src/entry/failu
 |---|---|---|
 | `ESTELA_PATH` | The default session of every command; empty means none | `apps/cli/src/entry/app.test.ts`; the default is stated in the help text pinned by `routes.test.ts` |
 | `ESTELA_MCP_TOKEN` | The bearer token the `--mcp` route requires; unset or empty, the dev server makes one per launch and prints it. Another value than visible ASCII without spaces is a usage error with `--mcp` | `apps/cli/src/entry/app.test.ts`, `apps/cli/src/entry/ui/terminal.test.ts`, `apps/e2e/src/mcp.smoke.ts` |
-| `ESTELA_REDACT` | `0` turns redaction off for the local workspace, titles and prompts, and ATIF and OTLP exports. Indexed event text, search excerpts, reports and MCP results always redact | `packages/server/test/content-search.test.ts`, `apps/cli/src/export/write-export.test.ts`, `packages/server/test/agent-tools.test.ts` (S18) |
+| `ESTELA_REDACT` | `0` turns redaction off for the local workspace, titles and prompts, and ATIF and OTLP exports. Indexed event text, search excerpts, reports and MCP results always redact | `packages/server/src/catalog/content-search.test.ts`, `packages/server/test/catalog.test.ts`, `apps/cli/src/export/write-export.test.ts`, `packages/server/test/agent-tools.test.ts` (S18) |
 | `NO_COLOR` | Plain output lines with no escape sequences (also when stdout is not a terminal) | `apps/cli/src/entry/ui/terminal.test.ts`, `cli-smoke.test.ts` |
-| `XDG_CACHE_HOME` | Where the session index lives (`$XDG_CACHE_HOME/rivus-estela/`) | `packages/runtime-node` index tests |
+| `XDG_CACHE_HOME` | Where the session index lives (`$XDG_CACHE_HOME/rivus-estela/`) | `packages/server/src/index/session-index.test.ts` |
 | `ANTIGRAVITY_GEMINI_DIR`, `AUGGIE_CODING_AGENT_DIR`, `AUGMENT_CACHE_DIR`, `CLAUDE_CONFIG_DIR`, `CLINE_SESSION_DATA_DIR`, `CLINE_DATA_DIR`, `CLINE_DIR`, `CODEX_HOME`, `COPILOT_HOME`, `DSH_HOME`, `DIMCODE_HOME`, `GEMINI_CLI_HOME`, `GOOSE_PATH_ROOT`, `GROK_HOME`, `KIMI_CODE_HOME`, `XDG_DATA_HOME`, `PI_CODING_AGENT_DIR`, `QODER_CONFIG_DIR`, `QWEN_HOME`, `ZCODE_STORAGE_DIR` | The agents' own home overrides, read as each agent reads them | the session readers' tests in `@rivus/agent-kit` |
 
 ### Session locations
@@ -61,7 +61,7 @@ The default locations and home overrides in [Supported agents](../guide/supporte
 
 ### MCP tools
 
-Covered: the ten tool names, their input schemas (property names, types, ranges, defaults, and that unknown properties are rejected), and their result fields (property names, types, and literal values), as listed in the [MCP tools reference](mcp-tools.md#inputs) and [Results](mcp-tools.md#results); the 40,000-character bound; the `@e<n>` / `@l<n>` id forms; and that results and errors are always redacted. Tests: `packages/server/src/agent-tools/inputs.test.ts` (schemas and error texts), `packages/server/src/agent-tools/*.test.ts` (result shapes, bounds, and truncation), `packages/server/test/agent-tools.test.ts` (tool list, schemas, walk, hostile session), `apps/e2e/src/mcp.smoke.ts` (S17, S18, S19, and the `--mcp` HTTP route on the installed tarball), `apps/cli/test/cli-smoke.test.ts` (S10, `mcp --no-index`).
+Covered: the ten tool names, their input schemas (property names, types, ranges, defaults, and that unknown properties are rejected), and their result fields (property names, types, and literal values), as listed in the [MCP tools reference](mcp-tools.md#inputs) and [Results](mcp-tools.md#results); the 40,000-character bound; the `@e<n>` / `@l<n>` id forms; and that results and errors are always redacted. Tests: `packages/server/src/agent-tools/agent-tools.test.ts` (schemas, error texts, result shapes, bounds, and truncation), `packages/server/test/agent-tools.test.ts` (tool list, schemas, walk, hostile session), `apps/e2e/src/mcp.smoke.ts` (S17, S18, S19, and the `--mcp` HTTP route on the installed tarball), `apps/cli/test/cli-smoke.test.ts` (S10, `mcp --no-index`).
 
 In `estela_get_event`, `event.original` and agent-specific extra properties inside `event.payload` come from the agent's log and are not covered. Error texts are for people: Estela's part starts with `estela_<tool>: <field>:` for an invalid input, and DevFrame adds its own prefix.
 
@@ -73,7 +73,7 @@ The HTTP route `/__estela/__mcp` exists only with `--mcp`, which needs a loopbac
 
 ### ATIF export
 
-The mapping in [Export formats](export-formats.md#atif), pinned to ATIF v1.8, including the `extra.estela` fields it names. Moving to another ATIF version is breaking. Tests: `packages/kernel/src/export-atif.test.ts`, `export-atif-cost.test.ts`, `apps/cli/src/export/write-export.test.ts` (A1, A2); `node scripts/validate-exports.mjs` runs Harbor's validator by hand.
+The mapping in [Export formats](export-formats.md#atif), pinned to ATIF v1.8, including the `extra.estela` fields it names. Moving to another ATIF version is breaking. Tests: `packages/kernel/src/export/export.test.ts`, `apps/cli/src/export/write-export.test.ts` (A1, A2); `node scripts/validate-exports.mjs` runs Harbor's validator by hand.
 
 ### List prices
 
@@ -91,15 +91,15 @@ The DeepSeek Harness plugin is published as `@rivus/dsh-estela` for the `web` pr
 
 Its version policy is the same 0.x policy as `@rivus/estela`: a breaking change to a covered surface ships in a minor release before 1.0 (and a major release from 1.0), and a fix ships in a patch release. Narrowing the `engines.dsh` range is breaking and ships in a minor release while on 0.x.
 
-Tests: `apps/dsh-plugin/src/package.test.ts` (manifest fields and `engines.dsh`), `apps/dsh-plugin/src/host/channel.test.ts` and `channel-report.test.ts` (redaction, always-redacted report export, owner-only access, failure modes), `apps/dsh-plugin/src/host/sessions.test.ts` and `stale.test.ts` (snapshot guarantees), `apps/dsh-plugin/test/worker-report.test.ts` (worker report build and CSP), and `apps/dsh-plugin/test/package-artifacts.test.ts` (packed tarball and bundle boundaries).
+Tests: `apps/dsh-plugin/src/host/host.test.ts` (redaction, always-redacted report export, owner-only access, failure modes, snapshot guarantees), `apps/dsh-plugin/test/worker.test.ts` (worker store and report build), and `apps/dsh-plugin/test/package-artifacts.test.ts` (manifest fields, `engines.dsh`, the report shell's CSP, the packed tarball, and bundle boundaries).
 
 ## Experimental
 
-- **OTLP export.** `export-otlp` pins the OpenTelemetry GenAI semantic conventions `gen-ai-dev/1.42.0-dev`, a development version with no release. Attribute names follow that version and will change when a released version is pinned, possibly in a minor release even after 1.0. The command and its options are covered; the span and attribute mapping is not. Tests: `packages/kernel/src/export-otlp.test.ts`.
+- **OTLP export.** `export-otlp` pins the OpenTelemetry GenAI semantic conventions `gen-ai-dev/1.42.0-dev`, a development version with no release. Attribute names follow that version and will change when a released version is pinned, possibly in a minor release even after 1.0. The command and its options are covered; the span and attribute mapping is not. Tests: `packages/kernel/src/export/export.test.ts`.
 
 ## Not covered
 
-- **Workspace packages.** `@rivus/estela-server`, `-rpc`, `-kernel`, `-schema`, `-runtime-node`, and `-web` are private and bundled into the CLI and dsh plugin; `@rivus/estela` exports no programmatic API.
+- **Workspace packages.** `@rivus/estela-kernel`, `-core`, `-server`, and `-web` are private and bundled into the CLI and dsh plugin; `@rivus/estela` exports no programmatic API.
 - **dsh plugin internals.** The plugin's RPC channel and endpoint names, the `<estela-workspace>` custom element and its `source` property, the files inside the `@rivus/dsh-estela` package, and the wording of notices inside the View.
 - **The canonical trace JSON format** (`schema: "estela"`). It has no version field and changes in place; no command writes it, and a file from another version may not load.
 - **The session index** (`index.sqlite`): a cache, rebuilt on any layout or version change.

@@ -1,320 +1,336 @@
-import type { Trace, TraceEvent } from '@rivus/estela-schema'
-import type { LedgerFilter, LedgerLayout, LedgerModel } from '@/workspace/model/ledger-model.ts'
-import type { TimeRange } from '@/workspace/model/timeline-scale.ts'
-import type { InspectorTab } from '../inspector/inspector-tab.ts'
-import type { LoadedSession } from './load-session.ts'
+import type { RequestEntry, Trace, TraceEvent } from '@rivus/estela-kernel'
+import { costOfEvents, eventMatcher, mainAgentId, priceTrace, snapshotPricing } from '@rivus/estela-kernel'
 import { batch, createComputed, createMemo, createSignal, on, untrack } from 'solid-js'
-import { flattenLanes } from '@/workspace/ledger/flatten-lanes.ts'
-import {
-  buildLedgerModel,
-  countEvents,
-  entryEventIds,
-  entryMatches,
-  flattenLedger,
-  isFailedResult,
-} from '@/workspace/model/ledger-model.ts'
-import { costOfEvents, mainAgentId, priceTrace, snapshotPricing } from '@rivus/estela-kernel'
-import { timelineData } from '../timeline/timeline-data.ts'
-import { createEventSearch } from './event-search.ts'
-import { inRange } from './timeline-scale.ts'
+import * as lm from './ledger-model.ts'
+import type { LoadedSession } from './load-session.ts'
+import { inRange, timelineData, type TimeRange } from './timeline-model.ts'
 
-function toggled(set: ReadonlySet<string>, id: string): Set<string> {
+export const INSPECTOR_TABS = ['input', 'output', 'model', 'compare', 'raw'] as const
+export type InspectorTab = (typeof INSPECTOR_TABS)[number]
+export type EventMatch = { event: TraceEvent; text: string; pattern: RegExp }
+export type CompareChoices = { options: RequestEntry[]; previous?: string; beforeCompaction?: string }
+const NO_COMPARE: CompareChoices = { options: [] }
+
+export function compareChoices(model: lm.LedgerModel, eventId: string): CompareChoices {
+  const found = model.requests.get(eventId)
+  if (!found) {
+    return NO_COMPARE
+  }
+  const { lane, index } = found
+  const pos = new Map(model.trace.events.map((e, at) => [e.id, at]))
+  const at = pos.get(eventId)!
+  const compaction = lane.markers
+    .filter(m => m.kind === 'compaction')
+    .map(m => pos.get(m.eventId) ?? -1)
+    .filter(p => p >= 0 && p < at)
+    .at(-1)
+  return {
+    options: lane.requests.filter(r => r.id !== eventId),
+    previous: index > 0 ? lane.requests[index - 1]!.id : undefined,
+    beforeCompaction:
+      compaction === undefined
+        ? undefined
+        : lane.requests.filter(r => (pos.get(r.id) ?? Infinity) < compaction).at(-1)?.id,
+  }
+}
+
+export const compareTarget = (choices: CompareChoices, picked: string | undefined): string | undefined =>
+  picked !== undefined && choices.options.some(o => o.id === picked)
+    ? picked
+    : (choices.previous ?? choices.options[0]?.id)
+
+function createEventSearch(
+  model: () => lm.LedgerModel,
+  resetGen: () => number | undefined,
+  reveal: (e: TraceEvent) => void,
+) {
+  const [query, writeQuery] = createSignal('')
+  const [cursor, setCursor] = createSignal<string>()
+  const matcher = createMemo(() => eventMatcher(query()))
+  const results = createMemo<
+    | {
+        matcher: NonNullable<ReturnType<typeof eventMatcher>>
+        resetGen?: number
+        scanned: number
+        matches: EventMatch[]
+      }
+    | undefined
+  >(prev => {
+    const cur = matcher()
+    if (!cur) {
+      return undefined
+    }
+    const ledger = model()
+    const gen = resetGen()
+    const base = gen !== undefined && prev?.matcher === cur && prev.resetGen === gen ? prev : undefined
+    const matches = base?.matches.filter(hit => lm.hasLedgerRow(ledger, hit.event)) ?? []
+    for (let i = base?.scanned ?? 0; i < ledger.trace.events.length; i++) {
+      const event = ledger.trace.events[i]!
+      const text = cur.find(event)
+      if (text !== undefined && lm.hasLedgerRow(ledger, event)) {
+        matches.push({ event, text, pattern: cur.pattern })
+      }
+    }
+    return { matcher: cur, resetGen: gen, scanned: ledger.trace.events.length, matches }
+  })
+  const matches = () => results()?.matches ?? []
+  const positions = createMemo(() => new Map(matches().map((hit, i) => [hit.event.id, i])))
+  const pos = (id?: string) => (id === undefined ? -1 : (positions().get(id) ?? -1))
+  const index = () => pos(cursor())
+  return {
+    query,
+    setQuery: (v: string) => batch(() => (writeQuery(v), setCursor(undefined))),
+    pattern: () => matcher()?.pattern,
+    matches,
+    index,
+    current: () => matches()[index()],
+    jump(step: 1 | -1): void {
+      const list = matches()
+      if (!list.length) {
+        return
+      }
+      const from = index() < 0 && step < 0 ? 0 : index()
+      const hit = list[(from + step + list.length) % list.length]!
+      batch(() => (setCursor(hit.event.id), reveal(hit.event)))
+    },
+    setCursor,
+    matchFor: (id?: string) => matches()[pos(id)],
+  }
+}
+
+const toggled = (set: ReadonlySet<string>, id: string) => {
   const next = new Set(set)
-  if (next.has(id)) {
-    next.delete(id)
-  } else {
+  if (!next.delete(id)) {
     next.add(id)
   }
   return next
 }
 
-const EVENT_ALIAS_RE = /^@e\d+$/
-const LANE_ALIAS_RE = /^@l\d+$/
+const [EVENT_ALIAS, LANE_ALIAS] = [/^@e\d+$/, /^@l\d+$/]
+const srcFile = (t: Trace, f: string) => t.sourceFiles?.[Number(f)] ?? f
+const sameRec = (aT: Trace, a: TraceEvent, bT: Trace, b: TraceEvent) =>
+  a.kind === b.kind
+  && a.ts === b.ts
+  && a.source.length === b.source.length
+  && srcFile(aT, a.source.file) === srcFile(bT, b.source.file)
+  && JSON.stringify(a.payload) === JSON.stringify(b.payload)
 
-function resolvedSourceFile(trace: Trace, file: string): string {
-  return trace.sourceFiles?.[Number(file)] ?? file
-}
-
-function sameEventRecord(prevTrace: Trace, prev: TraceEvent, nextTrace: Trace, next: TraceEvent): boolean {
-  return (
-    prev.kind === next.kind
-    && prev.ts === next.ts
-    && prev.source.length === next.source.length
-    && resolvedSourceFile(prevTrace, prev.source.file) === resolvedSourceFile(nextTrace, next.source.file)
-    && JSON.stringify(prev.payload) === JSON.stringify(next.payload)
-  )
-}
-
-/**
- * Resolves a positional event alias (`@e<n>`) across a full reset: keeps it when the same event still
- * sits at that alias (e.g. compaction only set `shadowedBy`), remaps when uniquely matched elsewhere,
- * and returns `undefined` when rewritten or ambiguous so selection never silently jumps to another record.
- */
-function remapEventAlias(prevModel: LedgerModel, nextModel: LedgerModel, aliasId: string): string | undefined {
-  const prevEvent = prevModel.byId.get(aliasId)
-  if (!prevEvent) {
+function remapAlias(prev: lm.LedgerModel, next: lm.LedgerModel, aliasId: string): string | undefined {
+  const prevE = prev.byId.get(aliasId)
+  if (!prevE) {
     return undefined
   }
-  const sameSlot = nextModel.byId.get(aliasId)
-  if (sameSlot && sameEventRecord(prevModel.trace, prevEvent, nextModel.trace, sameSlot)) {
+  const slot = next.byId.get(aliasId)
+  if (slot && sameRec(prev.trace, prevE, next.trace, slot)) {
     return aliasId
   }
   let match: string | undefined
-  for (const candidate of nextModel.trace.events) {
-    if (sameEventRecord(prevModel.trace, prevEvent, nextModel.trace, candidate)) {
+  for (const c of next.trace.events) {
+    if (sameRec(prev.trace, prevE, next.trace, c)) {
       if (match !== undefined) {
         return undefined
       }
-      match = candidate.id
+      match = c.id
     }
   }
   return match
 }
 
-function keyExistsInModel(model: LedgerModel, key: string): boolean {
-  if (model.entries.has(key)) {
+function sameLaneAlias(prev: lm.LedgerModel, next: lm.LedgerModel, laneId: string): boolean {
+  const [p, n] = [prev.lanes.find(l => l.id === laneId), next.lanes.find(l => l.id === laneId)]
+  if (!p || !n || p.title !== n.title) {
+    return false
+  }
+  if (!p.spawnEventId) {
     return true
   }
-  if (model.turns.some(group => group.id === key)) {
-    return true
-  }
-  return model.lanes.some(lane => `l:${lane.id}` === key)
+  const mapped = EVENT_ALIAS.test(p.spawnEventId) ? remapAlias(prev, next, p.spawnEventId) : p.spawnEventId
+  return Boolean(mapped && n.spawnEventId === mapped)
 }
 
-function reconcileKeyOnReset(prevModel: LedgerModel, nextModel: LedgerModel, key: string): string | undefined {
-  if (key.startsWith('e:') || key.startsWith('c:') || key.startsWith('h:')) {
-    const id = key.slice(2)
-    if (EVENT_ALIAS_RE.test(id)) {
-      const mapped = remapEventAlias(prevModel, nextModel, id)
-      const nextKey = mapped ? `${key.slice(0, 2)}${mapped}` : undefined
-      return nextKey && keyExistsInModel(nextModel, nextKey) ? nextKey : undefined
+const selExists = (m: lm.LedgerModel, s: lm.Selection) =>
+  s.kind === 'turn'
+    ? m.turns.some(g => g.id === s.turnId)
+    : s.kind === 'lane'
+      ? m.lanes.some(l => l.id === s.laneId)
+      : m.entries.has(lm.selectionKey(s))
+
+function reconcileReset(prev: lm.LedgerModel, next: lm.LedgerModel, sel: lm.Selection): lm.Selection | undefined {
+  if (sel.kind === 'event' || sel.kind === 'hooks') {
+    const id = sel.kind === 'event' ? sel.eventId : sel.firstEventId
+    if (!EVENT_ALIAS.test(id)) {
+      return selExists(next, sel) ? sel : undefined
     }
-  } else if (key.startsWith('l:') || key.startsWith('s:')) {
-    const laneId = key.slice(2)
-    if (LANE_ALIAS_RE.test(laneId)) {
-      const prevLane = prevModel.lanes.find(lane => lane.id === laneId)
-      const nextLane = nextModel.lanes.find(lane => lane.id === laneId)
-      if (!prevLane || !nextLane || prevLane.title !== nextLane.title) {
-        return undefined
-      }
-      if (prevLane.spawnEventId) {
-        const mappedSpawn = EVENT_ALIAS_RE.test(prevLane.spawnEventId)
-          ? remapEventAlias(prevModel, nextModel, prevLane.spawnEventId)
-          : prevLane.spawnEventId
-        if (!mappedSpawn || nextLane.spawnEventId !== mappedSpawn) {
-          return undefined
-        }
-      }
-      return keyExistsInModel(nextModel, key) ? key : undefined
-    }
+    const mapped = remapAlias(prev, next, id)
+    const nextSel: lm.Selection | undefined = !mapped
+      ? undefined
+      : sel.kind === 'event'
+        ? { kind: 'event', eventId: mapped }
+        : { kind: 'hooks', firstEventId: mapped }
+    return nextSel && selExists(next, nextSel) ? nextSel : undefined
   }
-  return keyExistsInModel(nextModel, key) ? key : undefined
+  if (
+    (sel.kind === 'lane' || sel.kind === 'subagent')
+    && LANE_ALIAS.test(sel.laneId)
+    && !sameLaneAlias(prev, next, sel.laneId)
+  ) {
+    return undefined
+  }
+  return selExists(next, sel) ? sel : undefined
 }
 
-function deriveSession(current: LoadedSession) {
-  const model: LedgerModel = buildLedgerModel(current.trace)
-  const timeline = timelineData(current.trace, model.lanes, model.byId)
-  // List prices of the recorded usage, from the kit's LiteLLM snapshot bundled through the kernel: the same
-  // numbers on the dev server and in a report, which has no server to ask.
-  const cost = priceTrace(current.trace, snapshotPricing())
-  const turnCosts = new Map(model.turns.map(group => [group.id, costOfEvents(cost, group.turn.eventIds)]))
-  return { model, timeline, cost, turnCosts }
+function deriveSession(cur: LoadedSession) {
+  const model = lm.buildLedgerModel(cur.trace)
+  const cost = priceTrace(cur.trace, snapshotPricing())
+  return {
+    model,
+    timeline: timelineData(cur.trace, model.lanes, model.byId),
+    cost,
+    turnCosts: new Map(model.turns.map(g => [g.id, costOfEvents(cost, g.turn.eventIds)])),
+  }
 }
 
-/** All workspace UI state over a reactive loaded session: filters, range, collapse, selection. */
 export function createWorkspaceState(session: () => LoadedSession) {
-  // Compute the first snapshot eagerly so a malformed initial trace throws directly into `<ErrorBoundary>`
-  // before child components mount, then recompute reactively whenever `session()` updates.
-  const initialSession = untrack(session)
-  const initialDerived = deriveSession(initialSession)
-  let reusedInitial = false
+  const initSess = untrack(session)
+  const initDerived = deriveSession(initSess)
+  let reused = false
   const derived = createMemo(() => {
-    const current = session()
-    if (!reusedInitial && current === initialSession) {
-      reusedInitial = true
-      return initialDerived
-    }
-    return deriveSession(current)
+    const cur = session()
+    return !reused && cur === initSess ? ((reused = true), initDerived) : deriveSession(cur)
   })
   const model = () => derived().model
-  const timeline = () => derived().timeline
-  const cost = () => derived().cost
-  const turnCosts = () => derived().turnCosts
-
-  const [filter, setFilter] = createSignal<LedgerFilter>('all')
+  const [filter, setFilter] = createSignal<lm.LedgerFilter>('all')
   const [collapsed, setCollapsed] = createSignal<ReadonlySet<string>>(new Set())
   const [expanded, setExpanded] = createSignal<ReadonlySet<string>>(new Set())
   const [range, setRange] = createSignal<TimeRange>()
   const [dim, setDim] = createSignal(false)
-  const [layout, writeLayout] = createSignal<LedgerLayout>('turns')
-  /** Key of the selected ledger row (an entry id, a turn id, or a lane id). */
-  const [selectedKey, setSelectedKey] = createSignal<string>()
-  /** Incremented by `reveal` so clicking a timeline bar for the already-selected event still scrolls it into view. */
+  const [layout, writeLayout] = createSignal<lm.LedgerLayout>('turns')
+  const [selection, setSelection] = createSignal<lm.Selection>()
   const [revealCount, setRevealCount] = createSignal(0)
   const [tab, setTab] = createSignal<InspectorTab>('input')
-  /** The request the user picked to compare the selected one with; used while it stays on the selected lane. */
   const [comparePick, setComparePick] = createSignal<string>()
 
+  const selectedKey = createMemo(() => (selection() ? lm.selectionKey(selection()!) : undefined))
   const rows = createMemo(() => {
-    const current = model()
-    const view = {
-      collapsed: collapsed(),
-      expanded: expanded(),
-      filter: filter(),
-      range: range(),
-    }
-    return layout() === 'lanes' ? flattenLanes(current, view) : flattenLedger(current, view)
+    const v = { collapsed: collapsed(), expanded: expanded(), filter: filter(), range: range() }
+    return layout() === 'lanes' ? lm.flattenLanes(model(), v) : lm.flattenLedger(model(), v)
   })
-  const eventCount = createMemo(() => countEvents(session().trace, range()))
-  // The header's number (fold) and the chip use one rule: every failed tool result.
-  const failures = createMemo(() => {
-    const current = session()
-    return current.summary.failedTools ?? current.trace.events.filter(isFailedResult).length
-  })
-  const selectedEntry = createMemo(() => {
-    const key = selectedKey()
-    return key ? model().entries.get(key) : undefined
-  })
-  const selectedEventId = createMemo(() => {
-    const entry = selectedEntry()
-    return entry ? entryEventIds(entry)[0] : undefined
-  })
+  const eventCount = createMemo(() => lm.countEvents(session().trace, range()))
+  const failures = createMemo(
+    () => session().summary.failedTools ?? session().trace.events.filter(lm.isFailedResult).length,
+  )
+  const selectedEntry = createMemo(() => (selectedKey() ? model().entries.get(selectedKey()!) : undefined))
+  const selectedEventId = createMemo(() => (selectedEntry() ? lm.entryEventIds(selectedEntry()!)[0] : undefined))
 
-  /** A spawn is a subagent header in Turns and an ordinary tool-call row in Agents. */
-  function selectionFor(eventId: string): string | undefined {
-    const current = model()
-    const place = current.locate.get(eventId)
-    const entry = place ? current.entries.get(place.entryId) : undefined
-    return layout() === 'lanes' && entry?.type === 'subagent' && entry.eventId ? `e:${entry.eventId}` : place?.entryId
+  function selectionFor(eventId: string): lm.Selection | undefined {
+    const m = model()
+    const entry = m.entries.get(m.locate.get(eventId)?.entryId ?? '')
+    return !entry
+      ? undefined
+      : layout() === 'lanes' && entry.type === 'subagent' && entry.eventId
+        ? { kind: 'event', eventId: entry.eventId }
+        : lm.selectionOfEntry(entry)
   }
 
-  /** Open ancestors only: a selected hook group keeps its own folded state. */
-  function openContainers(eventId: string, key: string | undefined): void {
-    const current = model()
-    const place = current.locate.get(eventId)
+  function openContainers(eventId: string, key?: string): void {
+    const m = model()
+    const place = m.locate.get(eventId)
     if (!place) {
       return
     }
-    const entry = key && current.entries.get(key)
+    const entry = key ? m.entries.get(key) : undefined
     const primary = entry && 'eventId' in entry ? entry.eventId : undefined
-    const laneId = current.byId.get(primary ?? eventId)?.agentId ?? mainAgentId(current.trace)
-    const laneKey = `l:${laneId}`
+    const laneKey = `l:${m.byId.get(primary ?? eventId)?.agentId ?? mainAgentId(m.trace)}`
     if (collapsed().has(place.turnId) || collapsed().has(laneKey)) {
-      const closed = new Set(collapsed())
-      closed.delete(place.turnId)
-      closed.delete(laneKey)
-      setCollapsed(closed)
+      const next = new Set(collapsed())
+      next.delete(place.turnId)
+      next.delete(laneKey)
+      setCollapsed(next)
     }
-    const parents = place.parents.filter(parent => parent !== key && !expanded().has(parent))
+    const parents = place.parents.filter(p => p !== key && !expanded().has(p))
     if (parents.length) {
       setExpanded(new Set([...expanded(), ...parents]))
     }
   }
 
-  /** Preserve the selected event when its containing row changes between layouts. */
-  function setLayout(next: LedgerLayout): void {
+  function setLayout(next: lm.LedgerLayout): void {
     if (next === layout()) {
       return
     }
-    const current = model()
-    const entry = selectedEntry()
-    // A subagent lane's header stands for its spawn call, which Turns draws as the subagent row. A lane
-    // that only its events name has no spawn call to stand for, so it keeps no selection, as do the main
-    // lane's header and the turn headers, which have no row in the other layout.
-    const eventId = selectedEventId() ?? current.lanes.find(lane => `l:${lane.id}` === selectedKey())?.spawnEventId
+    const [m, entry, sel] = [model(), selectedEntry(), selection()]
+    const eventId =
+      selectedEventId() ?? (sel?.kind === 'lane' ? m.lanes.find(l => l.id === sel.laneId)?.spawnEventId : undefined)
     batch(() => {
       writeLayout(next)
-      let key = entry?.type === 'hooks' ? entry.id : eventId ? selectionFor(eventId) : undefined
+      let nextSel: lm.Selection | undefined =
+        entry?.type === 'hooks' ? lm.selectionOfEntry(entry) : eventId ? selectionFor(eventId) : undefined
       if (eventId) {
-        openContainers(eventId, key)
+        openContainers(eventId, nextSel ? lm.selectionKey(nextSel) : undefined)
       }
-      // A Requests chip can keep the child lane while excluding its spawn tool call.
-      if (next === 'lanes' && entry?.type === 'subagent' && !rows().some(row => row.key === key)) {
-        const laneKey = `l:${entry.laneId}`
-        if (rows().some(row => row.key === laneKey)) {
-          key = laneKey
+      if (
+        next === 'lanes'
+        && entry?.type === 'subagent'
+        && !rows().some(r => r.key === (nextSel ? lm.selectionKey(nextSel) : undefined))
+      ) {
+        const laneSel: lm.Selection = { kind: 'lane', laneId: entry.laneId }
+        if (rows().some(r => r.key === lm.selectionKey(laneSel))) {
+          nextSel = laneSel
         }
       }
-      setSelectedKey(key)
+      setSelection(nextSel)
     })
   }
 
-  /** Reveal the event itself, even when a paired result or a child keeps its row in the range. */
   function reveal(eventId: string): void {
-    const current = model()
-    const place = current.locate.get(eventId)
-    if (!place) {
+    const m = model()
+    if (!m.locate.has(eventId)) {
       return
     }
     batch(() => {
-      const key = selectionFor(eventId)
+      const nextSel = selectionFor(eventId)
+      const key = nextSel ? lm.selectionKey(nextSel) : undefined
       openContainers(eventId, key)
-      const row = key ? current.entries.get(key) : undefined
-      const entry = row?.type === 'subagent' && row.eventId ? current.entries.get(`e:${row.eventId}`) : row
-      if (
-        !inRange(current.byId.get(eventId)!.ts, range())
-        || (entry
-          && !entryMatches(entry, current, {
-            collapsed: collapsed(),
-            expanded: expanded(),
-            filter: filter(),
-            range: range(),
-          }))
-      ) {
+      const row = key ? m.entries.get(key) : undefined
+      const entry = row?.type === 'subagent' && row.eventId ? m.entries.get(`e:${row.eventId}`) : row
+      const view = { collapsed: collapsed(), expanded: expanded(), filter: filter(), range: range() }
+      if (!inRange(m.byId.get(eventId)!.ts, range()) || (entry && !lm.entryMatches(entry, m, view))) {
         setFilter('all')
         setRange(undefined)
       }
-      setSelectedKey(key)
-      setRevealCount(count => count + 1)
+      setSelection(nextSel)
+      setRevealCount(c => c + 1)
     })
   }
 
-  /** Calls and results share a ledger row, but a result (including an orphan) belongs on Output. */
-  function revealEvent(event: TraceEvent): void {
-    batch(() => {
-      reveal(event.id)
-      setTab(event.kind === 'tool_result' ? 'output' : 'input')
-    })
-  }
-
+  const revealEvent = (e: TraceEvent) =>
+    batch(() => (reveal(e.id), setTab(e.kind === 'tool_result' ? 'output' : 'input')))
   const search = createEventSearch(model, () => session().resetGen, revealEvent)
 
-  // Clear or remap selection synchronously when a live update removes a key or reassigns a positional alias on reset.
-  let previousSnapshot: { model: LedgerModel; resetGen: number | undefined } = {
-    model: initialDerived.model,
-    resetGen: initialSession.resetGen,
-  }
+  let prevSnap = { model: initDerived.model, resetGen: initSess.resetGen }
   createComputed(
     on(
       derived,
       next => {
-        const current = next.model
-        const currentResetGen = untrack(session).resetGen
-        const prev = previousSnapshot
-        previousSnapshot = { model: current, resetGen: currentResetGen }
-        const isAppend = currentResetGen !== undefined && currentResetGen === prev.resetGen
+        const [cur, curGen, prev] = [next.model, untrack(session).resetGen, prevSnap]
+        prevSnap = { model: cur, resetGen: curGen }
+        const isAppend = curGen !== undefined && curGen === prev.resetGen
         if (!isAppend) {
-          search.setCursor(id => {
-            const nextId = id && EVENT_ALIAS_RE.test(id) ? remapEventAlias(prev.model, current, id) : id
-            return search.matchFor(nextId)?.event.id
-          })
+          search.setCursor(
+            id => search.matchFor(id && EVENT_ALIAS.test(id) ? remapAlias(prev.model, cur, id) : id)?.event.id,
+          )
         }
-        const key = untrack(selectedKey)
-        if (key !== undefined) {
-          const resolved = isAppend
-            ? keyExistsInModel(current, key)
-              ? key
-              : undefined
-            : reconcileKeyOnReset(prev.model, current, key)
-          if (resolved !== key) {
-            setSelectedKey(resolved)
+        const sel = untrack(selection)
+        if (sel !== undefined) {
+          const resolved = isAppend ? (selExists(cur, sel) ? sel : undefined) : reconcileReset(prev.model, cur, sel)
+          if (resolved === undefined || lm.selectionKey(resolved) !== lm.selectionKey(sel)) {
+            setSelection(resolved)
           }
         }
         const pick = untrack(comparePick)
-        if (pick !== undefined && !isAppend && EVENT_ALIAS_RE.test(pick)) {
-          const resolvedPick = remapEventAlias(prev.model, current, pick)
-          if (resolvedPick !== pick) {
-            setComparePick(resolvedPick)
+        if (pick !== undefined && !isAppend && EVENT_ALIAS.test(pick)) {
+          const mapped = remapAlias(prev.model, cur, pick)
+          if (mapped !== pick) {
+            setComparePick(mapped)
           }
         }
       },
@@ -322,20 +338,9 @@ export function createWorkspaceState(session: () => LoadedSession) {
     ),
   )
 
-  /** Compare the selected request with `eventId` (a timeline Shift-click or a quick pick) and show the diff. */
-  function compareWith(eventId: string | undefined): void {
-    batch(() => {
-      setComparePick(eventId)
-      setTab('compare')
-    })
-  }
-
   return {
     session,
     model,
-    timeline,
-    cost,
-    turnCosts,
     rows,
     eventCount,
     failures,
@@ -348,12 +353,10 @@ export function createWorkspaceState(session: () => LoadedSession) {
     layout,
     setLayout,
     collapsed,
-    toggleTurn: (id: string) => setCollapsed(toggled(collapsed(), id)),
-    toggleLane: (id: string) => setCollapsed(toggled(collapsed(), `l:${id}`)),
     expanded,
-    toggleEntry: (id: string) => setExpanded(toggled(expanded(), id)),
+    selection,
+    select: setSelection,
     selectedKey,
-    setSelectedKey,
     revealCount,
     selectedEntry,
     selectedEventId,
@@ -363,7 +366,13 @@ export function createWorkspaceState(session: () => LoadedSession) {
     tab,
     setTab,
     comparePick,
-    compareWith,
+    timeline: () => derived().timeline,
+    cost: () => derived().cost,
+    turnCosts: () => derived().turnCosts,
+    toggleTurn: (id: string) => setCollapsed(toggled(collapsed(), id)),
+    toggleLane: (id: string) => setCollapsed(toggled(collapsed(), `l:${id}`)),
+    toggleEntry: (id: string) => setExpanded(toggled(expanded(), id)),
+    compareWith: (id: string | undefined) => batch(() => (setComparePick(id), setTab('compare'))),
   }
 }
 

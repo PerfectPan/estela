@@ -1,76 +1,84 @@
-import type { Trace, TraceEvent } from '@rivus/estela-schema'
-import type { LoadedTrace, TraceStoreDeps } from '../../src/store/trace-store.ts'
+import type { Trace, TraceEvent } from '@rivus/estela-kernel'
+import type { FileStamp, LoadedTrace, LoadHandle, TraceStoreDeps } from '../../src/store/trace-store.ts'
 import { cloneDeepWith } from 'es-toolkit/object'
 import * as z from 'zod/mini'
 import { TraceStore } from '../../src/store/trace-store.ts'
 
-const encoder = new TextEncoder()
-
-/** A home directory built from parts, so no literal home path sits in the repo. */
+const enc = new TextEncoder()
 export const HOME = ['', 'home', 'u'].join('/')
 
-/** The fixture's redaction: every `HOME` becomes `~`. */
 export const redact = {
-  value: <T>(value: T): T =>
-    cloneDeepWith(value, item => (typeof item === 'string' ? item.replaceAll(HOME, '~') : undefined)),
-  text: (text: string): string => text.replaceAll(HOME, '~'),
+  value: <T>(v: T): T => cloneDeepWith(v, x => (typeof x === 'string' ? x.replaceAll(HOME, '~') : undefined)),
+  text: (t: string): string => t.replaceAll(HOME, '~'),
 }
 
-/** The records the tests write: an id, one of the kinds the fixture maps, and optional text. */
-const fixtureRecord = z.looseObject({ id: z.string(), kind: z.enum(['user', 'request']), text: z.optional(z.string()) })
+const recSchema = z.looseObject({ id: z.string(), kind: z.enum(['user', 'request']), text: z.optional(z.string()) })
+export const recordOf = (orig: unknown) => z.parse(recSchema, orig)
+export const evOf = (id: string, seq: number, text?: string, file = 'f'): TraceEvent => ({
+  id,
+  seq,
+  ts: seq * 1000,
+  kind: 'user',
+  payload: text === undefined ? {} : { text },
+  source: { file, offset: seq * 100, length: 50, line: seq + 1 },
+})
+export const traceOf = (events: TraceEvent[], extra: Partial<Trace> = {}): Trace => ({
+  schema: 'estela',
+  agent: 'test',
+  session: { id: 's1' },
+  capabilities: [],
+  agents: [{ id: 'main' }],
+  events,
+  skipped: [],
+  ...extra,
+})
+export const u = (id: string, text?: string, extra?: Record<string, unknown>) => ({
+  id,
+  kind: 'user' as const,
+  ...(text === undefined ? {} : { text }),
+  ...extra,
+})
+export const deferred = () => Promise.withResolvers<void>()
+export const zstdOf = (trace: Trace): Trace => ({
+  ...trace,
+  events: trace.events.map(e => ({ ...e, source: { ...e.source, codec: 'zstd' as const } })),
+})
 
-/** Parses one record the fixture wrote, for tests that read an event's `original` back. */
-export function recordOf(original: unknown) {
-  return z.parse(fixtureRecord, original)
+export async function openUncached(store: TraceStore, id: string, owner?: object) {
+  const h = await store.open(id, owner)
+  if (h.cached) {
+    throw new Error(`expected uncached open of ${id}`)
+  }
+  return h as Extract<LoadHandle, { cached: false }>
 }
 
-/** Synthetic JSONL files in memory with size and mtime, and a loader that points each event at its line. */
 export function fixture() {
   const files = new Map<string, Uint8Array>()
   const mtimes = new Map<string, number>()
   const reads: { file: string; start: number; end: number }[] = []
   let clock = 1
-  const put = (file: string, text: string): void => {
-    files.set(file, encoder.encode(text))
+  const put = (file: string, text: string) => {
+    files.set(file, enc.encode(text))
     mtimes.set(file, clock++)
   }
-  const write = (file: string, records: unknown[]): void => {
-    put(file, `${records.map(record => JSON.stringify(record)).join('\n')}\n`)
-  }
+  const write = (file: string, recs: unknown[]) => put(file, `${recs.map(r => JSON.stringify(r)).join('\n')}\n`)
+  const log = (id: string, recs: unknown[]) => write(`/logs/${id}.jsonl`, recs)
   const parse = (file: string): Trace => {
-    const bytes = files.get(file)!
     const events: TraceEvent[] = []
-    let offset = 0
-    let line = 1
-    for (const text of new TextDecoder().decode(bytes).split('\n')) {
-      const length = encoder.encode(text).byteLength
+    let [offset, line] = [0, 1]
+    for (const text of new TextDecoder().decode(files.get(file)!).split('\n')) {
+      const length = enc.encode(text).byteLength
       if (text) {
         const original: unknown = JSON.parse(text)
-        const record = z.parse(fixtureRecord, original)
-        const at = {
-          id: record.id,
-          seq: events.length,
-          ts: events.length,
-          source: { file, offset, length, line },
-          original,
-        }
-        const payload = record.text === undefined ? {} : { text: record.text }
-        events.push(
-          record.kind === 'user' ? { ...at, kind: record.kind, payload } : { ...at, kind: record.kind, payload },
-        )
+        const r = z.parse(recSchema, original)
+        const payload = r.text === undefined ? {} : { text: r.text }
+        const at = { id: r.id, seq: events.length, ts: events.length, source: { file, offset, length, line }, original }
+        events.push(r.kind === 'user' ? { ...at, kind: 'user', payload } : { ...at, kind: 'request', payload })
       }
       offset += length + 1
       line += 1
     }
-    return {
-      schema: 'estela',
-      agent: 'test',
-      session: { id: file },
-      capabilities: ['requests'],
-      agents: [{ id: 'main' }],
-      events,
-      skipped: [],
-    }
+    return traceOf(events, { session: { id: file }, capabilities: ['requests'] })
   }
   const fs: TraceStoreDeps['fs'] = {
     async *read(file, range) {
@@ -90,29 +98,18 @@ export function fixture() {
       return bytes ? { kind: 'file', size: bytes.byteLength, mtimeMs: mtimes.get(file) ?? 0 } : undefined
     },
   }
-  return { files, reads, write, put, parse, fs }
-}
-
-export function deferred(): { promise: Promise<void>; resolve: () => void } {
-  let resolve!: () => void
-  const promise = new Promise<void>(done => {
-    resolve = done
-  })
-  return { promise, resolve }
-}
-
-/** A store over the fixture. `gates` holds a load open until resolved; `signals` records each load's signal. */
-export function storeOf(
-  overrides: Partial<TraceStoreDeps> & { fs: TraceStoreDeps['fs']; parse: (file: string) => Trace },
-) {
-  const loads: string[] = []
-  const signals = new Map<string, AbortSignal>()
-  const gates = new Map<string, ReturnType<typeof deferred>>()
-  const { parse, ...deps } = overrides
-  const store = new TraceStore({
-    resolve: traceId =>
-      traceId.startsWith('missing') ? undefined : { key: traceId, target: { path: `/logs/${traceId}.jsonl` } },
-    async load(session, opts): Promise<LoadedTrace> {
+  const stamp = async (file: string): Promise<FileStamp> => {
+    const { size, mtimeMs } = (await fs.stat(file))!
+    return { size, mtimeMs }
+  }
+  const store = (overrides: Partial<TraceStoreDeps> & { parse?: (file: string) => Trace } = {}) => {
+    const [loads, signals, gates] = [
+      [] as string[],
+      new Map<string, AbortSignal>(),
+      new Map<string, ReturnType<typeof deferred>>(),
+    ]
+    const { parse: custom = parse, ...deps } = overrides
+    const load: TraceStoreDeps['load'] = async (session, opts): Promise<LoadedTrace> => {
       loads.push(session.key)
       signals.set(session.key, opts.signal)
       opts.onProgress(10)
@@ -120,13 +117,15 @@ export function storeOf(
       if (gate) {
         await Promise.race([
           gate.promise,
-          new Promise((_, reject) => opts.signal.addEventListener('abort', () => reject(opts.signal.reason))),
+          new Promise((_, rej) => opts.signal.addEventListener('abort', () => rej(opts.signal.reason))),
         ])
       }
       opts.onProgress(1e9)
-      return { trace: parse(session.target.path), canonical: false }
-    },
-    ...deps,
-  })
-  return { store, loads, signals, gates }
+      return { trace: custom(session.target.path), canonical: false }
+    }
+    const resolve: TraceStoreDeps['resolve'] = id =>
+      id.startsWith('missing') ? undefined : { key: id, target: { path: `/logs/${id}.jsonl` } }
+    return { store: new TraceStore({ fs, resolve, load, ...deps }), loads, signals, gates }
+  }
+  return { files, reads, write, log, put, parse, fs, stamp, store }
 }

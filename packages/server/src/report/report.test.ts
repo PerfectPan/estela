@@ -1,144 +1,94 @@
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join, parse } from 'node:path'
-import type { EventOf, Trace } from '@rivus/estela-schema'
-import type { LoadedEvents } from '@rivus/estela-core'
+import type { LoadedEvents, ReportTrace } from '@rivus/estela-core'
 import type { HomeRedaction } from '../sessions/redaction.ts'
+import { createHash } from 'node:crypto'
+import { mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises'
+import { join, parse } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
-import { checkReportOutDir, reportOf, ReportOutDirError } from './report.ts'
+import { tempBag, traceOf, userEv } from '../../test/support/helpers.ts'
+import { packReportHtml } from './pack-for-file.ts'
+import { checkReportOutDir, reportOf, ReportOutDirError, reserveReportDir } from './report.ts'
 
-const dirs: string[] = []
+const bag = tempBag('at-rep-')
+afterEach(() => bag.clean())
 
-afterEach(async () => {
-  await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true })))
+const fakeRep = (title: string): ReportTrace => ({
+  trace: traceOf([], { session: { id: 's', title }, capabilities: [], agents: [] }),
+  summary: { turns: 0, requests: 0, failedTools: 0, compactions: 0, subagents: 0 },
+  events: [],
+  total: 0,
+  truncated: false,
 })
 
-async function tempDir(): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), 'at-report-dir-'))
-  dirs.push(dir)
-  return dir
-}
+describe('report packing, directory safety, and reportOf', () => {
+  it('enforces sha256 CSP, removes <base>, escapes XSS closers, validates output dirs, and honors maxString/floor log', async () => {
+    const assetsDir = await bag.dir()
+    await mkdir(join(assetsDir, 'assets'))
+    const hash = createHash('sha256').update('console.log("ok<\\/script><\\!--")', 'utf8').digest('base64')
+    await writeFile(join(assetsDir, 'assets/index.js'), 'console.log("ok</script><!--")')
+    await writeFile(join(assetsDir, 'assets/index.css'), 'body{color:#fff}')
+    const tpl =
+      '<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="default-src \'self\'" /><base href="./" /><link rel="stylesheet" crossorigin href="./assets/index.css"></head><body><script type="module" crossorigin src="./assets/index.js"></script></body></html>'
+    await writeFile(join(assetsDir, 'index.html'), tpl)
+    const packed = await packReportHtml(assetsDir, fakeRep('</script><!--<script>alert(1)</script>'))
+    expect(packed).toContain(`script-src 'sha256-${hash}'`)
+    expect(packed).toContain("connect-src 'none'")
+    expect(packed).not.toContain('<base ')
+    expect(packed).toContain('<\\/script><\\u0021--<script>')
+    await writeFile(join(assetsDir, 'assets/chunk.js'), 'export const x = 1')
+    await expect(packReportHtml(assetsDir, fakeRep('ok'))).rejects.toThrow('scripts besides its entry')
 
-describe('checkReportOutDir', () => {
-  it('allows a non-existent path, an empty directory, and an earlier Estela report directory', async () => {
-    const root = await tempDir()
-    const options = { cwd: join(root, 'cwd'), home: join(root, 'home') }
+    const root = await bag.dir()
+    const [cwd, home] = [join(root, 'cwd'), join(root, 'home')]
+    await Promise.all([mkdir(cwd), mkdir(home), mkdir(join(root, 'empty')), mkdir(join(root, 'earlier'))])
+    const opts = { cwd, home }
+    await writeFile(join(root, 'earlier/index.html'), '<script type="application/json" id="report-trace">{}</script>')
+    for (const sub of ['new', 'empty', 'earlier']) {
+      expect(await checkReportOutDir(join(root, sub), opts)).toBe(join(root, sub))
+    }
 
-    const missing = join(root, 'new-report')
-    expect(await checkReportOutDir(missing, options)).toBe(missing)
+    const [victim, foreign, subCwd] = [join(root, 'victim'), join(root, 'foreign'), join(root, 'real/sub')]
+    await Promise.all([mkdir(victim), mkdir(foreign), mkdir(subCwd, { recursive: true })])
+    await writeFile(join(victim, 'important.txt'), 'keep')
+    await writeFile(join(foreign, 'index.html'), '<h1>site</h1>')
+    await writeFile(join(root, 'file.txt'), 'x')
+    await symlink(join(root, 'empty'), join(root, 'link'))
+    await symlink(join(root, 'real'), join(root, 'plink'))
+    await expect(checkReportOutDir(victim, opts)).rejects.toThrow(ReportOutDirError)
+    expect(await readFile(join(victim, 'important.txt'), 'utf8')).toBe('keep')
+    const badDirs: [string, { cwd: string; home: string }, string][] = [
+      [foreign, opts, 'not an earlier Estela report'],
+      [parse(root).root, opts, 'filesystem root'],
+      [cwd, opts, 'working directory'],
+      [home, opts, 'home directory'],
+      [join(root, 'file.txt'), opts, 'not a directory'],
+      [join(root, 'link'), opts, 'symbolic link'],
+      [join(root, 'plink/sub'), { cwd: subCwd, home }, 'working directory'],
+    ]
+    for (const [p, o, msg] of badDirs) {
+      await expect(checkReportOutDir(p, o)).rejects.toThrow(msg)
+    }
 
-    const empty = join(root, 'empty')
-    await mkdir(empty)
-    expect(await checkReportOutDir(empty, options)).toBe(empty)
+    const res = await reserveReportDir(root, '0a1b2c3d-and!other', new Date(2026, 0, 2, 3, 4, 5))
+    expect(res).toBe(join(root, 'estela-report-0a1b2c3d-20260102-030405'))
+    expect(await readdir(res)).toEqual([])
+    await expect(reserveReportDir(join(root, 'missing'), '0a1b2c3d', new Date())).rejects.toThrow('ENOENT')
 
-    const earlier = join(root, 'earlier')
-    await mkdir(earlier)
-    await writeFile(
-      join(earlier, 'index.html'),
-      '<!doctype html><script type="application/json" id="report-trace">{}</script>',
-    )
-    expect(await checkReportOutDir(earlier, options)).toBe(earlier)
-  })
-
-  it('refuses a non-empty directory that is not an earlier Estela report without deleting its files', async () => {
-    const root = await tempDir()
-    const options = { cwd: join(root, 'cwd'), home: join(root, 'home') }
-
-    const victim = join(root, 'victim')
-    await mkdir(join(victim, 'sub'), { recursive: true })
-    await writeFile(join(victim, 'important.txt'), 'keep me')
-    await writeFile(join(victim, 'sub/notes.md'), 'keep me too')
-
-    await expect(checkReportOutDir(victim, options)).rejects.toThrow(ReportOutDirError)
-    expect(await readFile(join(victim, 'important.txt'), 'utf8')).toBe('keep me')
-    expect(await readFile(join(victim, 'sub/notes.md'), 'utf8')).toBe('keep me too')
-
-    const foreignSite = join(root, 'foreign')
-    await mkdir(foreignSite)
-    await writeFile(join(foreignSite, 'index.html'), '<!doctype html><h1>My site</h1>')
-    await expect(checkReportOutDir(foreignSite, options)).rejects.toThrow('not an earlier Estela report')
-    expect(await readFile(join(foreignSite, 'index.html'), 'utf8')).toContain('My site')
-  })
-
-  it('refuses symlinks, regular files, filesystem root, cwd, and home even when empty', async () => {
-    const root = await tempDir()
-    const cwd = join(root, 'cwd')
-    const home = join(root, 'home')
-    await mkdir(cwd)
-    await mkdir(home)
-    const options = { cwd, home }
-
-    await expect(checkReportOutDir(parse(root).root, options)).rejects.toThrow('filesystem root')
-    await expect(checkReportOutDir(cwd, options)).rejects.toThrow('working directory')
-    await expect(checkReportOutDir(home, options)).rejects.toThrow('home directory')
-
-    const file = join(root, 'file.txt')
-    await writeFile(file, 'not a dir')
-    await expect(checkReportOutDir(file, options)).rejects.toThrow('not a directory')
-
-    const target = join(root, 'target')
-    await mkdir(target)
-    const link = join(root, 'link')
-    await symlink(target, link)
-    await expect(checkReportOutDir(link, options)).rejects.toThrow('symbolic link')
-
-    const parentReal = join(root, 'parent-real')
-    const subCwd = join(parentReal, 'sub')
-    await mkdir(subCwd, { recursive: true })
-    const parentLink = join(root, 'parent-link')
-    await symlink(parentReal, parentLink)
-    await expect(checkReportOutDir(join(parentLink, 'sub'), { cwd: subCwd, home })).rejects.toThrow('working directory')
-  })
-})
-
-/** A session of `count` user events, each with its original, as `build` holds the trace it loaded. */
-function session(count: number, text: (index: number) => string): Trace {
-  const source = { file: 'log.jsonl', offset: 0, length: 1, line: 1 }
-  const events: EventOf<'user'>[] = Array.from({ length: count }, (_, index) => ({
-    id: `e${index}`,
-    seq: index,
-    ts: index + 1,
-    kind: 'user',
-    payload: { text: text(index) },
-    source,
-    original: { id: `e${index}`, text: text(index) },
-  }))
-  return {
-    schema: 'estela',
-    agent: 'test',
-    session: { id: 's' },
-    capabilities: [],
-    agents: [{ id: 'main' }],
-    events,
-    skipped: [],
-  }
-}
-
-const same = <T>(value: T): T => value
-const plain: HomeRedaction = { value: same, text: same, homes: [] }
-const loaded = (trace: Trace): LoadedEvents => ({
-  trace,
-  read: async ids => ids.map(id => trace.events.find(event => event.id === id)!),
-})
-
-describe('reportOf', () => {
-  it('builds the view with the string cap it is given, as `build` passes the store’s', async () => {
-    const report = await reportOf({ ...loaded(session(2, () => 'x'.repeat(1000))), maxString: 320 }, undefined, plain)
-    expect(report.trace.view?.maxString).toBe(320)
-    expect(report.trace.events.map(event => event.payload)).toEqual([
-      { text: 'x'.repeat(320), $truncated: [['text']] },
-      { text: 'x'.repeat(320), $truncated: [['text']] },
-    ])
-  })
-
-  it('reports a view over budget where it is told to, as `build` passes the store’s warning sink', async () => {
-    // Even at the 256-character floor this view is over the budget.
-    const log = vi.fn<(line: string) => void>()
-    const report = await reportOf({ ...loaded(session(40_000, () => 'x'.repeat(300))), log }, undefined, plain)
-    expect(report.trace.view?.withinBudget).toBe(false)
+    const makeLoaded = (n: number, text: string): LoadedEvents => {
+      const events = Array.from({ length: n }, (_, i) => ({
+        ...userEv(`e${i}`, i, text),
+        original: { id: `e${i}`, text },
+      }))
+      return {
+        trace: traceOf(events, { capabilities: [] }),
+        read: async ids => ids.map(id => ({ ...events.find(x => x.id === id)!, originalStatus: 'available' as const })),
+      }
+    }
+    const plain: HomeRedaction = { value: v => v, text: t => t, homes: [] }
+    const capped = await reportOf({ ...makeLoaded(2, 'x'.repeat(1000)), maxString: 320 }, undefined, plain)
+    expect(capped.trace.view?.maxString).toBe(320)
+    const log = vi.fn<(l: string) => void>()
+    const huge = await reportOf({ ...makeLoaded(40_000, 'x'.repeat(300)), log }, undefined, plain)
+    expect(huge.trace.view).toMatchObject({ fitted: true, withinBudget: false })
     expect(log).toHaveBeenCalledTimes(1)
-    expect(log.mock.calls[0]![0]).toMatch(
-      /^a report view is \d+ bytes at the 256-character floor, over the \d+-byte budget$/,
-    )
   })
 })

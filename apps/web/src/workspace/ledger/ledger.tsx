@@ -1,239 +1,372 @@
-import type { VirtualRow } from '@/workspace/model/ledger-model.ts'
+import { createVirtualizer } from '@tanstack/solid-virtual'
+import { createEffect, createMemo, createSignal, For, on, onMount, Show, untrack } from 'solid-js'
+import { Btn, Icon } from '@/components/common.tsx'
+import { num } from '@/i18n/locale-format.ts'
+import { plural, translate as t, type MessageKey } from '@/i18n/locale.ts'
+import { isShortened } from '@/lib/event-text.ts'
+import { cx, elRef } from '@/lib/format.ts'
+import {
+  anchorIndex,
+  moveSelection,
+  type LedgerFilter,
+  type LedgerLayout,
+  type VirtualRow,
+} from '../model/ledger-model.ts'
 import type { FollowControl } from '../model/load-session.ts'
 import type { WorkspaceState } from '../model/workspace-state.ts'
-import type { RowContext } from './row-frame.tsx'
-import { createVirtualizer } from '@tanstack/solid-virtual'
-import { For, Show, createEffect, createMemo, createSignal, on, onMount, untrack } from 'solid-js'
-import { translate as t } from '@/i18n/locale.ts'
-import { cx } from '@/lib/cva'
-import { anchorIndex, moveSelection } from '@/workspace/model/ledger-model.ts'
-import { LedgerToolbar } from './ledger-toolbar.tsx'
-import { LedgerRowBody } from './ledger-row-body.tsx'
-import { SearchBar } from './search-bar.tsx'
+import { LedgerRowBody, type RowContext } from './ledger-rows.tsx'
 
-/** Rows drawn above and below the viewport. With 36 px rows the DOM holds about 40 rows (S8: under 100). */
-const OVERSCAN = 10
+const [OVERSCAN, AT_BOTTOM_PX] = [10, 24]
+const CHIPS: readonly LedgerFilter[] = ['all', 'requests', 'tools', 'failures']
+const LAYOUTS: readonly (readonly [LedgerLayout, MessageKey])[] = [
+  ['turns', 'ledger.layoutTurns'],
+  ['lanes', 'ledger.layoutLanes'],
+]
+const DELTAS: Record<string, number> = { ArrowDown: 1, ArrowUp: -1, PageDown: 10, PageUp: -10 }
+const rowId = (key: string) => `ledger-row-${key.replace(/[^\w-]/g, '_')}`
+const isAtBottom = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHeight <= AT_BOTTOM_PX
+const S = {
+  bar: '@container flex min-h-[42px] shrink-0 flex-wrap items-center justify-between border-b border-border py-1',
+  sBar: 'flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1.5 border-b border-border bg-secondary px-4 py-1.5',
+  sBox: 'flex h-8 min-w-0 flex-1 items-center gap-2 rounded-[7px] border border-input bg-background px-2.5 text-muted-foreground focus-within:border-ring',
+  sIn: 'min-w-0 flex-1 bg-transparent text-[13px] text-foreground outline-none placeholder:text-subtle',
+  nav: 'grid size-7 shrink-0 place-items-center rounded text-muted-foreground enabled:hover:bg-accent enabled:hover:text-foreground disabled:opacity-40',
+  find: 'flex h-[28px] items-center gap-1.5 rounded-[7px] border border-input px-2 text-muted-foreground hover:bg-accent hover:text-foreground',
+  chip: 'flex items-center gap-1.5 rounded-[7px] border py-1 whitespace-nowrap',
+  on: 'border-input bg-muted text-foreground',
+  off: 'border-transparent text-muted-foreground hover:text-foreground',
+  scroll:
+    'relative min-h-0 flex-1 overflow-y-auto outline-none focus-visible:shadow-[inset_0_0_0_1px_var(--selection-ring)]',
+  sel: 'bg-selection shadow-[inset_0_0_0_1px_var(--selection-ring)]',
+} as const
 
-/** Distance from the bottom edge of the ledger that still counts as pinned for live auto-tail. */
-const AT_BOTTOM_PX = 24
-
-function rowId(key: string): string {
-  return `ledger-row-${key.replace(/[^\w-]/g, '_')}`
+function SearchBar(p: { state: WorkspaceState; input: (el: HTMLInputElement) => void; onClose: () => void }) {
+  const search = p.state.search
+  const shortened = createMemo(() => p.state.model().trace.events.some(isShortened))
+  const total = () => search.matches().length
+  const status = () => {
+    if (!search.pattern()) {
+      return ''
+    }
+    const count = num(total())
+    return search.index() < 0
+      ? plural(total(), 'find.countOne', 'find.count', count)
+      : t('find.progress', { index: num(search.index() + 1), count })
+  }
+  function onKey(e: KeyboardEvent): void {
+    if (e.isComposing || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) {
+      return
+    }
+    if (e.key === 'Escape') {
+      p.onClose()
+    } else if (e.key === 'Enter' && e.target instanceof HTMLInputElement) {
+      search.jump(e.shiftKey ? -1 : 1)
+    } else {
+      return
+    }
+    e.preventDefault()
+    e.stopPropagation()
+  }
+  const nav = (
+    lbl: MessageKey,
+    ks: string,
+    hint: string,
+    fn: () => void,
+    ic: 'chevronDown' | 'close',
+    cls?: string,
+    dis?: boolean,
+  ) => (
+    <Btn
+      class={S.nav}
+      aria-label={t(lbl)}
+      aria-keyshortcuts={ks}
+      title={`${t(lbl)} (${hint})`}
+      disabled={dis}
+      onClick={fn}
+    >
+      <Icon name={ic} size={16} class={cls} />
+    </Btn>
+  )
+  return (
+    <div role="search" aria-label={t('find.label')} class={S.sBar} on:keydown={onKey}>
+      <div class="flex min-w-0 flex-[1_1_340px] items-center gap-1">
+        <div class={S.sBox}>
+          <Icon name="search" class="shrink-0" />
+          <input
+            ref={p.input}
+            type="search"
+            aria-label={t('find.label')}
+            placeholder={t('find.label')}
+            aria-describedby={shortened() ? 'search-scope' : undefined}
+            autocomplete="off"
+            spellcheck={false}
+            maxlength={4096}
+            class={S.sIn}
+            value={search.query()}
+            onInput={e => search.setQuery(e.currentTarget.value)}
+          />
+          <span role="status" class="shrink-0 font-mono text-[11.5px]">
+            {status()}
+          </span>
+        </div>
+        {nav(
+          'find.previous',
+          'Shift+Enter',
+          'Shift+Enter',
+          () => search.jump(-1),
+          'chevronDown',
+          'rotate-180',
+          !total(),
+        )}
+        {nav('find.next', 'Enter', 'Enter', () => search.jump(1), 'chevronDown', undefined, !total())}
+        {nav('find.close', 'Escape', 'Esc', p.onClose, 'close')}
+      </div>
+      {shortened() && (
+        <span id="search-scope" class="text-[12px] text-muted-foreground">
+          {t('find.shortened')}
+        </span>
+      )}
+    </div>
+  )
 }
 
-function isAtBottom(element: HTMLElement): boolean {
-  return element.scrollHeight - element.scrollTop - element.clientHeight <= AT_BOTTOM_PX
-}
-
-/**
- * The ledger: turns from `projectTurns`, or one lane per agent, with hook runs folded, virtualized
- * with `@tanstack/solid-virtual` at fixed row heights. A listbox: up / down move the selection,
- * Enter / Space toggle a turn or lane header, a subagent row, or a hook run.
- */
 export function Ledger(props: { state: WorkspaceState; start: number; follow?: FollowControl; embedded?: boolean }) {
-  let scroller: HTMLDivElement | undefined
-  const state = props.state
+  const [scroller, searchIn] = [elRef<HTMLDivElement>(), elRef<HTMLInputElement>()]
+  const [s, emb] = [props.state, props.embedded]
   const [finding, setFinding] = createSignal(false)
-  let searchInput: HTMLInputElement | undefined
-  function find(): void {
-    setFinding(true)
-    searchInput?.focus()
-    searchInput?.select()
-  }
-  function closeSearch(): void {
-    state.search.setQuery('')
-    setFinding(false)
-    scroller?.focus()
-  }
-  const rows = state.rows
+  const rows = s.rows
+  const follow = () => (props.follow?.supported() ? props.follow : undefined)
+  const offset = () => (s.model().turns[0]?.turn.promptEventId ? 1 : 0)
   const ctx = createMemo((): RowContext => ({
-    model: state.model(),
-    cost: state.cost(),
-    turnCosts: state.turnCosts(),
+    model: s.model(),
+    cost: s.cost(),
+    turnCosts: s.turnCosts(),
     start: props.start,
-    dim: state.dim(),
+    dim: s.dim(),
+    turnNumber: (i, hasPrompt) => (hasPrompt || i > 0 ? i + offset() : undefined),
   }))
-  // Turn 0 without a prompt is "Before the first prompt"; numbering then starts at its successor.
-  const offset = () => (state.model().turns[0]?.turn.promptEventId ? 1 : 0)
-  const turnNumber = (index: number, hasPrompt: boolean) => (hasPrompt || index > 0 ? index + offset() : undefined)
 
   const virtualizer = createVirtualizer({
     get count() {
       return rows().length
     },
-    getScrollElement: () => scroller ?? null,
-    estimateSize: index => rows()[index]?.size ?? 36,
-    getItemKey: index => rows()[index]?.key ?? index,
+    getScrollElement: () => scroller.el ?? null,
+    estimateSize: i => rows()[i]?.size ?? 36,
+    getItemKey: i => rows()[i]?.key ?? i,
     overscan: OVERSCAN,
   })
 
   const selectedIndex = createMemo(() => {
-    const key = state.selectedKey()
-    return key ? rows().findIndex(row => row.key === key) : -1
+    const key = s.selectedKey()
+    return key ? rows().findIndex(r => r.key === key) : -1
   })
-  /** Where the keyboard continues from: the selected row, or its turn or lane header when it is hidden. */
-  const anchor = createMemo(() => anchorIndex(rows(), state.model(), state.selectedKey()))
-  /** `aria-activedescendant` names only a row the virtualizer has drawn. */
+  const anchor = createMemo(() => anchorIndex(rows(), s.model(), s.selectedKey()))
   const activeId = () => {
-    const index = selectedIndex()
-    if (index < 0 || !virtualizer.getVirtualItems().some(item => item.index === index)) {
-      return undefined
-    }
-    return rowId(rows()[index]!.key)
+    const i = selectedIndex()
+    return i >= 0 && virtualizer.getVirtualItems().some(item => item.index === i) ? rowId(rows()[i]!.key) : undefined
   }
 
-  let pinnedToBottom = false
-  let prevLen = rows().length
-  let prevTotalSize = virtualizer.getTotalSize()
-  let prevSession = state.session()
-
+  let [pinned, prevLen, prevSize, prevSess] = [false, rows().length, virtualizer.getTotalSize(), s.session()]
   onMount(() => {
-    if (scroller) {
-      pinnedToBottom = isAtBottom(scroller)
+    if (scroller.el) {
+      pinned = isAtBottom(scroller.el)
     }
   })
 
-  // Row sizes are fixed per type, so measure when rows change shape; auto-tail only when a live session
-  // update grew the list while the user was pinned at the bottom and not inspecting an earlier row.
   createEffect(
     on(
       rows,
       list => {
-        const currentSession = untrack(state.session)
-        const sessionUpdated = currentSession !== prevSession
-        const grew = list.length > prevLen
-        const wasPinned =
-          scroller !== undefined
-          && (pinnedToBottom || prevTotalSize - scroller.scrollTop - scroller.clientHeight <= AT_BOTTOM_PX)
-        const sel = untrack(selectedIndex)
-        const inspectingEarlier = sel >= 0 && sel < prevLen - 1
+        const [curSess, el, sel] = [untrack(s.session), scroller.el, untrack(selectedIndex)]
+        const wasPinned = el !== undefined && (pinned || prevSize - el.scrollTop - el.clientHeight <= AT_BOTTOM_PX)
         virtualizer.measure()
-        if (sessionUpdated && grew && wasPinned && !inspectingEarlier && props.follow?.following()) {
+        if (
+          curSess !== prevSess
+          && list.length > prevLen
+          && wasPinned
+          && !(sel >= 0 && sel < prevLen - 1)
+          && props.follow?.following()
+        ) {
           virtualizer.scrollToIndex(list.length - 1, { align: 'end' })
-          pinnedToBottom = true
+          pinned = true
         }
-        prevLen = list.length
-        prevTotalSize = virtualizer.getTotalSize()
-        prevSession = currentSession
+        ;[prevLen, prevSize, prevSess] = [list.length, virtualizer.getTotalSize(), curSess]
       },
       { defer: true },
     ),
   )
 
-  // Scroll for an initial search hit, explicit selection, layout switch or timeline reveal — never when a
-  // background live update shifts its index while the user is reading elsewhere.
   createEffect(
     on(
-      () => [state.selectedKey(), state.layout(), state.revealCount()] as const,
+      () => [s.selectedKey(), s.layout(), s.revealCount()] as const,
       () => {
-        const index = untrack(selectedIndex)
-        if (index >= 0) {
-          virtualizer.scrollToIndex(index, { align: 'auto' })
+        const i = untrack(selectedIndex)
+        if (i >= 0) {
+          virtualizer.scrollToIndex(i, { align: 'auto' })
         }
       },
     ),
   )
 
-  function onScroll(): void {
-    if (scroller) {
-      pinnedToBottom = isAtBottom(scroller)
-    }
-  }
-
   function activate(row: VirtualRow): void {
     if (row.type === 'turn') {
-      state.toggleTurn(row.group.id)
+      s.toggleTurn(row.group.id)
     } else if (row.type === 'lane') {
-      state.toggleLane(row.laneId)
+      s.toggleLane(row.laneId)
     } else if (row.entry.type === 'subagent' || row.entry.type === 'hooks') {
-      state.toggleEntry(row.entry.id)
+      s.toggleEntry(row.entry.id)
     }
   }
 
-  function onKeyDown(event: KeyboardEvent): void {
+  function onKeyDown(e: KeyboardEvent): void {
     const list = rows()
-    let next: number | undefined
-    const from = anchor()
-    // A hidden selection continues from its header: ArrowDown moves past it, ArrowUp lands on it.
-    const hidden = from >= 0 && from !== selectedIndex()
-    const step = (delta: number) => (hidden && delta < 0 ? from : moveSelection(list.length, from, delta))
-    if (event.key === 'ArrowDown') {
-      next = step(1)
-    } else if (event.key === 'ArrowUp') {
-      next = step(-1)
-    } else if (event.key === 'PageDown') {
-      next = step(10)
-    } else if (event.key === 'PageUp') {
-      next = step(-10)
-    } else if (event.key === 'Home') {
-      next = list.length > 0 ? 0 : -1
-    } else if (event.key === 'End') {
-      next = list.length - 1
-    } else if (event.key === 'Enter' || event.key === ' ') {
+    if (e.key === 'Enter' || e.key === ' ') {
       const row = list[selectedIndex()]
       if (row) {
-        event.preventDefault()
+        e.preventDefault()
         activate(row)
       }
       return
     }
+    const from = anchor()
+    const hidden = from >= 0 && from !== selectedIndex()
+    const next =
+      e.key in DELTAS
+        ? hidden && DELTAS[e.key]! < 0
+          ? from
+          : moveSelection(list.length, from, DELTAS[e.key]!)
+        : e.key === 'Home'
+          ? list.length > 0
+            ? 0
+            : -1
+          : e.key === 'End'
+            ? list.length - 1
+            : undefined
     if (next === undefined) {
       return
     }
-    event.preventDefault()
-    const row = list[next]
-    if (row) {
-      state.setSelectedKey(row.key)
+    e.preventDefault()
+    if (list[next]) {
+      s.select(list[next]!.selection)
     }
   }
 
-  const followToolbar = () => {
-    const control = props.follow
-    if (!control?.supported()) {
-      return undefined
+  const onFind = () => (setFinding(true), searchIn.el?.focus(), searchIn.el?.select())
+  const onClose = () => (s.search.setQuery(''), setFinding(false), scroller.el?.focus())
+  const barCls = cx(S.bar, emb ? 'gap-x-2 gap-y-1 px-4' : 'gap-x-3 gap-y-1 pr-4 pl-5')
+  const chipCls = (on: boolean, sz = 'text-[12.5px]') => cx(S.chip, sz, emb ? 'px-2' : 'px-2.5', on ? S.on : S.off)
+  const dimCls = () => cx(S.chip, 'px-2 text-[12.5px]', emb ? 'gap-1.5' : 'gap-2', s.dim() ? S.on : S.off)
+  const followBtn = () => {
+    const f = follow()
+    if (!f) {
+      return null
     }
-    return {
-      following: control.following(),
-      error: control.error(),
-      onToggle: control.toggle,
-    }
+    const [err, live] = [f.error(), f.following()]
+    const tip = err
+      ? t('ledger.followError', { reason: err })
+      : t(live ? 'ledger.followPauseHint' : 'ledger.followResumeHint')
+    const cls = cx(
+      S.chip,
+      'px-2 text-[12.5px]',
+      err ? 'border-destructive/60 bg-muted text-foreground' : live ? S.on : S.off,
+    )
+    const dot = cx('size-1.5 shrink-0 rounded-full', err ? 'bg-destructive' : live ? 'bg-kind-user' : 'bg-subtle')
+    return (
+      <Btn
+        aria-pressed={live}
+        title={tip}
+        class={cls}
+        data-testid="follow-toggle"
+        data-state={err ? 'error' : live ? 'live' : 'paused'}
+        onClick={() => f.toggle()}
+      >
+        <span aria-hidden="true" class={dot} />
+        {t(live ? 'ledger.followLive' : 'ledger.followPaused')}
+      </Btn>
+    )
   }
 
   return (
     <section class="flex min-w-0 flex-1 flex-col overflow-hidden" aria-label={t('ledger.label')}>
-      <LedgerToolbar
-        filter={state.filter()}
-        onFilter={state.setFilter}
-        failures={state.failures()}
-        layout={state.layout()}
-        onLayout={state.setLayout}
-        dim={state.dim()}
-        onDim={state.setDim}
-        finding={finding()}
-        onFind={find}
-        follow={followToolbar()}
-        embedded={props.embedded}
-      />
+      <div class={barCls}>
+        <div
+          class={cx('flex items-center', emb ? 'gap-1' : 'gap-2')}
+          role="radiogroup"
+          aria-label={t('ledger.filterLabel')}
+        >
+          <For each={CHIPS}>
+            {id => (
+              <Btn
+                role="radio"
+                aria-checked={s.filter() === id}
+                class={chipCls(s.filter() === id, emb ? 'text-[12.5px]' : 'text-[13px]')}
+                onClick={() => s.setFilter(id)}
+              >
+                {t(`ledger.${id}`)}
+                {id === 'failures' && s.failures() > 0 && (
+                  <span class="font-mono text-[11px] text-destructive">{num(s.failures())}</span>
+                )}
+              </Btn>
+            )}
+          </For>
+        </div>
+        <div class={cx('flex items-center', emb ? 'gap-1.5' : 'gap-2')}>
+          <Btn
+            class={S.find}
+            aria-label={t('find.label')}
+            aria-keyshortcuts="/"
+            aria-expanded={finding()}
+            title={t('find.label')}
+            data-testid="find-in-session"
+            onClick={onFind}
+          >
+            <Icon name="search" />
+            <kbd class="font-mono text-[11px]" aria-hidden="true">
+              /
+            </kbd>
+          </Btn>
+          <div class="flex items-center gap-1" role="radiogroup" aria-label={t('ledger.layoutLabel')}>
+            <For each={LAYOUTS}>
+              {([id, lbl]) => (
+                <Btn
+                  role="radio"
+                  aria-checked={s.layout() === id}
+                  class={chipCls(s.layout() === id)}
+                  data-testid={`layout-${id}`}
+                  onClick={() => s.setLayout(id)}
+                >
+                  {t(lbl)}
+                </Btn>
+              )}
+            </For>
+          </div>
+          <Btn
+            aria-pressed={s.dim()}
+            title={t('ledger.dimHidden')}
+            aria-label={t('ledger.dimHidden')}
+            class={dimCls()}
+            data-testid="dim-hidden"
+            onClick={() => s.setDim(!s.dim())}
+          >
+            <Icon name="eye" />
+            <span class={emb ? undefined : '@min-[830px]:hidden'}>{t('ledger.dimHiddenCompact')}</span>
+            {!emb && <span class="hidden @min-[830px]:inline">{t('ledger.dimHidden')}</span>}
+          </Btn>
+          {followBtn()}
+        </div>
+      </div>
       <Show when={finding()}>
-        <SearchBar
-          state={state}
-          onClose={closeSearch}
-          input={element => {
-            searchInput = element
-          }}
-        />
+        <SearchBar state={s} onClose={onClose} input={searchIn.set} />
       </Show>
       <div
-        ref={element => {
-          scroller = element
-        }}
-        class="relative min-h-0 flex-1 overflow-y-auto outline-none focus-visible:shadow-[inset_0_0_0_1px_var(--selection-ring)]"
+        ref={scroller.set}
+        class={S.scroll}
         role="listbox"
         tabindex="0"
         aria-label={t('ledger.label')}
         aria-activedescendant={activeId()}
         data-testid="ledger"
-        onScroll={onScroll}
+        onScroll={() => scroller.el && (pinned = isAtBottom(scroller.el))}
         onKeyDown={onKeyDown}
       >
         <Show
@@ -242,41 +375,27 @@ export function Ledger(props: { state: WorkspaceState; start: number; follow?: F
         >
           <div class="relative w-full" style={{ height: `${virtualizer.getTotalSize()}px` }}>
             <For each={virtualizer.getVirtualItems()}>
-              {item => {
-                const row = () => rows()[item.index]
-                return (
-                  <Show when={row()} keyed>
-                    {current => {
-                      const expanded = current.type === 'entry' ? undefined : !current.collapsed
-                      const rowType = current.type === 'entry' ? current.entry.type : current.type
-                      return (
-                        <div
-                          id={rowId(current.key)}
-                          role="option"
-                          aria-selected={state.selectedKey() === current.key}
-                          aria-expanded={expanded}
-                          data-row-type={rowType}
-                          class={cx(
-                            'absolute top-0 left-0 w-full cursor-default',
-                            state.selectedKey() === current.key
-                              ? 'bg-selection shadow-[inset_0_0_0_1px_var(--selection-ring)]'
-                              : 'hover:bg-accent/60',
-                          )}
-                          style={{ height: `${item.size}px`, transform: `translateY(${item.start}px)` }}
-                          onClick={() => {
-                            state.setSelectedKey(current.key)
-                            if (current.type !== 'entry') {
-                              activate(current)
-                            }
-                          }}
-                        >
-                          <LedgerRowBody row={current} ctx={ctx()} number={turnNumber} state={state} />
-                        </div>
-                      )
-                    }}
-                  </Show>
-                )
-              }}
+              {item => (
+                <Show when={rows()[item.index]} keyed>
+                  {cur => (
+                    <div
+                      id={rowId(cur.key)}
+                      role="option"
+                      aria-selected={s.selectedKey() === cur.key}
+                      aria-expanded={cur.type === 'entry' ? undefined : !cur.collapsed}
+                      data-row-type={cur.type === 'entry' ? cur.entry.type : cur.type}
+                      class={cx(
+                        'absolute top-0 left-0 w-full cursor-default',
+                        s.selectedKey() === cur.key ? S.sel : 'hover:bg-accent/60',
+                      )}
+                      style={{ height: `${item.size}px`, transform: `translateY(${item.start}px)` }}
+                      onClick={() => (s.select(cur.selection), cur.type !== 'entry' && activate(cur))}
+                    >
+                      <LedgerRowBody row={cur} ctx={ctx()} state={s} />
+                    </div>
+                  )}
+                </Show>
+              )}
             </For>
           </div>
         </Show>

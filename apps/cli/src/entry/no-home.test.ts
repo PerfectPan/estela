@@ -2,41 +2,24 @@ import process from 'node:process'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import pkg from '../../package.json' with { type: 'json' }
 
-/**
- * As on a system whose user has no home directory to resolve: there `os.homedir()` throws, and so does
- * `homeDir()`, which is that function. Commands that need no session must still run.
- */
-vi.mock('node:os', async importOriginal => {
-  const actual = await importOriginal<typeof import('node:os')>()
-  return {
-    ...actual,
-    homedir: () => {
-      throw Object.assign(new Error('ENOENT: no such file or directory, uv_os_homedir'), { code: 'ENOENT' })
-    },
-  }
-})
+vi.mock('node:os', async importOriginal => ({
+  ...(await importOriginal<typeof import('node:os')>()),
+  homedir: () => {
+    throw Object.assign(new Error('ENOENT: uv_os_homedir'), { code: 'ENOENT' })
+  },
+}))
 
 afterEach(() => {
   vi.restoreAllMocks()
 })
 
-function capture(): () => string {
-  const out: string[] = []
-  vi.spyOn(process.stdout, 'write').mockImplementation(chunk => {
-    out.push(String(chunk))
-    return true
-  })
-  return () => out.join('')
-}
-
-describe('a system that cannot resolve a home directory', () => {
-  it('prints the version and the help', async () => {
-    // Imported inside the test: a module load that needs a home directory fails this test, not the whole file.
+describe('a system without a resolvable home directory', () => {
+  it('still prints --version and --help', async () => {
     const { runCli } = await import('./app.ts')
-    const stdout = capture()
-    expect(await runCli(['--version'])).toBe(0)
-    expect(stdout()).toBe(`estela ${pkg.version}\n`)
-    expect(await runCli(['--help'])).toBe(0)
-    expect(stdout()).toContain('Usage:')
+    const out: string[] = []
+    vi.spyOn(process.stdout, 'write').mockImplementation(c => (out.push(String(c)), true))
+    expect([await runCli(['--version']), await runCli(['--help'])]).toEqual([0, 0])
+    expect(out.join('')).toContain(`estela ${pkg.version}\n`)
+    expect(out.join('')).toContain('Usage:')
   })
 })

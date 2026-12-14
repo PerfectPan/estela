@@ -1,53 +1,60 @@
-import { argument, command, description, name, option, schema, toggle, version } from '@bomb.sh/router'
+import {
+  argument,
+  command,
+  description,
+  name,
+  option,
+  printHelp,
+  schema,
+  toggle,
+  version,
+  type Help,
+  type RoutePath,
+} from '@bomb.sh/router'
 import * as z from 'zod/mini'
 
+const PROGRAM = 'estela'
 const PORT_RANGE = 'expected a port number from 0 to 65535'
+const ONE_SESSION = 'ESTELA_PATH, else the bundled demo trace'
 const nonEmpty = z.string().check(z.minLength(1, 'expected a value'))
-/** A file or directory to write. `-`, stdout in many CLIs, is refused rather than written as a file named `-`. */
 const outputPath = z.string().check(
   z.minLength(1, 'expected a value'),
   z.refine(value => value !== '-', 'expected a path; writing to stdout (-) is not supported'),
 )
 const port = z.int(PORT_RANGE).check(z.gte(0, PORT_RANGE), z.lte(65535, PORT_RANGE))
-/** Absent when the flag is not given, so the default stays with whoever owns it (DevFrame, the catalog). */
 const tristate = z.optional(z.boolean())
 
-/**
- * The session a command reads, with the default the help names. Tokens after `--` arrive as the intent's
- * literals; `app.ts` takes them as this argument.
- */
-function session(fallback: string) {
-  return argument(
+const sessionArg = (fallback: string) =>
+  argument(
     name('session'),
     description(`A session file, path#sessionId, or canonical Estela JSON (default: ${fallback})`),
     schema(z.optional(nonEmpty)),
   )
-}
-
-const ONE_SESSION = 'ESTELA_PATH, else the bundled demo trace'
-
-/** `--index` / `--no-index` of the dev server and of `mcp`: both run the session catalog; `false` runs it without the index. */
-function indexToggle() {
-  return toggle(name('index'), description('Read and write the session index (default: on)'), schema(tristate))
-}
+const tog = <const N extends string>(n: N, desc: string) => toggle(name(n), description(desc), schema(tristate))
+const indexToggle = () => tog('index', 'Read and write the session index (default: on)')
+const exportCommand = <const N extends string>(cmdName: N, desc: string, ext: string, ver: string) =>
+  command(
+    name(cmdName),
+    description(desc),
+    version(ver),
+    sessionArg(ONE_SESSION),
+    option(
+      name('out'),
+      description(`Output file (default: estela-<session>.${ext}.json)`),
+      schema(z.optional(outputPath)),
+    ),
+  )
 
 /**
- * Every way into the CLI. `@bomb.sh/router` rejects any token a route does not take, so an unknown
- * option fails before a session is read. Each route carries the version so `--version` works after
- * any command.
- *
- * Every dev server parameter is `undefined` when the command line leaves it out (no defaults, toggles
- * `tristate`): `app.ts` finds a session or option written before a command name by comparing against
- * that empty model. Command names are reserved on the dev server's command line: the router reads the
- * first bare word that names a command as that command, so a dev server value or session with that
- * name is written `--host=build` or `./build`; after a command name it is a plain value.
+ * Every CLI entry point. Dev server options stay `undefined` when omitted (tristate toggles) so `app.ts`
+ * can detect dev options placed before a subcommand name.
  */
 export function cliRoutes(packageVersion: string) {
   return command(
-    name('estela'),
+    name(PROGRAM),
     description('Inspect agent sessions in the browser: one session, or every session the agents keep.'),
     version(packageVersion),
-    session('ESTELA_PATH'),
+    sessionArg('ESTELA_PATH'),
     option(
       name('port'),
       description('Port to listen on; 0 picks a free one (default: 7392 or the next free port)'),
@@ -58,59 +65,48 @@ export function cliRoutes(packageVersion: string) {
       description('Host to bind to (default: localhost; write --host=<name> when the name is also a command)'),
       schema(z.optional(nonEmpty)),
     ),
-    toggle(name('open'), description('Open the browser once the server is ready (default: on)'), schema(tristate)),
-    toggle(name('auth'), description('Gate the browser with a one-time code (default: on)'), schema(tristate)),
-    toggle(
-      name('mcp'),
-      description(
-        'Also serve the MCP tools over HTTP at /__estela/__mcp, gated by the bearer token printed at startup or ESTELA_MCP_TOKEN (default: off)',
-      ),
-      schema(tristate),
+    tog('open', 'Open the browser once the server is ready (default: on)'),
+    tog('auth', 'Gate the browser with a one-time code (default: on)'),
+    tog(
+      'mcp',
+      'Also serve the MCP tools over HTTP at /__estela/__mcp, gated by the bearer token printed at startup or ESTELA_MCP_TOKEN (default: off)',
     ),
-    toggle(name('pick'), description('Pick a session in the terminal'), schema(tristate)),
+    tog('pick', 'Pick a session in the terminal'),
     indexToggle(),
-    toggle(
-      name('contentIndex'),
-      description('Index redacted replies, reasoning and tool results on browser search (default: on with --index)'),
-      schema(tristate),
+    tog(
+      'contentIndex',
+      'Index redacted replies, reasoning and tool results on browser search (default: on with --index)',
     ),
     command(
       name('build'),
       description('Write a redacted report of one session as a single index.html'),
       version(packageVersion),
-      session(ONE_SESSION),
+      sessionArg(ONE_SESSION),
       option(name('outDir'), description('Output directory (default: dist-static)'), schema(z.optional(outputPath))),
     ),
     command(
       name('mcp'),
       description('Serve MCP tools over stdio: every discovered session, or the one session given'),
       version(packageVersion),
-      session('ESTELA_PATH, else every discovered session'),
+      sessionArg('ESTELA_PATH, else every discovered session'),
       indexToggle(),
     ),
-    command(
-      name('export-atif'),
-      description('Write one session as an ATIF v1.8 trajectory'),
-      version(packageVersion),
-      session(ONE_SESSION),
-      option(
-        name('out'),
-        description('Output file (default: estela-<session>.atif.json)'),
-        schema(z.optional(outputPath)),
-      ),
-    ),
-    command(
-      name('export-otlp'),
-      description('Write one session as an OTLP/JSON trace request'),
-      version(packageVersion),
-      session(ONE_SESSION),
-      option(
-        name('out'),
-        description('Output file (default: estela-<session>.otlp.json)'),
-        schema(z.optional(outputPath)),
-      ),
-    ),
+    exportCommand('export-atif', 'Write one session as an ATIF v1.8 trajectory', 'atif', packageVersion),
+    exportCommand('export-otlp', 'Write one session as an OTLP/JSON trace request', 'otlp', packageVersion),
   )
 }
 
 export type CliRoutes = ReturnType<typeof cliRoutes>
+
+export function helpText(intent: Help<RoutePath>): string {
+  const cmd = [PROGRAM, ...intent.path].join(' ')
+  const usage =
+    intent.path.length === 0
+      ? [`${cmd} [OPTIONS] [SESSION]`, `${cmd} <COMMAND> [OPTIONS] [SESSION]`]
+      : [`${cmd} [OPTIONS] [SESSION]`]
+  return printHelp({ ...intent, path: [], definition: { ...intent.definition, name: cmd } })
+    .replace(/^Usage:\n.*$/m, ['Usage:', ...usage.map(line => `  ${line}`)].join('\n'))
+    .replaceAll('<SESSION>', '[SESSION]')
+}
+
+export const versionText = (packageVersion: string): string => `${PROGRAM} ${packageVersion}`

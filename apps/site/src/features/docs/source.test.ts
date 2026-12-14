@@ -3,58 +3,44 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vite-plus/test'
 import { source } from './source.ts'
 
-function collectTreeEntries(
-  nodes: ReturnType<typeof source.getPageTree>['children'],
-): { url: string; name: unknown }[] {
-  const entries: { url: string; name: unknown }[] = []
-  for (const node of nodes) {
-    if (node.type === 'page') {
-      entries.push({ url: node.url, name: node.name })
-    } else if (node.type === 'folder') {
-      if (node.index) {
-        entries.push({ url: node.index.url, name: node.index.name })
+function collect(nodes: ReturnType<typeof source.getPageTree>['children']): { url: string; name: unknown }[] {
+  const out: { url: string; name: unknown }[] = []
+  for (const n of nodes) {
+    if (n.type === 'page') {
+      out.push({ url: n.url, name: n.name })
+    } else if (n.type === 'folder') {
+      if (n.index) {
+        out.push({ url: n.index.url, name: n.index.name })
       }
-      entries.push(...collectTreeEntries(node.children))
+      out.push(...collect(n.children))
     }
   }
-  return entries
+  return out
 }
 
-function slugsForDocPath(relPath: string): string[] {
-  const parts = relPath.replace(/(?:\.zh-CN)?\.md$/, '').split('/')
-  if (parts.at(-1) === 'README') {
-    parts.pop()
-  }
-  return parts
-}
-
-// Catches any matched doc omitted from the sidebar tree and ensures localized folder/label overrides apply.
 describe('source page tree', () => {
-  it('includes every file matched by source.ts globs in the en and zh-CN page trees', () => {
-    const sourceFile = fileURLToPath(new URL('./source.ts', import.meta.url))
-    const sourceText = readFileSync(sourceFile, 'utf8')
-    const match = /\bfiles:\s*\[([^\]]*)\]/.exec(sourceText)
-    expect(match).not.toBeNull()
-    const globs = [...match![1]!.matchAll(/'([^']+)'/g)].map(item => item[1]!)
-
-    const docsRoot = fileURLToPath(new URL('../../../../../docs', import.meta.url))
-    const matched = globSync(globs, { cwd: docsRoot }).map(file => file.replaceAll('\\', '/'))
+  it('includes every matched doc in en and zh-CN trees with localized design label', () => {
+    const match = /\bfiles:\s*\[([^\]]*)\]/.exec(
+      readFileSync(fileURLToPath(new URL('./source.ts', import.meta.url)), 'utf8'),
+    )
+    const globs = [...match![1]!.matchAll(/'([^']+)'/g)].map(m => m[1]!)
+    const matched = globSync(globs, { cwd: fileURLToPath(new URL('../../../../../docs', import.meta.url)) }).map(f =>
+      f.replaceAll('\\', '/'),
+    )
     expect(matched.length).toBeGreaterThan(0)
-
-    const enEntries = collectTreeEntries(source.getPageTree('en').children)
-    const zhEntries = collectTreeEntries(source.getPageTree('zh-CN').children)
-    const enUrls = new Set(enEntries.map(entry => entry.url))
-    const zhUrls = new Set(zhEntries.map(entry => entry.url))
-
-    for (const relPath of matched) {
-      const locale = relPath.endsWith('.zh-CN.md') ? 'zh-CN' : 'en'
-      const page = source.getPage(slugsForDocPath(relPath), locale)
-      expect(page, `missing page for ${relPath}`).toBeDefined()
-      const urls = locale === 'zh-CN' ? zhUrls : enUrls
-      expect(urls.has(page!.url), `${relPath} (${page!.url}) missing from ${locale} page tree`).toBe(true)
+    const [enEntries, zhEntries] = [
+      collect(source.getPageTree('en').children),
+      collect(source.getPageTree('zh-CN').children),
+    ]
+    const [enUrls, zhUrls] = [new Set(enEntries.map(e => e.url)), new Set(zhEntries.map(e => e.url))]
+    for (const rel of matched) {
+      const locale = rel.endsWith('.zh-CN.md') ? 'zh-CN' : 'en'
+      const parts = rel.replace(/(?:\.zh-CN)?\.md$/, '').split('/')
+      const page = source.getPage(parts.at(-1) === 'README' ? parts.slice(0, -1) : parts, locale)
+      expect(page, `missing page for ${rel}`).toBeDefined()
+      expect((locale === 'zh-CN' ? zhUrls : enUrls).has(page!.url), `${rel} missing from ${locale}`).toBe(true)
     }
-
-    expect(enEntries.find(entry => entry.url === '/docs/design')?.name).toBe('Visual design')
-    expect(zhEntries.find(entry => entry.url === '/docs/design')?.name).toBe('视觉设计')
+    expect(enEntries.find(e => e.url === '/docs/design')?.name).toBe('Visual design')
+    expect(zhEntries.find(e => e.url === '/docs/design')?.name).toBe('视觉设计')
   })
 })

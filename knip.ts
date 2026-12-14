@@ -1,9 +1,9 @@
 // The workspace root does not install lint-config (see vite.config.ts), so the shared
-// Knip policy is imported from packages/schema's node_modules — the same copy the
+// Knip policy is imported from packages/kernel's node_modules — the same copy the
 // root lint/format config uses. The knip and jscpd binaries and their scripts live
-// in @rivus/estela-schema for the same reason, and run with the workspace root as
+// in @rivus/estela-kernel for the same reason, and run with the workspace root as
 // the working directory so the pnpm catalog resolves.
-import { knip } from './packages/schema/node_modules/@perfectpan/lint-config/knip.js';
+import { knip } from './packages/kernel/node_modules/@perfectpan/lint-config/knip.js';
 
 // Knip's default project glob, minus directories that hold no production code (test support, build
 // scripts), which only the production analysis (`knip --production`) leaves out: a `!dir/**!`
@@ -27,7 +27,7 @@ const config = {
   // Every workspace package declares @perfectpan/lint-config at the same catalog
   // version per the repository convention: its rules load through the root
   // vite.config.ts when each package runs `vp lint`, which Knip cannot see.
-  ignoreDependencies: ['@perfectpan/lint-config', 'vite-plus'],
+  ignoreDependencies: ['@perfectpan/lint-config'],
   workspaces: {
     '.': {
       entry: ['fixtures/**/*'],
@@ -86,21 +86,16 @@ const config = {
       project: projectWithout(['scripts'], ['css'])
     },
     'apps/web': {
-      // shadcn/ui keeps a curated component set; entries so unused exports stay allowed there.
-      entry: ['src/components/ui/**/*.tsx!'],
       // vite/client types resolve through the vite-plus core alias, and rolldown
       // pins the bundler version the Vite build uses.
       ignoreDependencies: ['vite', 'rolldown'],
       project: projectWithout(['test/support'], ['css'])
     },
-    'packages/runtime-node': {},
     'packages/kernel': {},
     'packages/core': { project: projectWithout(['test/support']) },
-    'packages/rpc': {},
-    'packages/schema': {},
     'packages/server': {
-      // The report export's test site is an HTML page that loads a script nothing imports: an entry, as the root's fixtures are.
-      entry: ['test/fixtures/**/*'],
+      // The report export's test site is an HTML page that loads a script nothing imports, and large-session.ts is run by path from check-budgets.mjs and apps/e2e.
+      entry: ['test/fixtures/**/*', 'test/support/large-session.ts'],
       project: projectWithout(['test/support'])
     }
   }

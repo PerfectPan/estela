@@ -79,7 +79,7 @@ Assistant replies use a neutral outlined square.
 The mark is [`../assets/logo.svg`](../assets/logo.svg): a request trace inside a rounded tile, ending at the selected request in the request blue. The hollow nodes are cut with a mask, so the tile gradient shows through; the baseline and its ticks are the workspace's time axis.
 
 - The tile carries its own dark background, so the mark reads on light and dark surfaces. Keep the tile; do not set the bare glyph on a light background.
-- The in-app top bar uses the same glyph without the tile (`apps/web/src/shell/logo.tsx`). The favicon is the same shape with filled nodes, which stays legible at 16 px (`apps/web/src/index.html`).
+- The in-app top bar uses the same glyph without the tile (`TopBar` in `apps/web/src/shell/top-bar.tsx`). The favicon is the same shape with filled nodes, which stays legible at 16 px (`apps/web/src/index.html`).
 - Colors: tile `#1b2229` → `#0d1013`, trace `#c3ccd5` → `#eef1f4`, request `#4d97de`; the tile border is white at 11%, the axis `#2f373f`, and its ticks `#262e35`.
 
 ## Not chosen

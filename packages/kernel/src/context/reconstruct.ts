@@ -3,248 +3,138 @@ import type {
   ContextSlotName,
   ContextTokens,
   EventOf,
+  EventSlot,
+  PromptSlot,
   ReconstructResult,
   Trace,
   TraceEvent,
-} from '@rivus/estela-schema'
-import { isPrompt, laneOf, mainAgentId, recordUserStart, requestUsage, shadowedIn } from '../trace/lanes.ts'
+} from '../schema/index.ts'
 import {
+  isPrompt,
+  laneOf,
   latestSnapshot,
+  mainAgentId,
   promptSnapshot,
+  recordUserStart,
+  requestUsage,
+  shadowedIn,
   snapshotHasSystemPrompt,
   snapshotHasTools,
   snapshotToolsEmpty,
-} from '../trace/prompt-snapshot.ts'
+} from '../trace/lanes.ts'
 
 const MESSAGE_KINDS = new Set<TraceEvent['kind']>(['user', 'assistant', 'reasoning', 'tool_call', 'tool_result'])
 const ALL_SLOTS: ContextSlotName[] = ['system', 'tools', 'summary', 'messages', 'currentTurn']
 
-/** The compaction just before a request on the same lane, when no other request of that lane sits between them. */
-function compactionBefore(
-  events: TraceEvent[],
-  index: number,
-  lane: string,
-  mainId: string,
-): EventOf<'compaction'> | undefined {
-  for (let cursor = index - 1; cursor >= 0; cursor--) {
-    const event = events[cursor]!
-    if (laneOf(event, mainId) !== lane) {
-      continue
-    }
-    if (event.kind === 'request') {
-      return undefined
-    }
-    if (event.kind === 'compaction') {
-      return event
-    }
-  }
-  return undefined
-}
+const eventSlot = (name: EventSlot['name'], recorded: boolean, eventIds: string[]): EventSlot =>
+  !recorded
+    ? { name, status: 'unavailable' }
+    : eventIds.length > 0
+      ? { name, status: 'present', eventIds }
+      : { name, status: 'empty' }
 
-function summaryIds(prefix: TraceEvent[]): Set<string> {
-  const ids = new Set<string>()
-  for (const event of prefix) {
-    if (event.kind === 'compaction') {
-      ids.add(event.id)
-      const summary = event.payload.summaryEventId
-      if (summary) {
-        ids.add(summary)
-      }
-    } else if (event.kind === 'user' && event.payload.compactSummary === true) {
-      ids.add(event.id)
-    }
-  }
-  return ids
-}
+const promptSlot = (name: PromptSlot['name'], recorded: boolean, snap?: TraceEvent, empty = false): PromptSlot =>
+  !recorded
+    ? { name, status: 'unavailable' }
+    : snap
+      ? { name, status: empty ? 'empty' : 'present', recordedBy: snap.id }
+      : { name, status: empty ? 'empty' : 'present' }
 
-/**
- * Index in `visible` where the current turn starts: the last prompt record's
- * first user-kind event, the rule `projectTurns` uses, so a record's host-added
- * blocks (system reminders, IDE context) are the turn's start and its
- * tool_result stays in history. A subagent lane with no prompt record (its task
- * arrives as a tool call) starts its turn at the lane start; the main lane
- * without a prompt has no current turn (-1), so everything visible is
- * `messages`.
- */
-function turnStart(visible: TraceEvent[], mainLane: boolean): number {
-  for (let cursor = visible.length - 1; cursor >= 0; cursor--) {
-    const event = visible[cursor]!
-    if (!isPrompt(event)) {
-      continue
-    }
-    return recordUserStart(visible, cursor)
-  }
-  return mainLane ? -1 : 0
-}
-
-function slot(
-  name: ContextSlotName,
-  recorded: boolean,
-  eventIds: string[],
-  present = eventIds.length > 0,
-): ContextSlot {
-  return { name, status: recorded ? (present ? 'present' : 'empty') : 'unavailable', eventIds }
-}
-
-/**
- * `system` or `tools` slot: present when recorded (empty for a recorded list with nothing in it),
- * else unavailable; `recordedBy` names the snapshot it comes from.
- */
-function recordedSlot(
-  name: 'system' | 'tools',
-  recorded: boolean,
-  snapshot: TraceEvent | undefined,
-  empty = false,
-): ContextSlot {
-  const out = slot(name, recorded, [], !empty)
-  if (snapshot) {
-    out.recordedBy = snapshot.id
-  }
-  return out
-}
-
-/**
- * Session-level fields, for a trace without prompt snapshots: the session
- * system prompt belongs to the main lane; a subagent lane needs its own.
- */
-function systemRecorded(trace: Trace, lane: string, mainId: string): boolean {
-  if (!trace.capabilities.includes('systemPrompt')) {
-    return false
-  }
-  if (lane === mainId) {
-    return Boolean(trace.session.systemPrompt)
-  }
-  return Boolean(trace.agents.find(agent => agent.id === lane)?.systemPrompt)
-}
-
-/**
- * The `system` and `tools` slots, each from its own source. A slot that some prompt snapshot of the trace records
- * uses the latest snapshot at or before the event on its lane that recorded it; otherwise it uses the session and
- * lane fields. A trace can have snapshots for one slot only: a Codex rollout's `additional_tools` snapshot holds
- * tools, while its system prompt is the session's.
- */
-function promptSlots(trace: Trace, lane: string, mainId: string, prefix: TraceEvent[]): [ContextSlot, ContextSlot] {
-  const snapshots = trace.events.flatMap(event => {
-    const snapshot = promptSnapshot(event)
-    return snapshot === undefined ? [] : [snapshot]
-  })
-  const systemSnapshot = snapshots.some(snapshotHasSystemPrompt)
-    ? latestSnapshot(prefix, snapshotHasSystemPrompt)
-    : null
-  const toolsSnapshot = snapshots.some(snapshotHasTools) ? latestSnapshot(prefix, snapshotHasTools) : null
-  const tools = trace.session.tools
-  return [
-    systemSnapshot === null
-      ? recordedSlot('system', systemRecorded(trace, lane, mainId), undefined)
-      : recordedSlot('system', systemSnapshot !== undefined, systemSnapshot),
-    toolsSnapshot === null
-      ? recordedSlot('tools', tools != null, undefined, Array.isArray(tools) && tools.length === 0)
-      : recordedSlot(
-          'tools',
-          toolsSnapshot !== undefined,
-          toolsSnapshot,
-          toolsSnapshot !== undefined && snapshotToolsEmpty(promptSnapshot(toolsSnapshot)),
-        ),
-  ]
-}
-
-function slotsOf(
-  trace: Trace,
-  lane: string,
-  mainId: string,
-  prefix: TraceEvent[],
-  visible: TraceEvent[],
-): ContextSlot[] {
-  const recordsCompaction =
-    trace.capabilities.includes('compaction') || prefix.some(event => event.kind === 'compaction')
-  const summaries = summaryIds(prefix)
-  const summary: string[] = []
-  const messages: string[] = []
-  const current: string[] = []
-  const start = turnStart(visible, lane === mainId)
-  visible.forEach((event, position) => {
-    if (summaries.has(event.id)) {
-      summary.push(event.id)
-      return
-    }
-    if (!MESSAGE_KINDS.has(event.kind)) {
-      return
-    }
-    if (start >= 0 && position >= start) {
-      current.push(event.id)
-    } else {
-      messages.push(event.id)
-    }
-  })
-  return [
-    ...promptSlots(trace, lane, mainId, prefix),
-    slot('summary', recordsCompaction, summary),
-    slot('messages', true, messages),
-    slot('currentTurn', true, current),
-  ]
-}
-
-function tokensOf(target: TraceEvent, compaction: EventOf<'compaction'> | undefined): ContextTokens[] {
-  const tokens: ContextTokens[] = []
-  if (target.kind !== 'request') {
-    return tokens
-  }
-  const { inputTokens } = requestUsage(target)
-  if (inputTokens !== undefined) {
-    tokens.push({ slots: [...ALL_SLOTS], tokens: inputTokens, from: 'request.inputTokens' })
-  }
-  const postTokens = compaction?.payload.postTokens
-  if (postTokens !== undefined) {
-    tokens.push({
-      slots: ['system', 'tools', 'summary', 'messages'],
-      tokens: postTokens,
-      from: 'compaction.postTokens',
-    })
-  }
-  return tokens
-}
-
-/**
- * Model-visible surface at `eventId` on that event's lane: the prefix of the
- * log, minus events whose `shadowedBy` compaction is already in that prefix.
- *
- * Does not invent messages, tools, or system prompts. Slots an agent does not
- * log are `unavailable`; the system prompt and tools come from the latest
- * prompt snapshot at or before `eventId` on its lane, when the agent writes
- * snapshots. Token counts are copied only when the agent recorded
- * them: the request's input tokens, and the compaction's `postTokens` when this
- * is the first request after it. Slot sizes are never estimated from text.
- */
 export function reconstruct(trace: Trace, eventId: string): ReconstructResult {
-  const index = trace.events.findIndex(event => event.id === eventId)
+  const index = trace.events.findIndex(e => e.id === eventId)
   if (index < 0) {
-    return {
-      eventId,
-      visibleIds: [],
-      unavailable: ['event'],
-      completeness: 'unavailable',
+    return { eventId, completeness: 'unavailable', unavailable: ['event'] }
+  }
+  const [mainId, target] = [mainAgentId(trace), trace.events[index]!]
+  const lane = laneOf(target, mainId)
+  const prefix = trace.events.slice(0, index + 1).filter(e => laneOf(e, mainId) === lane)
+  const hidden = shadowedIn(prefix)
+  const visible = prefix.filter(e => !hidden.has(e.id))
+
+  const snaps = trace.events.map(promptSnapshot).filter(s => s !== undefined)
+  const sysSnap = snaps.some(snapshotHasSystemPrompt) ? latestSnapshot(prefix, snapshotHasSystemPrompt) : null
+  const toolsSnap = snaps.some(snapshotHasTools) ? latestSnapshot(prefix, snapshotHasTools) : null
+  const tools = trace.session.tools
+  const sysRec =
+    trace.capabilities.includes('systemPrompt')
+    && Boolean(lane === mainId ? trace.session.systemPrompt : trace.agents.find(a => a.id === lane)?.systemPrompt)
+
+  const summaries = new Set<string>()
+  for (const e of prefix) {
+    if (e.kind === 'compaction') {
+      summaries.add(e.id)
+      if (e.payload.summaryEventId) {
+        summaries.add(e.payload.summaryEventId)
+      }
+    } else if (e.kind === 'user' && e.payload.compactSummary === true) {
+      summaries.add(e.id)
     }
   }
+  let start = lane === mainId ? -1 : 0
+  for (let i = visible.length - 1; i >= 0; i--) {
+    if (isPrompt(visible[i]!)) {
+      start = recordUserStart(visible, i)
+      break
+    }
+  }
+  const [summary, messages, current]: [string[], string[], string[]] = [[], [], []]
+  visible.forEach((e, pos) => {
+    if (summaries.has(e.id)) {
+      summary.push(e.id)
+    } else if (MESSAGE_KINDS.has(e.kind)) {
+      ;(start >= 0 && pos >= start ? current : messages).push(e.id)
+    }
+  })
 
-  const mainId = mainAgentId(trace)
-  const target = trace.events[index]!
-  const lane = laneOf(target, mainId)
-  // Lane-scoped: a model call sees only its own agent's events, never another lane's.
-  const prefix = trace.events.slice(0, index + 1).filter(event => laneOf(event, mainId) === lane)
-  const hidden = shadowedIn(prefix)
-  const visible = prefix.filter(event => !hidden.has(event.id))
-  const removedIds = prefix.filter(event => hidden.has(event.id)).map(event => event.id)
+  const slots: ContextSlot[] = [
+    sysSnap === null ? promptSlot('system', sysRec) : promptSlot('system', sysSnap !== undefined, sysSnap),
+    toolsSnap === null
+      ? promptSlot('tools', tools != null, undefined, Array.isArray(tools) && tools.length === 0)
+      : promptSlot(
+          'tools',
+          toolsSnap !== undefined,
+          toolsSnap,
+          toolsSnap !== undefined && snapshotToolsEmpty(promptSnapshot(toolsSnap)),
+        ),
+    eventSlot(
+      'summary',
+      trace.capabilities.includes('compaction') || prefix.some(e => e.kind === 'compaction'),
+      summary,
+    ),
+    eventSlot('messages', true, messages),
+    eventSlot('currentTurn', true, current),
+  ]
 
-  const slots = slotsOf(trace, lane, mainId, prefix, visible)
-  const unavailable = slots.filter(item => item.status === 'unavailable').map(item => item.name)
-  const tokens = tokensOf(target, compactionBefore(trace.events, index, lane, mainId))
+  let comp: EventOf<'compaction'> | undefined
+  for (let i = index - 1; i >= 0; i--) {
+    const e = trace.events[i]!
+    if (laneOf(e, mainId) === lane && (e.kind === 'request' || e.kind === 'compaction')) {
+      comp = e.kind === 'compaction' ? e : undefined
+      break
+    }
+  }
+  const tokens: ContextTokens[] = []
+  if (target.kind === 'request') {
+    const { inputTokens } = requestUsage(target)
+    if (inputTokens !== undefined) {
+      tokens.push({ slots: [...ALL_SLOTS], tokens: inputTokens, from: 'request.inputTokens' })
+    }
+    if (comp?.payload.postTokens !== undefined) {
+      tokens.push({
+        slots: ['system', 'tools', 'summary', 'messages'],
+        tokens: comp.payload.postTokens,
+        from: 'compaction.postTokens',
+      })
+    }
+  }
+  const unavailable = slots.filter(s => s.status === 'unavailable').map(s => s.name)
   return {
     eventId,
-    visibleIds: visible.map(event => event.id),
-    unavailable,
     completeness: unavailable.length === 0 ? 'full' : 'partial',
+    visibleIds: visible.map(e => e.id),
+    unavailable,
     slots,
     tokens,
-    removedIds,
+    removedIds: prefix.filter(e => hidden.has(e.id)).map(e => e.id),
   }
 }

@@ -1,494 +1,281 @@
-#!/usr/bin/env node
-// Writes a started dsh v4 zstd session into a temporary DSH_HOME so `dsh web` shows the
-// conversation View tabs without calling a model. Built solely from the repository's
-// `fixtures/sessions/dsh/conformance/plain/session.v4.jsonl` fixture.
+// Writes started dsh v4 zstd sessions into a temporary DSH_HOME for smoke tests, worker tests, and screenshots.
 import { randomUUID } from 'node:crypto'
-import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
-import { basename, dirname, join, resolve } from 'node:path'
-import process from 'node:process'
-import { fileURLToPath } from 'node:url'
-import { parseArgs } from 'node:util'
+import * as fs from 'node:fs'
+import { basename, dirname, join } from 'node:path'
 import { zstdCompressSync } from 'node:zlib'
 
-const scriptDir = dirname(fileURLToPath(import.meta.url))
-const repoRoot = resolve(scriptDir, '../../..')
-const plainFixturePath = join(repoRoot, 'fixtures/sessions/dsh/conformance/plain/session.v4.jsonl')
+const SURF = new Set(['system/message', 'developer/message', 'user/message', 'assistant/message', 'tool/result'])
+const MODEL = { kind: 'model', provider: 'test', model: 'test-model' }
+const HDR_CFG = { config: { provider: 'test', model: 'test-model' }, tools: [{ name: 'read' }] }
+const TAIL = 'DSH8_LONGEST_OUTPUT_TAIL_MARKER'
+const W = 'alpha build cache delta error field graph index json kernel lane model node offset parse query range'.split(
+  ' ',
+)
+const CORPUS = (() => {
+  let [s, o] = [19, '']
+  while (o.length < 128 * 1024) {
+    s = (s * 1103515245 + 12345) % 2147483648
+    o += `${W[s % W.length]}${s % 89 === 0 ? '\n' : ' '}`
+  }
+  return o
+})()
 
-function compressFrame(lines) {
-  return zstdCompressSync(Buffer.from(`${lines.map(entry => JSON.stringify(entry)).join('\n')}\n`))
+const sample = (len, salt) => {
+  let [o, i] = ['', (salt * 7919) % CORPUS.length]
+  while (o.length < len) {
+    o += CORPUS.slice(i, i + len - o.length)
+    i = 0
+  }
+  return o
+}
+const toBuf = recs => Buffer.from(`${recs.map(e => JSON.stringify(e)).join('\n')}\n`, 'utf8')
+const zstd = recs => zstdCompressSync(toBuf(recs))
+const txt = text => [{ type: 'text', text }]
+const hdr = (id, createdAt, cwd) => {
+  const meta = { isSeeded: false, delegationDepth: 0, agentPreset: 'standard' }
+  return { type: 'session', version: 4, id, createdAt, cwd, ...meta }
+}
+const sMsg = (turn, id, text) => {
+  const message = { id, role: 'system', source: { kind: 'system-prompt' }, content: txt(text) }
+  return { turn, step: 1, message }
+}
+const tMsg = (turn, id, callId, text) => {
+  const base = { id, role: 'tool', source: { kind: 'tool', callId }, toolCallId: callId }
+  return { turn, step: 1, message: { ...base, content: txt(text), isError: false } }
+}
+const usageOf = (i, o) => ({ inputTokens: i, outputTokens: o, totalTokens: i + o })
+
+function emitTurn(emit, turn, uId, uText, aId, content, usage, head, tools = []) {
+  emit('turn/start', { turn })
+  emit('step/start', { turn, step: 1 })
+  if (head) {
+    emit('system/message', sMsg(turn, head[0], 'You are helpful.'))
+    emit('request/header', { header: HDR_CFG, reason: head[1] })
+  }
+  emit('user/message', { role: 'user', content: txt(uText), source: { kind: 'user' }, id: uId })
+  emit('assistant/message', {
+    turn,
+    step: 1,
+    stream: [],
+    usage,
+    message: { role: 'assistant', content, source: MODEL, id: aId },
+  })
+  for (const [callId, args, resId, text] of tools) {
+    emit('tool/call', { turn, step: 1, callId, name: 'read', arguments: args })
+    emit('tool/result', tMsg(turn, resId, callId, text))
+  }
+  emit('step/end', { turn, step: 1 })
+  emit('turn/end', { turn, reason: { kind: 'completed' } })
+}
+
+// Appends numbered entries to `events`; a second system prompt replaces the first, as dsh's writer does.
+function mkEmit(events, now, startSeq = -1) {
+  let [seq, sysSeq] = [startSeq, -1]
+  const emit = (type, data) => {
+    const entry = { type, seq: ++seq, time: now + seq, data }
+    if (SURF.has(type)) {
+      const rep = { op: 'replace', startSeq: sysSeq, endSeq: sysSeq }
+      entry.surfaceOp = type === 'system/message' && sysSeq >= 0 ? rep : 'append'
+      sysSeq = type === 'system/message' ? seq : sysSeq
+    }
+    events.push(entry)
+  }
+  return [emit, () => seq]
+}
+
+function mkInit(emit, sysText) {
+  emit('permission/preset', { preset: 'workspace-write' })
+  emit('sandbox/mode', { mode: 'workspace-write' })
+  emit('approval/policy', { policy: 'ask' })
+  if (sysText) {
+    emit('system/message', sMsg(1, 'sys-0', sysText))
+    emit('request/header', { header: HDR_CFG, reason: 'initial' })
+  }
 }
 
 /** Matches pinned `@deepseek-ai/dsh-session-persistence-jsonl`'s `projectKey(cwd)` encoding. */
-export function encodeWorkspaceDir(cwd) {
-  if (cwd.length === 0) {
+function encodeWorkspaceDir(cwd) {
+  if (!cwd) {
     throw new Error('cannot encode an empty project path')
   }
-  let readable = ''
-  let separatorRun = false
-  for (let index = 0; index < cwd.length; index += 1) {
-    const code = cwd.charCodeAt(index)
-    const ch = String.fromCharCode(code)
-    if (ch === '/' || ch === '\\' || ch === ':') {
-      if (!separatorRun) {
-        readable += '-'
-      }
-      separatorRun = true
-    } else if (ch !== '~' && /^[A-Za-z0-9._-]$/.test(ch)) {
-      readable += ch
-      separatorRun = false
-    } else {
-      readable += `~${code.toString(16).toUpperCase().padStart(4, '0')}`
-      separatorRun = false
-    }
-  }
-  const slug = readable.replace(/^-+/, '') || 'root'
-  return `--${slug.slice(0, 251)}--`
+  const hex = c => `~${c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}`
+  const readable = cwd.replace(/[/\\:]+/g, '-').replace(/[^A-Za-z0-9._-]/g, hex)
+  return `--${(readable.replace(/^-+/, '') || 'root').slice(0, 251)}--`
 }
 
-function loadPlainFixtureEvents() {
-  return readFileSync(plainFixturePath, 'utf8')
-    .split('\n')
-    .filter(Boolean)
-    .slice(1)
-    .map(line => JSON.parse(line))
+function registerSession(home, header, cwd, cache) {
+  const wsPath = join(home, 'storages/workspace.json')
+  fs.mkdirSync(dirname(wsPath), { recursive: true })
+  const iso = new Date(header.createdAt).toISOString()
+  const global = { initialized: true, workspaceIds: [], archivedSessionIds: [], pinnedSessionIds: [] }
+  const blank = { unit: { name: 'workspace', version: 2 }, global, tables: { workspaces: {} } }
+  const store = fs.existsSync(wsPath) ? JSON.parse(fs.readFileSync(wsPath, 'utf8')) : blank
+  let ws = Object.values(store.tables.workspaces).find(e => e.path === cwd)
+  if (!ws) {
+    const wsId = randomUUID()
+    ws = { path: cwd, title: basename(cwd) || 'workspace', sessionIds: [], createdAt: iso, updatedAt: iso }
+    store.tables.workspaces[wsId] = ws
+    store.global.workspaceIds.push(wsId)
+    store.global.defaultWorkspaceId ??= wsId
+    store.global.initialized = true
+  }
+  if (!ws.sessionIds.includes(header.id)) {
+    ws.sessionIds.push(header.id)
+    ws.updatedAt = iso
+  }
+  fs.writeFileSync(wsPath, `${JSON.stringify(store, null, 2)}\n`)
+  if (!cache) {
+    return
+  }
+  const p = join(home, 'storages/session_projcache/sessions', `${header.id}.json`)
+  fs.mkdirSync(dirname(p), { recursive: true })
+  const [seq, title, lastPromptAt] = cache
+  const meta = { ver: 1, seq, val: { blank: false, lastPromptAt } }
+  const rows = { sessionListMetadata: meta, ...(title ? { title: { ver: 1, seq, val: title } } : {}) }
+  const { version: formatVersion, createdAt } = header
+  const identity = { formatVersion, createdAt, cwd, isSeeded: Boolean(header.isSeeded), inheritedEventCount: 0 }
+  fs.writeFileSync(p, `${JSON.stringify({ version: 7, record: { identity, rows } }, null, 2)}\n`)
 }
 
-export function registerSessionInWorkspace(home, cwd, id, now) {
-  const storagePath = join(home, 'storages', 'workspace.json')
-  mkdirSync(dirname(storagePath), { recursive: true })
-  const nowIso = new Date(now).toISOString()
-  const workspaces = existsSync(storagePath)
-    ? JSON.parse(readFileSync(storagePath, 'utf8'))
-    : {
-        unit: { name: 'workspace', version: 2 },
-        global: {
-          initialized: true,
-          workspaceIds: [],
-          archivedSessionIds: [],
-          pinnedSessionIds: [],
-        },
-        tables: { workspaces: {} },
-      }
-  let workspace = Object.values(workspaces.tables.workspaces).find(entry => entry.path === cwd)
-  if (workspace === undefined) {
-    const workspaceId = randomUUID()
-    workspace = {
-      path: cwd,
-      title: basename(cwd) || 'workspace',
-      sessionIds: [],
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    }
-    workspaces.tables.workspaces[workspaceId] = workspace
-    workspaces.global.workspaceIds.push(workspaceId)
-    if (workspaces.global.defaultWorkspaceId === undefined) {
-      workspaces.global.defaultWorkspaceId = workspaceId
-    }
-    workspaces.global.initialized = true
-  }
-  if (!workspace.sessionIds.includes(id)) {
-    workspace.sessionIds.push(id)
-    workspace.updatedAt = nowIso
-  }
-  writeFileSync(storagePath, `${JSON.stringify(workspaces, null, 2)}\n`)
+function prepareDir(home, rawCwd, id) {
+  fs.mkdirSync(rawCwd, { recursive: true })
+  const cwd = fs.realpathSync(rawCwd)
+  const sessionDir = join(home, 'sessions', encodeWorkspaceDir(cwd), id)
+  fs.mkdirSync(sessionDir, { recursive: true })
+  return { cwd, sessionDir, logPath: join(sessionDir, 'session.v4.jsonl.zstd') }
 }
 
-function jsonEscapeInner(text) {
-  return JSON.stringify(text).slice(1, -1)
-}
-
-function shiftEventTimestamps(event, deltaMs) {
-  if (typeof event.time === 'number') {
-    event.time += deltaMs
-  }
-  if (event.type === 'assistant/message' && event.data && Array.isArray(event.data.stream)) {
-    for (const item of event.data.stream) {
-      if (item && typeof item.time === 'number') {
-        item.time += deltaMs
-      }
-      if (item && typeof item.time0 === 'number') {
-        item.time0 += deltaMs
-      }
-    }
-  }
-  return event
-}
-
-export function writeProjectionCache(home, header, cwd, { lastSeq, titleText, lastPromptAt }) {
-  const cachePath = join(home, 'storages', 'session_projcache', 'sessions', `${header.id}.json`)
-  mkdirSync(dirname(cachePath), { recursive: true })
-  const rows = {
-    sessionListMetadata: {
-      ver: 1,
-      seq: lastSeq,
-      val: { blank: false, lastPromptAt },
-    },
-  }
-  if (titleText) {
-    rows.title = { ver: 1, seq: lastSeq, val: titleText }
-  }
-  const doc = {
-    version: 7,
-    record: {
-      identity: {
-        formatVersion: header.version,
-        createdAt: header.createdAt,
-        cwd,
-        isSeeded: Boolean(header.isSeeded),
-        inheritedEventCount: 0,
-      },
-      rows,
-    },
-  }
-  writeFileSync(cachePath, `${JSON.stringify(doc, null, 2)}\n`)
-}
-
-function seedFromFixture({ home, cwd, fixturePath, title }) {
-  const rawTextLines = readFileSync(fixturePath, 'utf8').split('\n').filter(Boolean)
-  const rawHeader = rawTextLines[0] ? JSON.parse(rawTextLines[0]) : undefined
-  if (!rawHeader || rawHeader.type !== 'session') {
+function seedFromFixture({ home, rawCwd, fixturePath, title }) {
+  const [first, ...rest] = fs.readFileSync(fixturePath, 'utf8').split('\n').filter(Boolean)
+  const raw = first ? JSON.parse(first) : undefined
+  if (!raw || raw.type !== 'session') {
     throw new Error(`fixture ${fixturePath} must start with a dsh session header`)
   }
-  const sourceCwd = typeof rawHeader.cwd === 'string' && rawHeader.cwd.length > 0 ? rawHeader.cwd : undefined
   const id = `session-${randomUUID()}`
-  // Only used by the screenshot script with macOS/Linux temporary paths that contain no quotes or backslashes.
-  const escapedFrom = sourceCwd ? jsonEscapeInner(sourceCwd) : undefined
-  const escapedTo = jsonEscapeInner(cwd)
-  const parsedEvents = rawTextLines.slice(1).map(line => {
-    const rewritten = escapedFrom ? line.replaceAll(escapedFrom, escapedTo) : line
-    const event = JSON.parse(rewritten)
-    if (title !== undefined && event.type === 'session/title' && event.data) {
-      event.data.title = title
+  const { cwd, sessionDir, logPath } = prepareDir(home, rawCwd, id)
+  const from = typeof raw.cwd === 'string' && raw.cwd ? JSON.stringify(raw.cwd).slice(1, -1) : undefined
+  const to = JSON.stringify(cwd).slice(1, -1)
+  let rawMax = typeof raw.createdAt === 'number' ? raw.createdAt : Date.now()
+  const events = rest.map(l => {
+    const ev = JSON.parse(from ? l.replaceAll(from, to) : l)
+    if (title !== undefined && ev.type === 'session/title' && ev.data) {
+      ev.data.title = title
     }
-    return event
+    rawMax = typeof ev.time === 'number' && ev.time > rawMax ? ev.time : rawMax
+    return ev
   })
-
-  // Shift fixture timestamps so the session appears to have finished ~3 minutes ago in dsh's sidebar.
-  const rawMaxTime = parsedEvents.reduce(
-    (max, event) => (typeof event.time === 'number' ? Math.max(max, event.time) : max),
-    typeof rawHeader.createdAt === 'number' ? rawHeader.createdAt : Date.now(),
-  )
-  const targetEnd = Date.now() - 3 * 60 * 1000
-  const deltaMs = targetEnd - rawMaxTime
-
-  const header = {
-    ...rawHeader,
-    id,
-    cwd,
-    createdAt: (typeof rawHeader.createdAt === 'number' ? rawHeader.createdAt : rawMaxTime) + deltaMs,
-  }
-  const events = parsedEvents.map(event => shiftEventTimestamps(event, deltaMs))
-
-  const lastSeq = events.reduce((max, event) => (typeof event.seq === 'number' ? Math.max(max, event.seq) : max), -1)
-  const lastTurn = events.reduce(
-    (max, event) => (event.data && typeof event.data.turn === 'number' ? Math.max(max, event.data.turn) : max),
-    0,
-  )
-  let titleText = title
-  let lastPromptAt = null
-  for (const event of events) {
-    if (event.type === 'session/title' && event.data && typeof event.data.title === 'string') {
-      titleText = event.data.title
+  const delta = Date.now() - 180_000 - rawMax
+  const shift = (o, k) => typeof o?.[k] === 'number' && (o[k] += delta)
+  let [lastSeq, lastTurn, titleText, lastPromptAt] = [-1, 0, title, null]
+  for (const ev of events) {
+    shift(ev, 'time')
+    for (const s of ev.type === 'assistant/message' && Array.isArray(ev.data?.stream) ? ev.data.stream : []) {
+      shift(s, 'time')
+      shift(s, 'time0')
     }
-    if (
-      event.type === 'user/message'
-      && event.data
-      && event.data.source
-      && event.data.source.kind === 'user'
-      && typeof event.time === 'number'
-    ) {
-      lastPromptAt = event.time
+    lastSeq = typeof ev.seq === 'number' ? Math.max(lastSeq, ev.seq) : lastSeq
+    lastTurn = typeof ev.data?.turn === 'number' ? Math.max(lastTurn, ev.data.turn) : lastTurn
+    titleText = ev.type === 'session/title' && typeof ev.data?.title === 'string' ? ev.data.title : titleText
+    if (ev.type === 'user/message' && ev.data?.source?.kind === 'user' && typeof ev.time === 'number') {
+      lastPromptAt = ev.time
     }
   }
-
-  const sessionDir = join(home, 'sessions', encodeWorkspaceDir(cwd), id)
-  mkdirSync(sessionDir, { recursive: true })
-  const logPath = join(sessionDir, 'session.v4.jsonl.zstd')
-  writeFileSync(logPath, Buffer.concat([compressFrame([header]), compressFrame(events)]))
-  registerSessionInWorkspace(home, cwd, id, header.createdAt)
-  writeProjectionCache(home, header, cwd, { lastSeq, titleText, lastPromptAt })
-
-  return {
-    id,
-    logPath,
-    sessionDir,
-    eventCount: events.length,
-    lastSeq,
-    lastTurn,
-  }
+  const createdAt = (typeof raw.createdAt === 'number' ? raw.createdAt : rawMax) + delta
+  const header = { ...raw, id, cwd, createdAt }
+  fs.writeFileSync(logPath, Buffer.concat([zstd([header]), zstd(events)]))
+  registerSession(home, header, cwd, [lastSeq, titleText, lastPromptAt])
+  return { id, logPath, sessionDir, eventCount: events.length, lastSeq, lastTurn }
 }
 
-/**
- * Seeds one started dsh session into `home` and registers it in `storages/workspace.json`
- * under `cwd`.
- *
- * @param {object} options
- * @param {string} options.home - temporary `DSH_HOME` directory
- * @param {string} options.cwd - workspace path already present in `storages/workspace.json`
- * @param {string} [options.title] - session title recorded in `session/title`
- * @param {string} [options.userText] - replaces the first user prompt text (e.g. with fake HOME for DSH-10)
- * @param {number} [options.repeats] - number of fixture cycles to emit with contiguous seqs (for DSH-7)
- * @param {string} [options.fixturePath] - complete dsh v4 JSONL fixture to seed verbatim (with `cwd` rewritten)
- */
-export function seedSession(options) {
-  const { home, cwd: rawCwd, title, userText, repeats = 1, fixturePath } = options
-  mkdirSync(rawCwd, { recursive: true })
-  const cwd = realpathSync(rawCwd)
+export function seedSession({ home, cwd: rawCwd, title, userText, repeats = 1, fixturePath }) {
   if (fixturePath !== undefined) {
-    return seedFromFixture({ home, cwd, fixturePath, title })
+    return seedFromFixture({ home, rawCwd, fixturePath, title })
   }
-  const effectiveTitle = title ?? 'Estela smoke session'
-  const fixtureEvents = loadPlainFixtureEvents()
-  const now = Date.now()
-  const id = `session-${randomUUID()}`
-
-  const SURFACE_TYPES = new Set([
-    'system/message',
-    'developer/message',
-    'user/message',
-    'assistant/message',
-    'tool/result',
-  ])
-  let seq = -1
-  let systemSeq = null
-  const push = (list, type, data) => {
-    seq += 1
-    const entry = { type, seq, time: now + seq, data }
-    if (SURFACE_TYPES.has(type)) {
-      if (type === 'system/message' && systemSeq !== null) {
-        entry.surfaceOp = { op: 'replace', startSeq: systemSeq, endSeq: systemSeq }
-      } else {
-        entry.surfaceOp = 'append'
-      }
-      if (type === 'system/message') {
-        systemSeq = seq
-      }
-    }
-    list.push(entry)
-  }
-
-  const events = []
-  push(events, 'permission/preset', { preset: 'workspace-write' })
-  push(events, 'sandbox/mode', { mode: 'workspace-write' })
-  push(events, 'approval/policy', { policy: 'ask' })
-
+  const [now, id, events] = [Date.now(), `session-${randomUUID()}`, []]
+  const { cwd, logPath } = prepareDir(home, rawCwd, id)
   let turn = 0
-  let step = 0
-  let turnOpen = false
-  let stepOpen = false
-  let replacedUser = false
-
-  const closeStep = () => {
-    if (stepOpen) {
-      push(events, 'step/end', { turn, step })
-      stepOpen = false
-    }
+  const [emit, lastSeq] = mkEmit(events, now)
+  mkInit(emit)
+  for (let c = 0; c < repeats; c += 1) {
+    const [cid, args] = [`call-1-c${c}`, '{"path":"/u/me/a"}']
+    const uText = userText !== undefined && (c === 0 || c === repeats - 1) ? userText : 'hello'
+    const tc = { type: 'tool-call', id: cid, name: 'read', arguments: args }
+    const parts = [{ type: 'reasoning', text: 'think' }, { type: 'text', text: 'hi' }, tc]
+    const head = [`sys-c${c}`, c === 0 ? 'initial' : 'series']
+    emitTurn(emit, ++turn, `u1-c${c}`, uText, `m1-c${c}`, parts, usageOf(10, 5), head, [[cid, args, `tr-${c}`, 'ok']])
+    emitTurn(emit, ++turn, `u2-c${c}`, 'again', `m2-c${c}`, txt('done'), usageOf(3, 2))
   }
-  const closeTurn = () => {
-    closeStep()
-    if (turnOpen) {
-      push(events, 'turn/end', { turn, reason: { kind: 'completed' } })
-      turnOpen = false
-    }
-  }
-  const openTurnAndStep = () => {
-    closeTurn()
-    turn += 1
-    step = 1
-    push(events, 'turn/start', { turn })
-    turnOpen = true
-    push(events, 'step/start', { turn, step })
-    stepOpen = true
-  }
-
-  for (let cycle = 0; cycle < repeats; cycle += 1) {
-    let sawUserInCycle = false
-    for (const rawEvent of fixtureEvents) {
-      if (rawEvent.type === 'session/title') {
-        continue
-      }
-      if (rawEvent.type === 'system/message') {
-        openTurnAndStep()
-      } else if (rawEvent.type === 'user/message' && sawUserInCycle) {
-        openTurnAndStep()
-      }
-
-      const data = structuredClone(rawEvent.data)
-      if (rawEvent.type === 'request/header') {
-        data.reason = cycle === 0 ? 'initial' : 'series'
-      }
-      if (rawEvent.type === 'user/message' && typeof data.id === 'string') {
-        sawUserInCycle = true
-        data.id = `${data.id}-c${cycle}`
-        if (
-          userText !== undefined
-          && (!replacedUser || cycle === repeats - 1)
-          && Array.isArray(data.content)
-          && data.content[0]
-        ) {
-          data.content[0].text = userText
-          replacedUser = true
-        }
-      }
-      if (rawEvent.type === 'assistant/message') {
-        data.turn = turn
-        data.step = step
-        if (!Array.isArray(data.stream)) {
-          data.stream = []
-        }
-        if (data.message && typeof data.message.id === 'string') {
-          data.message.id = `${data.message.id}-c${cycle}`
-        }
-        if (data.message && Array.isArray(data.message.content)) {
-          for (const block of data.message.content) {
-            if (block.type === 'tool-call' && typeof block.id === 'string') {
-              block.id = `${block.id}-c${cycle}`
-            }
-          }
-        }
-      }
-      if (rawEvent.type === 'tool/result') {
-        data.turn = turn
-        data.step = step
-        if (data.message) {
-          data.message.id = `tr-${cycle}-${seq + 1}`
-          if (typeof data.message.toolCallId === 'string') {
-            const nextCallId = `${data.message.toolCallId}-c${cycle}`
-            data.message.toolCallId = nextCallId
-            if (data.message.source) {
-              data.message.source.callId = nextCallId
-            }
-            push(events, 'tool/call', {
-              turn,
-              step,
-              callId: nextCallId,
-              name: 'read',
-              arguments: '{"path":"/u/me/a"}',
-            })
-          }
-        }
-      }
-      if (rawEvent.type === 'system/message') {
-        data.turn = turn
-        data.step = step
-        if (data.message) {
-          data.message.id = `sys-c${cycle}`
-          data.message.source = { kind: 'system-prompt' }
-        }
-      }
-
-      push(events, rawEvent.type, data)
-    }
-  }
-
-  closeTurn()
-  push(events, 'session/title', { title: effectiveTitle, messageSeqs: [], source: { kind: 'user' } })
-
-  const header = {
-    type: 'session',
-    version: 4,
-    id,
-    createdAt: now,
-    cwd,
-    isSeeded: false,
-    delegationDepth: 0,
-    agentPreset: 'standard',
-  }
-
-  const sessionDir = join(home, 'sessions', encodeWorkspaceDir(cwd), id)
-  mkdirSync(sessionDir, { recursive: true })
-  const logPath = join(sessionDir, 'session.v4.jsonl.zstd')
-  writeFileSync(logPath, Buffer.concat([compressFrame([header]), compressFrame(events)]))
-  registerSessionInWorkspace(home, cwd, id, now)
-
-  return {
-    id,
-    logPath,
-    sessionDir,
-    eventCount: events.length,
-    lastSeq: seq,
-    lastTurn: turn,
-  }
+  emit('session/title', { title: title ?? 'Estela smoke session', messageSeqs: [], source: { kind: 'user' } })
+  const header = hdr(id, now, cwd)
+  fs.writeFileSync(logPath, Buffer.concat([zstd([header]), zstd(events)]))
+  registerSession(home, header, cwd)
+  return { id, logPath, lastSeq: lastSeq(), lastTurn: turn }
 }
 
-/**
- * Appends one valid zstd frame containing a new user/assistant turn to an existing seeded log
- * (used by DSH-9 to simulate a running session writing new events after the View loaded).
- */
-export function appendTurnFrame(logPath, options) {
-  const { startSeq, turn, userText, assistantText = 'appended reply' } = options
-  const now = Date.now()
-  let seq = startSeq - 1
-  const SURFACE_TYPES = new Set([
-    'system/message',
-    'developer/message',
-    'user/message',
-    'assistant/message',
-    'tool/result',
-  ])
-  const next = (type, data) => {
-    seq += 1
-    const entry = { type, seq, time: now + seq, data }
-    if (SURFACE_TYPES.has(type)) {
-      entry.surfaceOp = 'append'
-    }
-    return entry
+export function seedLargeSession({ home, cwd: rawCwd, targetBytes, title = 'Estela large budget smoke' }) {
+  if (!(targetBytes > 0)) {
+    throw new Error(`invalid seedLargeSession targetBytes=${targetBytes}`)
   }
-
-  const frameEvents = [
-    next('turn/start', { turn }),
-    next('user/message', {
-      role: 'user',
-      content: [{ type: 'text', text: userText }],
-      source: { kind: 'user' },
-      id: `u-appended-${turn}`,
-    }),
-    next('step/start', { turn, step: 1 }),
-    next('assistant/message', {
-      turn,
-      step: 1,
-      stream: [],
-      message: {
-        role: 'assistant',
-        content: [{ type: 'text', text: assistantText }],
-        source: { kind: 'model', provider: 'test', model: 'test-model' },
-        id: `m-appended-${turn}`,
-      },
-      usage: { inputTokens: 12, outputTokens: 4, totalTokens: 16 },
-    }),
-    next('step/end', { turn, step: 1 }),
-    next('turn/end', { turn, reason: { kind: 'completed' } }),
-  ]
-
-  appendFileSync(logPath, compressFrame(frameEvents))
-  return { lastSeq: seq, lastTurn: turn, addedEvents: frameEvents.length }
+  const [now, id] = [Date.now() - 120_000, `session-${randomUUID()}`]
+  const { cwd, logPath } = prepareDir(home, rawCwd, id)
+  const header = hdr(id, now, cwd)
+  let [bytes, turn, lastPromptAt] = [0, 0, now]
+  const longest = { callId: 'call-t1-0', length: 65_536, tailMarker: TAIL }
+  const fd = fs.openSync(logPath, 'w')
+  let batch = []
+  const [emit, lastSeq] = mkEmit(batch, now)
+  try {
+    const flush = recs => {
+      if (recs.length > 0) {
+        const buf = toBuf(recs)
+        bytes += buf.byteLength
+        fs.writeSync(fd, zstdCompressSync(buf))
+      }
+    }
+    flush([header])
+    mkInit(emit, 'You are a helpful coding assistant.')
+    do {
+      turn += 1
+      lastPromptAt = now + lastSeq() + 2
+      const tools = [0, 1, 2].map(s => {
+        const [cid, isMax] = [`call-t${turn}-${s}`, turn === 1 && s === 0]
+        const len = isMax ? longest.length : 8_192
+        const text = isMax ? `${sample(len - TAIL.length - 1, turn * 31 + s)}\n${TAIL}` : sample(len, turn * 31 + s)
+        return [cid, JSON.stringify({ path: `/u/me/work/file-${turn}-${s}.log` }), `tr-lg-${turn}-${s}`, text]
+      })
+      const tcs = tools.map(([cid, args]) => ({ type: 'tool-call', id: cid, name: 'read', arguments: args }))
+      const parts = [{ type: 'text', text: `Reading batch ${turn} outputs.` }, ...tcs]
+      const [uId, uTxt, aId, u] = [
+        `u-lg-${turn}`,
+        `Inspect batch ${turn} of large dsh log`,
+        `m-lg-${turn}`,
+        usageOf(1000 + turn * 20, 120),
+      ]
+      emitTurn(emit, turn, uId, uTxt, aId, parts, u, null, tools)
+      if (turn % 32 === 0) {
+        flush(batch)
+        batch.length = 0
+      }
+    } while (bytes < targetBytes)
+    emit('session/title', { title, messageSeqs: [], source: { kind: 'user' } })
+    flush(batch)
+  } finally {
+    fs.closeSync(fd)
+  }
+  registerSession(home, header, cwd, [lastSeq(), title, lastPromptAt])
+  return { id, logPath, longest, lastSeq: lastSeq(), lastTurn: turn }
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
-  const { values } = parseArgs({
-    options: {
-      home: { type: 'string' },
-      cwd: { type: 'string' },
-      title: { type: 'string' },
-      'user-text': { type: 'string' },
-      repeats: { type: 'string' },
-      fixture: { type: 'string' },
-      help: { type: 'boolean', short: 'h', default: false },
-    },
-  })
-  if (values.help || !values.home || !values.cwd) {
-    process.stdout.write(
-      'Usage: node test/seed-session.mjs --home <DSH_HOME> --cwd <workspace path> [--title <t>] [--user-text <text>] [--repeats <n>] [--fixture <jsonl>]\n',
-    )
-    process.exit(values.help ? 0 : 1)
-  }
-  const seeded = seedSession({
-    home: values.home,
-    cwd: values.cwd,
-    title: values.title,
-    userText: values['user-text'],
-    repeats: values.repeats ? Number(values.repeats) : 1,
-    fixturePath: values.fixture,
-  })
-  process.stdout.write(`${JSON.stringify(seeded)}\n`)
+export function appendTurnFrame(logPath, { startSeq, turn, userText }) {
+  const [now, frame] = [Date.now(), []]
+  emitTurn(
+    mkEmit(frame, now, startSeq - 1)[0],
+    turn,
+    `u-appended-${turn}`,
+    userText,
+    `m-appended-${turn}`,
+    txt('appended reply'),
+    usageOf(12, 4),
+  )
+  fs.appendFileSync(logPath, zstd(frame))
 }

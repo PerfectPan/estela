@@ -1,336 +1,278 @@
-import type { TraceViewAppend, TraceViewResult } from '@rivus/estela-core'
-import type { TraceFollowEvent } from '@rivus/estela-rpc'
+import { applyTraceAppend, TRACE_FOLLOW_CHANNEL, type TraceFollowEvent, type TraceViewResult } from '@rivus/estela-core'
 import { createSignal } from 'solid-js'
-import { messageOf } from '@/lib/error-message.ts'
-import { NoLogError } from './load-errors.ts'
-import type { FollowControl, LoadClient } from './load-session.ts'
+import { messageOf } from '@/lib/event-text.ts'
+import { isCancelled, isLost, NoLogError, type FollowControl, type SessionDriver } from './load-session.ts'
 
-/** Must match `TRACE_FOLLOW_CHANNEL` in `@rivus/estela-rpc` (the web app imports only its types). */
-const TRACE_FOLLOW_CHANNEL = 'trace-follow'
+export const canFollow = (driver: SessionDriver): boolean => driver.follow.kind !== 'none'
 
-function isCancelled(error: unknown): boolean {
-  return error instanceof Error && error.name === 'LoadCancelledError'
-}
-
-/** Narrowing of the known `TraceViewResult | TraceViewAppend` union returned by `refreshView`. */
-function isAppendDelta(value: TraceViewResult | TraceViewAppend): value is TraceViewAppend {
-  return 'baseRevision' in value
-}
-
-/** Local equivalent of `applyTraceDelta` in `@rivus/estela-core` (the web app imports only its types). */
-function applyTraceAppend(current: TraceViewResult, delta: TraceViewAppend): TraceViewResult {
-  return {
-    traceId: delta.traceId || current.traceId,
-    trace: {
-      ...current.trace,
-      session: delta.session,
-      agents: delta.agents,
-      skipped: delta.skipped,
-      sourceFiles: delta.sourceFiles,
-      view: delta.view,
-      events: [...current.trace.events, ...delta.events],
-    },
-    summary: delta.summary,
-    bytes: delta.bytes,
-    revision: delta.revision,
-  }
-}
-
-export function canFollow(client: LoadClient): boolean {
-  return client.followTrace !== undefined && client.subscribeFollow !== undefined
-}
-
-export interface SessionFollowHost {
+interface FollowHost {
   traceId: string
   isAlive: (attempt: number) => boolean
-  onView: (client: LoadClient, attempt: number, view: TraceViewResult, isReset: boolean) => void
+  onView: (driver: SessionDriver, attempt: number, view: TraceViewResult, isReset: boolean) => void
   onFatal: (error: unknown) => void
 }
 
-interface PendingPull {
-  client: LoadClient
-  attempt: number
-  gen: number
-  targetRevision: number
-}
-
-/**
- * Live-follow state machine owned by `createSessionLoad`: manages the `follow-trace` stream,
- * applies matching `append` deltas in place, coalesces single-flight `get-trace-view` / `refreshView`
- * pulls on `reset` or revision gaps, keeps the last good view on transient errors, and handles
- * Pause/Resume as well as `NoLogError` → ready recovery.
- */
-export function createSessionFollow(host: SessionFollowHost) {
+export function createSessionFollow(host: FollowHost) {
   const [supported, setSupported] = createSignal(false)
   const [following, setFollowingSignal] = createSignal(true)
   const [error, setError] = createSignal<string | undefined>(undefined)
 
-  let stream: { cancel: () => void } | undefined
+  let stopActive: (() => void) | undefined
   let gen = 0
-  let liveClient: LoadClient | undefined
+  let liveDriver: SessionDriver | undefined
   let activeAttempt = 0
   let currentView: TraceViewResult | undefined
-  let currentRevision = 0
+  let currentRev = 0
   let pullInFlight = false
-  let pendingPull: PendingPull | undefined
+  let pendingPull: { driver: SessionDriver; attempt: number; gen: number; rev: number } | undefined
+  const readPending = () => pendingPull
 
-  const readPendingPull = (): PendingPull | undefined => pendingPull
-
-  function stopStream(): void {
-    stream?.cancel()
-    stream = undefined
+  function clearActive(): void {
+    const cancel = stopActive
+    stopActive = undefined
+    try {
+      cancel?.()
+    } catch {
+      // Host disposers must never throw into workspace cleanup.
+    }
   }
 
   function stop(): void {
     gen += 1
-    stopStream()
+    clearActive()
     pendingPull = undefined
     setError(undefined)
   }
 
-  function reset(client?: LoadClient, attempt = 0): void {
+  function reset(driver?: SessionDriver, attempt = 0): void {
     stop()
-    liveClient = client
-    activeAttempt = attempt
-    currentView = undefined
-    currentRevision = 0
-    if (client) {
-      setSupported(canFollow(client))
+    ;[liveDriver, activeAttempt, currentView, currentRev] = [driver, attempt, undefined, 0]
+    if (driver) {
+      setSupported(canFollow(driver))
     }
   }
 
   function commit(
-    client: LoadClient,
+    driver: SessionDriver,
     attempt: number,
     view: TraceViewResult,
     isReset: boolean,
-    fallbackRevision = 0,
+    fallbackRev = 0,
   ): void {
     currentView = view
-    currentRevision = Math.max(currentRevision, view.revision ?? fallbackRevision)
+    currentRev = Math.max(currentRev, view.revision ?? fallbackRev)
     setError(undefined)
-    host.onView(client, attempt, view, isReset)
+    host.onView(driver, attempt, view, isReset)
   }
 
-  function isActive(attempt: number, myGen: number): boolean {
-    return myGen === gen && host.isAlive(attempt) && following()
-  }
+  const isActive = (attempt: number, myGen: number) => myGen === gen && host.isAlive(attempt) && following()
 
-  function recordTransientError(client: LoadClient, attempt: number, myGen: number, caught: unknown): void {
-    if (!isActive(attempt, myGen) || isCancelled(caught)) {
-      return
+  function recordError(driver: SessionDriver, attempt: number, myGen: number, caught: unknown): void {
+    if (isActive(attempt, myGen) && !isCancelled(caught) && !isLost(driver.status)) {
+      setError(messageOf(caught))
     }
-    if (client.status === 'disconnected' || client.status === 'error') {
-      return
-    }
-    setError(messageOf(caught))
   }
 
-  async function pullView(client: LoadClient, attempt: number, myGen: number, targetRevision: number): Promise<void> {
+  async function pullView(driver: SessionDriver, attempt: number, myGen: number, rev: number): Promise<void> {
     if (pullInFlight) {
-      const existing = readPendingPull()
-      pendingPull = {
-        client,
-        attempt,
-        gen: myGen,
-        targetRevision:
-          existing && existing.gen === myGen && existing.attempt === attempt
-            ? Math.max(existing.targetRevision, targetRevision)
-            : targetRevision,
-      }
+      const same = pendingPull?.gen === myGen && pendingPull.attempt === attempt
+      pendingPull = { driver, attempt, gen: myGen, rev: same ? Math.max(pendingPull!.rev, rev) : rev }
       return
     }
     pullInFlight = true
-    let activeClient = client
-    let activeAtt = attempt
-    let activeGen = myGen
-    let wanted = targetRevision
+    let cur = { driver, attempt, gen: myGen, rev }
     try {
       while (true) {
         pendingPull = undefined
         const base = currentView
-        if (!base || !isActive(activeAtt, activeGen)) {
+        if (!base || !isActive(cur.attempt, cur.gen) || cur.driver.follow.kind === 'none') {
           return
         }
-        const targetId = base.traceId || host.traceId
         try {
-          const result = activeClient.refreshView
-            ? await activeClient.refreshView(base)
-            : await activeClient.traceView(targetId)
-          if (isActive(activeAtt, activeGen)) {
-            if (result === undefined) {
-              currentRevision = Math.max(currentRevision, wanted)
+          const f = cur.driver.follow
+          const res = f.kind === 'notify' ? await f.refresh(base) : await f.view(base.traceId || host.traceId)
+          if (isActive(cur.attempt, cur.gen)) {
+            if (res === undefined) {
+              currentRev = Math.max(currentRev, cur.rev)
               setError(undefined)
-            } else if (isAppendDelta(result)) {
-              commit(activeClient, activeAtt, applyTraceAppend(base, result), false, wanted)
             } else {
-              commit(activeClient, activeAtt, result, true, wanted)
+              commit(
+                cur.driver,
+                cur.attempt,
+                res.kind === 'append' ? applyTraceAppend(base, res) : res,
+                res.kind !== 'append',
+                cur.rev,
+              )
             }
           }
         } catch (caught) {
-          recordTransientError(activeClient, activeAtt, activeGen, caught)
+          recordError(cur.driver, cur.attempt, cur.gen, caught)
         }
-        const next = readPendingPull()
-        if (!next || !isActive(next.attempt, next.gen)) {
+        const next = readPending()
+        if (
+          !next
+          || !isActive(next.attempt, next.gen)
+          || (next.driver.follow.kind === 'stream' && next.gen === cur.gen && next.rev <= currentRev)
+        ) {
           pendingPull = undefined
           break
         }
-        if (next.client.refreshView === undefined && next.gen === activeGen && next.targetRevision <= currentRevision) {
-          pendingPull = undefined
-          break
-        }
-        activeClient = next.client
-        activeAtt = next.attempt
-        activeGen = next.gen
-        wanted = next.targetRevision
+        cur = next
       }
     } finally {
       pullInFlight = false
     }
   }
 
-  function handleEvent(client: LoadClient, attempt: number, myGen: number, event: TraceFollowEvent): void {
-    switch (event.kind) {
-      case 'watching':
-        setError(undefined)
-        if (event.revision > currentRevision) {
-          void pullView(client, attempt, myGen, event.revision)
+  async function listen(
+    driver: SessionDriver,
+    alive: () => boolean,
+    targetId: string,
+    onNotify: () => void,
+    onStream: (event: TraceFollowEvent) => void,
+    onStarted?: (rev: number) => void,
+  ): Promise<void> {
+    const f = driver.follow
+    if (f.kind === 'notify') {
+      stopActive = f.subscribe(() => {
+        if (alive()) {
+          onNotify()
         }
+      })
+      onStarted?.(0)
+      return
+    }
+    if (f.kind !== 'stream') {
+      return
+    }
+    const started = await f.start(targetId)
+    if (!alive()) {
+      return
+    }
+    const stream = f.subscribe(TRACE_FOLLOW_CHANNEL, started.followId)
+    stopActive = () => stream.cancel()
+    onStarted?.(started.revision)
+    for await (const event of stream) {
+      if (!alive()) {
         break
-      case 'append':
-        setError(undefined)
-        if (!pullInFlight && currentView && event.delta.baseRevision === currentRevision) {
-          commit(client, attempt, applyTraceAppend(currentView, event.delta), false, event.revision)
-        } else if (event.revision > currentRevision) {
-          void pullView(client, attempt, myGen, event.revision)
-        }
-        break
-      case 'reset':
-        setError(undefined)
-        if (event.revision > currentRevision || client.refreshView !== undefined) {
-          void pullView(client, attempt, myGen, event.revision)
-        }
-        break
-      case 'error':
-        setError(event.reason)
-        break
+      }
+      onStream(event)
     }
   }
 
-  async function start(client: LoadClient, attempt: number, opts: { catchUp: boolean }): Promise<void> {
-    if (!client.followTrace || !client.subscribeFollow) {
+  async function start(driver: SessionDriver, attempt: number, catchUp: boolean): Promise<void> {
+    if (!canFollow(driver)) {
       return
     }
     const myGen = ++gen
-    stopStream()
+    clearActive()
     pendingPull = undefined
-    const targetId = currentView?.traceId || host.traceId
+    let seq = currentRev
+    const pull = (rev: number) => void pullView(driver, attempt, myGen, rev)
     try {
-      const started = await client.followTrace(targetId)
-      if (!isActive(attempt, myGen)) {
-        return
-      }
-      const nextStream = client.subscribeFollow(TRACE_FOLLOW_CHANNEL, started.followId)
-      stream = nextStream
-      if (started.revision > currentRevision || (opts.catchUp && client.refreshView !== undefined)) {
-        void pullView(client, attempt, myGen, Math.max(started.revision, currentRevision + 1))
-      }
-      for await (const event of nextStream) {
-        if (!isActive(attempt, myGen)) {
-          break
-        }
-        handleEvent(client, attempt, myGen, event)
-      }
+      await listen(
+        driver,
+        () => isActive(attempt, myGen),
+        currentView?.traceId || host.traceId,
+        () => pull(++seq),
+        event => {
+          if (event.kind === 'error') {
+            setError(event.reason)
+            return
+          }
+          setError(undefined)
+          if (event.kind === 'append' && !pullInFlight && currentView && event.delta.baseRevision === currentRev) {
+            commit(driver, attempt, applyTraceAppend(currentView, event.delta), false, event.revision)
+          } else if (event.revision > currentRev) {
+            pull(event.revision)
+          }
+        },
+        rev => {
+          if (driver.follow.kind === 'notify' ? catchUp : rev > currentRev) {
+            pull(driver.follow.kind === 'notify' ? ++seq : rev)
+          }
+        },
+      )
     } catch (caught) {
-      recordTransientError(client, attempt, myGen, caught)
+      recordError(driver, attempt, myGen, caught)
     }
   }
 
-  function attachReady(client: LoadClient, attempt: number, view: TraceViewResult): void {
-    liveClient = client
-    activeAttempt = attempt
-    setSupported(canFollow(client))
-    currentView = view
-    currentRevision = view.revision ?? 0
+  function attachReady(driver: SessionDriver, attempt: number, view: TraceViewResult): void {
+    ;[liveDriver, activeAttempt, currentView, currentRev] = [driver, attempt, view, view.revision ?? 0]
+    setSupported(canFollow(driver))
     setError(undefined)
-    if (canFollow(client) && following()) {
-      // Embedded hosts (`refreshView`) reconcile once after subscribing to catch writes during initial `open()`.
-      void start(client, attempt, { catchUp: client.refreshView !== undefined })
+    if (canFollow(driver) && following()) {
+      void start(driver, attempt, driver.follow.kind === 'notify')
     }
   }
 
-  /** Keep watching while in `NoLogError` so the first durable write transitions straight to ready without flashing. */
-  async function watchNoLog(client: LoadClient, attempt: number): Promise<void> {
-    if (!client.followTrace || !client.subscribeFollow || !following()) {
+  async function watchNoLog(driver: SessionDriver, attempt: number): Promise<void> {
+    if (!canFollow(driver) || !following()) {
       return
     }
-    liveClient = client
-    activeAttempt = attempt
+    ;[liveDriver, activeAttempt] = [driver, attempt]
     setSupported(true)
     const myGen = ++gen
-    stopStream()
-    let probing = false
-    let pendingProbe = false
-    const hasPendingProbe = (): boolean => pendingProbe
+    clearActive()
+    const alive = () => myGen === gen && host.isAlive(attempt)
+    const probeState = { active: false, again: false }
+    const needsRetry = (): boolean => probeState.again
     const probe = async (): Promise<void> => {
-      if (probing) {
-        pendingProbe = true
+      if (probeState.active) {
+        probeState.again = true
         return
       }
-      probing = true
+      probeState.active = true
       try {
-        while (true) {
-          pendingProbe = false
+        do {
+          probeState.again = false
           try {
-            const view = await client.traceView(host.traceId)
-            if (myGen !== gen || !host.isAlive(attempt)) {
+            const f = driver.follow
+            const view = await (f.kind === 'notify'
+              ? f.open()
+              : f.kind === 'stream'
+                ? f.view(host.traceId)
+                : Promise.reject(new NoLogError()))
+            if (!alive()) {
               return
             }
-            stopStream()
-            currentRevision = view.revision ?? 0
-            commit(client, attempt, view, true, currentRevision)
+            clearActive()
+            commit(driver, attempt, view, true, view.revision ?? 0)
             if (following()) {
-              void start(client, attempt, { catchUp: client.refreshView !== undefined })
+              void start(driver, attempt, f.kind === 'notify')
             }
             return
           } catch (caught) {
-            if (myGen !== gen || !host.isAlive(attempt) || isCancelled(caught)) {
+            if (!alive() || isCancelled(caught)) {
               return
             }
-            if (caught instanceof NoLogError) {
-              if (!hasPendingProbe()) {
-                return
-              }
-              continue
+            if (!(caught instanceof NoLogError)) {
+              host.onFatal(caught)
+              return
             }
-            host.onFatal(caught)
-            return
           }
-        }
+        } while (needsRetry())
       } finally {
-        probing = false
+        probeState.active = false
       }
     }
-
+    const trigger = () => void probe()
     try {
-      const started = await client.followTrace(host.traceId)
-      if (myGen !== gen || !host.isAlive(attempt)) {
-        return
-      }
-      const nextStream = client.subscribeFollow(TRACE_FOLLOW_CHANNEL, started.followId)
-      stream = nextStream
-      // Reconcile once after installing the subscription in case the first log landed during the gap.
-      void probe()
-      for await (const event of nextStream) {
-        if (myGen !== gen || !host.isAlive(attempt)) {
-          break
-        }
-        if (event.kind === 'append' || event.kind === 'reset') {
-          void probe()
-        }
-      }
+      await listen(
+        driver,
+        alive,
+        host.traceId,
+        trigger,
+        e => {
+          if (e.kind === 'append' || e.kind === 'reset') {
+            trigger()
+          }
+        },
+        trigger,
+      )
     } catch {
-      // Stay on the no-log panel; the user can still retry manually.
+      // Stay on the no-log panel; user can retry manually.
     }
   }
 
@@ -342,26 +284,11 @@ export function createSessionFollow(host: SessionFollowHost) {
     setError(undefined)
     if (!next) {
       stop()
-      return
-    }
-    if (
-      currentView
-      && liveClient
-      && canFollow(liveClient)
-      && liveClient.status !== 'disconnected'
-      && liveClient.status !== 'error'
-    ) {
-      void start(liveClient, activeAttempt, { catchUp: true })
+    } else if (currentView && liveDriver && canFollow(liveDriver) && !isLost(liveDriver.status)) {
+      void start(liveDriver, activeAttempt, true)
     }
   }
 
-  const control: FollowControl = {
-    supported,
-    following,
-    error,
-    setFollowing,
-    toggle: () => setFollowing(!following()),
-  }
-
+  const control: FollowControl = { supported, following, error, setFollowing, toggle: () => setFollowing(!following()) }
   return { control, reset, stop, attachReady, watchNoLog }
 }

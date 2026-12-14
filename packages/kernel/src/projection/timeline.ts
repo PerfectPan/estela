@@ -1,195 +1,137 @@
 import type { Lane } from '@rivus/agent-kit/transcript'
-import type { EventOf, Trace, TraceEvent } from '@rivus/estela-schema'
+import type { Trace, TraceEvent } from '../schema/index.ts'
 import { laneOf, mainAgentId, promptStarts, requestUsage } from '../trace/lanes.ts'
+import { compact } from '../utils.ts'
 import { requestTokensPerSecond } from './tokens-per-second.ts'
 
-/** One model request, for timeline bars. Numbers are `undefined` when the agent did not record them. */
-export interface RequestEntry {
+export type RequestEntry = {
   id: string
   seq: number
   ts: number
-  /** Lane id; the main agent when the event has no `agentId`. */
   agentId: string
   model?: string
   inputTokens?: number
   outputTokens?: number
   durationMs?: number
-  /** Output tokens per second of this request's own duration; `undefined` for a turn or session aggregate or an unrecorded figure. */
   tokensPerSecond?: number
-  /** Other events with this request's `requestId`, in order. */
   eventIds: string[]
 }
-
 export type LaneMarker =
   | { kind: 'prompt'; eventId: string; ts: number }
   | { kind: 'failed-tool'; eventId: string; ts: number; callId?: string; name?: string }
   | { kind: 'compaction'; eventId: string; ts: number; trigger?: string; preTokens?: number; postTokens?: number }
+type LaneBase = { id: string; parentId?: string; spawnEventId?: string; title?: string; depth: number }
+export type TimelineLane =
+  | (LaneBase & { status: 'unavailable' })
+  | (LaneBase & { status: 'available'; requests: RequestEntry[]; markers: LaneMarker[] })
 
-/** A lane as the timeline draws it: the trace's `Lane` fields it shows, plus its depth, requests, and markers. */
-export interface TimelineLane {
-  id: string
-  parentId?: string
-  spawnEventId?: string
-  title?: string
-  /** The session records this subagent, but its own log is missing or could not be read, so it has no events. */
-  unavailable?: true
-  /** 0 for the main lane, 1 for its subagents, and so on. */
-  depth: number
-  requests: RequestEntry[]
-  /** Prompt, failed-tool, and compaction markers in event order. */
-  markers: LaneMarker[]
-}
-
-function requestEntry(event: EventOf<'request'>, lane: string, members: string[]): RequestEntry {
-  const entry: RequestEntry = { id: event.id, seq: event.seq, ts: event.ts, agentId: lane, eventIds: members }
-  const { model, durationMs } = event.payload
-  if (model !== undefined) {
-    entry.model = model
-  }
-  Object.assign(entry, requestUsage(event))
-  if (durationMs !== undefined) {
-    entry.durationMs = durationMs
-  }
-  const rate = requestTokensPerSecond(event)
-  if (rate !== undefined) {
-    entry.tokensPerSecond = rate
-  }
-  return entry
-}
-
-/** One entry per `request` event, in trace order. */
 export function projectRequests(trace: Trace): RequestEntry[] {
-  const mainId = mainAgentId(trace)
-  const members = new Map<string, string[]>()
-  for (const event of trace.events) {
-    if (event.requestId == null || event.kind === 'request') {
-      continue
-    }
-    const list = members.get(event.requestId)
-    if (list) {
-      list.push(event.id)
-    } else {
-      members.set(event.requestId, [event.id])
+  const [mainId, members] = [mainAgentId(trace), new Map<string, string[]>()]
+  for (const e of trace.events) {
+    if (e.requestId != null && e.kind !== 'request') {
+      const list = members.get(e.requestId) ?? []
+      list.push(e.id)
+      members.set(e.requestId, list)
     }
   }
   return trace.events
-    .filter(event => event.kind === 'request')
-    .map(event =>
-      requestEntry(event, laneOf(event, mainId), event.requestId ? (members.get(event.requestId) ?? []) : []),
+    .filter(e => e.kind === 'request')
+    .map(e =>
+      compact({
+        id: e.id,
+        seq: e.seq,
+        ts: e.ts,
+        agentId: laneOf(e, mainId),
+        eventIds: e.requestId ? (members.get(e.requestId) ?? []) : [],
+        model: e.payload.model,
+        ...requestUsage(e),
+        durationMs: e.payload.durationMs,
+        tokensPerSecond: requestTokensPerSecond(e),
+      }),
     )
 }
 
-function toolNames(trace: Trace): Map<string, string> {
+export function toolCallNames(trace: Trace): Map<string, string> {
   const names = new Map<string, string>()
-  for (const event of trace.events) {
-    if (event.kind !== 'tool_call') {
-      continue
-    }
-    const { callId, name } = event.payload
-    if (callId && name) {
-      names.set(callId, name)
+  for (const e of trace.events) {
+    if (e.kind === 'tool_call' && e.payload.callId && e.payload.name) {
+      names.set(e.payload.callId, e.payload.name)
     }
   }
   return names
 }
 
-function marker(event: TraceEvent, prompts: Set<string>, names: Map<string, string>): LaneMarker | undefined {
-  if (prompts.has(event.id)) {
-    return { kind: 'prompt', eventId: event.id, ts: event.ts }
+function marker(e: TraceEvent, prompts: Set<string>, names: Map<string, string>): LaneMarker | undefined {
+  if (prompts.has(e.id)) {
+    return { kind: 'prompt', eventId: e.id, ts: e.ts }
   }
-  if (event.kind === 'tool_result' && event.payload.isError === true) {
-    const out: LaneMarker = { kind: 'failed-tool', eventId: event.id, ts: event.ts }
-    const callId = event.payload.callId
-    if (callId) {
-      out.callId = callId
-      const name = names.get(callId)
-      if (name) {
-        out.name = name
-      }
-    }
-    return out
+  if (e.kind === 'tool_result' && e.payload.isError === true) {
+    const callId = e.payload.callId || undefined
+    return compact({
+      kind: 'failed-tool' as const,
+      eventId: e.id,
+      ts: e.ts,
+      callId,
+      name: callId ? names.get(callId) : undefined,
+    })
   }
-  if (event.kind === 'compaction') {
-    const out: LaneMarker = { kind: 'compaction', eventId: event.id, ts: event.ts }
-    const { trigger, preTokens, postTokens } = event.payload
-    if (trigger) {
-      out.trigger = trigger
-    }
-    if (preTokens !== undefined) {
-      out.preTokens = preTokens
-    }
-    if (postTokens !== undefined) {
-      out.postTokens = postTokens
-    }
-    return out
+  if (e.kind === 'compaction') {
+    const { trigger, preTokens, postTokens } = e.payload
+    return compact({ kind: 'compaction' as const, eventId: e.id, ts: e.ts, trigger, preTokens, postTokens })
   }
   return undefined
 }
 
-function depthOf(id: string, parents: Map<string, string | undefined>): number {
-  let depth = 0
-  let cursor = parents.get(id)
-  const seen = new Set([id])
-  while (cursor !== undefined && !seen.has(cursor)) {
-    seen.add(cursor)
-    depth += 1
-    cursor = parents.get(cursor)
-  }
-  return depth
-}
-
-/**
- * The main lane, then one lane per subagent in `agents[]` order, then any lane
- * that only appears on events. Each lane carries its requests and markers.
- */
 export function projectLanes(trace: Trace): TimelineLane[] {
-  const mainId = mainAgentId(trace)
-  const lanes = new Map<string, TimelineLane>()
-  const parents = new Map<string, string | undefined>()
-  const add = (id: string, info?: Lane): void => {
+  const [mainId, lanes, parents] = [
+    mainAgentId(trace),
+    new Map<string, TimelineLane>(),
+    new Map<string, string | undefined>(),
+  ]
+  const add = (id: string, info?: Lane) => {
     if (lanes.has(id)) {
       return
     }
-    const lane: TimelineLane = { id, depth: 0, requests: [], markers: [] }
-    if (info?.parentId) {
-      lane.parentId = info.parentId
-    }
-    if (info?.spawnEventId) {
-      lane.spawnEventId = info.spawnEventId
-    }
-    if (info?.title) {
-      lane.title = info.title
-    }
-    if (info?.unavailable === true) {
-      lane.unavailable = true
-    }
+    const base: LaneBase = compact({
+      id,
+      depth: 0,
+      parentId: info?.parentId || undefined,
+      spawnEventId: info?.spawnEventId || undefined,
+      title: info?.title || undefined,
+    })
+    const lane: TimelineLane =
+      info?.unavailable === true
+        ? { ...base, status: 'unavailable' }
+        : { ...base, status: 'available', requests: [], markers: [] }
     lanes.set(id, lane)
     parents.set(id, id === mainId ? undefined : (info?.parentId ?? mainId))
   }
   add(
     mainId,
-    trace.agents.find(agent => agent.id === mainId),
+    trace.agents.find(a => a.id === mainId),
   )
-  for (const agent of trace.agents) {
-    add(agent.id, agent)
+  trace.agents.forEach(a => add(a.id, a))
+  trace.events.forEach(e => add(laneOf(e, mainId)))
+  for (const req of projectRequests(trace)) {
+    const lane = lanes.get(req.agentId)
+    if (lane?.status === 'available') {
+      lane.requests.push(req)
+    }
   }
-  for (const event of trace.events) {
-    add(laneOf(event, mainId))
-  }
-
-  for (const request of projectRequests(trace)) {
-    lanes.get(request.agentId)!.requests.push(request)
-  }
-  const prompts = new Set(promptStarts(trace).map(event => event.id))
-  const names = toolNames(trace)
-  for (const event of trace.events) {
-    const found = marker(event, prompts, names)
-    if (found) {
-      lanes.get(laneOf(event, mainId))!.markers.push(found)
+  const [prompts, names] = [new Set(promptStarts(trace).map(e => e.id)), toolCallNames(trace)]
+  for (const e of trace.events) {
+    const found = marker(e, prompts, names)
+    const lane = found ? lanes.get(laneOf(e, mainId)) : undefined
+    if (found && lane?.status === 'available') {
+      lane.markers.push(found)
     }
   }
   for (const lane of lanes.values()) {
-    lane.depth = depthOf(lane.id, parents)
+    const seen = new Set([lane.id])
+    for (let c = parents.get(lane.id); c !== undefined && !seen.has(c); c = parents.get(c)) {
+      seen.add(c)
+      lane.depth += 1
+    }
   }
   return [...lanes.values()]
 }

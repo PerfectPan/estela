@@ -1,60 +1,37 @@
 #!/usr/bin/env node
-// Formats the repository's JS and TS code with `vp fmt` and the `fmt` block of the root vite.config.ts.
-// vite-plus is resolved from apps/cli, like the other root scripts that need the workspace install.
 import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import process from 'node:process'
+import { fileURLToPath } from 'node:url'
 
-const HELP = `Usage:
-  node scripts/format.mjs [--check] [--help]
-
-Formats the JS and TS files (.js .jsx .mjs .cjs .ts .tsx .mts .cts) that git
-tracks or would track under apps/, packages/, and scripts/, plus the root
-vite.config.ts, with "vp fmt" and the fmt block of the root vite.config.ts.
-Fixtures are skipped; Markdown, JSON, HTML, and CSS are not formatted.
-
-  --check  Write nothing. Exit 1 when a file is not formatted.
-
-vite-plus comes from apps/cli's devDependencies; run "pnpm install" first.
-`
-
+const HELP =
+  'Usage:\n  node scripts/format.mjs [--check] [--help]\n\nFormats JS/TS files under apps/, packages/, scripts/, and vite.config.ts via vp fmt.\n'
 const args = process.argv.slice(2)
 if (args.includes('--help') || args.includes('-h')) {
   process.stdout.write(HELP)
   process.exit(0)
 }
-const unknown = args.filter(arg => arg !== '--check')
+const unknown = args.filter(a => a !== '--check')
 if (unknown.length) {
   process.stderr.write(`format: unknown argument ${unknown[0]}\n\n${HELP}`)
   process.exit(2)
 }
-const check = args.includes('--check')
-
-const root = dirname(dirname(fileURLToPath(import.meta.url)))
-const CODE = /\.(?:js|jsx|mjs|cjs|ts|tsx|mts|cts)$/
-const FIXTURES = /(?:^|\/)fixtures\//
-
-const SCOPE = ['apps', 'packages', 'scripts', 'vite.config.ts']
-const listed = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...SCOPE], {
-  cwd: root,
-  encoding: 'utf8',
-})
+const [check, root] = [args.includes('--check'), dirname(dirname(fileURLToPath(import.meta.url)))]
+const lsArgs = 'ls-files -z --cached --others --exclude-standard -- apps packages scripts vite.config.ts'.split(' ')
+const listed = execFileSync('git', lsArgs, { cwd: root, encoding: 'utf8' })
 const files = [...new Set(listed.split('\0'))]
-  .filter(path => CODE.test(path) && !FIXTURES.test(path) && existsSync(join(root, path)))
+  .filter(p => /\.(?:[cm]?[jt]sx?)$/.test(p) && !/(?:^|\/)fixtures\//.test(p) && existsSync(join(root, p)))
   .toSorted((a, b) => a.localeCompare(b))
 
 let bin
 try {
-  const require = createRequire(join(root, 'apps/cli/package.json'))
-  bin = join(dirname(require.resolve('vite-plus/package.json')), 'bin/vp')
+  bin = join(dirname(createRequire(join(root, 'apps/cli/package.json')).resolve('vite-plus/package.json')), 'bin/vp')
 } catch {
   process.stderr.write('format: vite-plus is not installed. Run "pnpm install".\n')
   process.exit(1)
 }
-
 const result = spawnSync(process.execPath, [bin, 'fmt', check ? '--check' : '--write', ...files], {
   cwd: root,
   stdio: 'inherit',

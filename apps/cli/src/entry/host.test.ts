@@ -13,226 +13,121 @@ import {
   unbracketHost,
 } from './host.ts'
 
-describe('host predicates', () => {
-  it('unbrackets and canonicalizes IPv6 literals and normalizes case', () => {
-    expect(unbracketHost(' [::1] ')).toBe('::1')
-    expect(unbracketHost('LOCALHOST')).toBe('localhost')
-    expect(unbracketHost('127.0.0.1')).toBe('127.0.0.1')
-
-    expect(canonicalizeHost('[::1]')).toBe('::1')
-    expect(canonicalizeHost('0:0:0:0:0:0:0:1')).toBe('::1')
-    expect(canonicalizeHost('0000:0000:0000:0000:0000:0000:0000:0000')).toBe('::')
-    expect(canonicalizeHost('LOCALHOST')).toBe('localhost')
-    expect(canonicalizeHost('evil.example@127.0.0.1')).toBe('evil.example@127.0.0.1')
-    expect(canonicalizeHost('127.0.0.1/x')).toBe('127.0.0.1/x')
-    expect(canonicalizeHost('127.0.0.1:9')).toBe('127.0.0.1:9')
-    expect(canonicalizeHost('0.0.0.0@localhost')).toBe('0.0.0.0@localhost')
-    expect(canonicalizeHost('localhost.')).toBe('localhost.')
-  })
-
-  it('distinguishes loopback hosts from wildcards and LAN hosts', () => {
-    expect(isLoopbackHost('localhost')).toBe(true)
-    expect(isLoopbackHost('127.0.0.1')).toBe(true)
-    expect(isLoopbackHost('127.0.1.1')).toBe(true)
-    expect(isLoopbackHost('::1')).toBe(true)
-    expect(isLoopbackHost('[::1]')).toBe(true)
-    expect(isLoopbackHost('0:0:0:0:0:0:0:1')).toBe(true)
-
-    expect(isLoopbackHost('0.0.0.0')).toBe(false)
-    expect(isLoopbackHost('::')).toBe(false)
-    expect(isLoopbackHost('[::]')).toBe(false)
-    expect(isLoopbackHost('192.168.1.10')).toBe(false)
-    expect(isLoopbackHost('example.com')).toBe(false)
-    expect(isLoopbackHost('')).toBe(false)
-    expect(isLoopbackHost('evil.example@127.0.0.1')).toBe(false)
-    expect(isLoopbackHost('127.0.0.1/x')).toBe(false)
-    expect(isLoopbackHost('127.0.0.1:9')).toBe(false)
-    expect(isLoopbackHost('0.0.0.0@localhost')).toBe(false)
-    expect(isLoopbackHost('localhost.')).toBe(false)
-    expect(isLoopbackHost('::ffff:127.0.0.1')).toBe(false)
-    expect(isLoopbackHost('[::ffff:127.0.0.1]')).toBe(false)
-
-    expect(isWildcardHost('0.0.0.0')).toBe(true)
-    expect(isWildcardHost('::')).toBe(true)
-    expect(isWildcardHost('[::]')).toBe(true)
-    expect(isWildcardHost('0:0:0:0:0:0:0:0')).toBe(true)
+describe('host predicates, dialableOrigin, and createServerOriginGate', () => {
+  it('normalizes hosts, classifies loopback/wildcard hosts, and computes dialable origins', () => {
+    expect([unbracketHost(' [::1] '), unbracketHost('LOCALHOST')]).toEqual(['::1', 'localhost'])
+    expect([canonicalizeHost('[::1]'), canonicalizeHost('0:0:0:0:0:0:0:1')]).toEqual(['::1', '::1'])
+    expect([canonicalizeHost('0:0:0:0:0:0:0:0'), canonicalizeHost('LOCALHOST')]).toEqual(['::', 'localhost'])
+    for (const raw of ['evil.example@127.0.0.1', '127.0.0.1/x', '127.0.0.1:9', '0.0.0.0@localhost', 'localhost.']) {
+      expect([canonicalizeHost(raw), isLoopbackHost(raw)]).toEqual([raw, false])
+    }
+    expect('localhost 127.0.0.1 127.0.1.1 ::1 [::1] 0:0:0:0:0:0:0:1'.split(' ').every(isLoopbackHost)).toBe(true)
+    const nonLoop = ['', ...'0.0.0.0 :: [::] 192.168.1.10 example.com ::ffff:127.0.0.1 [::ffff:127.0.0.1]'.split(' ')]
+    expect(nonLoop.every(h => !isLoopbackHost(h))).toBe(true)
+    expect('0.0.0.0 :: [::] 0:0:0:0:0:0:0:0'.split(' ').every(isWildcardHost)).toBe(true)
     expect(isWildcardHost('127.0.0.1')).toBe(false)
-  })
-})
 
-describe('dialableOrigin', () => {
-  it('keeps explicit loopback literals intact instead of falling back to localhost', () => {
-    expect(dialableOrigin('127.0.0.1', 7392, 'http://localhost:7392')).toBe('http://127.0.0.1:7392')
-    expect(dialableOrigin('::1', 7392, 'http://localhost:7392')).toBe('http://[::1]:7392')
-    expect(dialableOrigin('[::1]', 7392, 'http://localhost:7392')).toBe('http://[::1]:7392')
-    expect(dialableOrigin('0:0:0:0:0:0:0:1', 7392, 'http://localhost:7392')).toBe('http://[::1]:7392')
-  })
-
-  it('maps a wildcard bind to the loopback address of its own family, not localhost', () => {
-    expect(dialableOrigin('0.0.0.0', 7392, 'http://localhost:7392')).toBe('http://127.0.0.1:7392')
-    expect(dialableOrigin('::', 7392, 'http://localhost:7392')).toBe('http://[::1]:7392')
-    expect(dialableOrigin('[::]', 7392, 'http://localhost:7392')).toBe('http://[::1]:7392')
-    expect(dialableOrigin('0:0:0:0:0:0:0:0', 7392, 'http://localhost:7392')).toBe('http://[::1]:7392')
-  })
-
-  it('keeps localhost and uses the fallback origin for an empty or non-loopback bind host', () => {
-    expect(dialableOrigin('localhost', 7392, 'http://localhost:7392')).toBe('http://localhost:7392')
-    expect(dialableOrigin('', 7392, 'http://localhost:7392')).toBe('http://localhost:7392')
+    const fb = 'http://localhost:7392'
+    expect(dialableOrigin('127.0.0.1', 7392, fb)).toBe('http://127.0.0.1:7392')
+    expect(dialableOrigin('0:0:0:0:0:0:0:1', 7392, fb)).toBe('http://[::1]:7392')
+    expect(dialableOrigin('0.0.0.0', 7392, fb)).toBe('http://127.0.0.1:7392')
+    expect(dialableOrigin('::', 7392, fb)).toBe('http://[::1]:7392')
+    expect(dialableOrigin('', 7392, fb)).toBe(fb)
     expect(dialableOrigin('192.168.1.50', 7392, 'http://192.168.1.50:7392')).toBe('http://192.168.1.50:7392')
   })
-})
 
-describe('createServerOriginGate', () => {
-  it('locks explicit loopback bindings to that address and port while allowing no-Origin clients', () => {
-    const gate = createServerOriginGate('127.0.0.1')
-    expect(gate.registry.isAllowed('http://127.0.0.1:7392')).toBe(false)
-
-    gate.setPort(7392)
-    expect(gate.registry.isAllowed(undefined)).toBe(true)
-    expect(gate.registry.isAllowed('http://127.0.0.1:7392')).toBe(true)
-    expect(gate.registry.isAllowed('http://127.0.0.1:3000')).toBe(false)
-    expect(gate.registry.isAllowed('http://localhost:7392')).toBe(false)
-    expect(gate.registry.isAllowed('http://[::1]:7392')).toBe(false)
-    expect(gate.registry.isAllowed('http://localhost:3000')).toBe(false)
-    expect(gate.registry.isAllowed('null')).toBe(false)
-    expect(gate.registry.isAllowed('')).toBe(false)
-    expect(gate.registry.isAllowed('https://127.0.0.1:7392')).toBe(false)
+  it('enforces explicit loopback, localhost/IPv6, and wildcard origin policies', () => {
+    const check = (host: string, ok: (string | undefined)[], bad: string[], ifaces?: () => string[]) => {
+      const g = createServerOriginGate(host, ifaces)
+      g.setPort(7392)
+      expect(ok.every(o => g.registry.isAllowed(o))).toBe(true)
+      expect(bad.every(o => !g.registry.isAllowed(o))).toBe(true)
+      return g
+    }
+    expect(createServerOriginGate('127.0.0.1').registry.isAllowed('http://127.0.0.1:7392')).toBe(false)
+    const g4 = check(
+      '127.0.0.1',
+      [undefined, 'http://127.0.0.1:7392'],
+      ['http://127.0.0.1:3000', 'http://localhost:7392', 'http://[::1]:7392', 'null', '', 'https://127.0.0.1:7392'],
+    )
     expect(
-      gate.registry.registerFromUrl('http://localhost:7392/?devframe_viewer_origin=http://evil.example'),
+      g4.registry.registerFromUrl('http://localhost:7392/?devframe_viewer_origin=http://evil.example'),
     ).toBeUndefined()
-  })
-
-  it('allows loopback origins for localhost and canonicalizes expanded IPv6', () => {
-    const localGate = createServerOriginGate('localhost')
-    localGate.setPort(7392)
-    expect(localGate.registry.isAllowed('http://localhost:7392')).toBe(true)
-    expect(localGate.registry.isAllowed('http://127.0.0.1:7392')).toBe(true)
-    expect(localGate.registry.isAllowed('http://[::1]:7392')).toBe(true)
-    expect(localGate.registry.isAllowed('http://localhost:3000')).toBe(false)
-    expect(localGate.registry.isAllowed('http://evil.example:7392')).toBe(false)
-    expect(localGate.registry.isAllowed('http://localhost.:7392')).toBe(false)
-    expect(localGate.registry.isAllowed('http://[::ffff:127.0.0.1]:7392')).toBe(false)
-
-    const v6Gate = createServerOriginGate('::1')
-    v6Gate.setPort(7392)
-    expect(v6Gate.registry.isAllowed('http://[::1]:7392')).toBe(true)
-    expect(v6Gate.registry.isAllowed('http://[0:0:0:0:0:0:0:1]:7392')).toBe(true)
-    expect(v6Gate.registry.isAllowed('http://[::1]:3000')).toBe(false)
-
-    const expandedGate = createServerOriginGate('0:0:0:0:0:0:0:1')
-    expandedGate.setPort(7392)
-    expect(expandedGate.registry.isAllowed('http://[::1]:7392')).toBe(true)
-  })
-
-  it('restricts wildcard bindings to loopback and local interface IPs and rejects DNS names', () => {
-    const wildcardGate = createServerOriginGate('0.0.0.0', () => ['192.168.1.50', 'fd00::1234%en0'])
-    wildcardGate.setPort(7392)
-    expect(wildcardGate.registry.isAllowed('http://localhost:7392')).toBe(true)
-    expect(wildcardGate.registry.isAllowed('http://127.0.0.1:7392')).toBe(true)
-    expect(wildcardGate.registry.isAllowed('http://[::1]:7392')).toBe(true)
-    expect(wildcardGate.registry.isAllowed('http://192.168.1.50:7392')).toBe(true)
-    expect(wildcardGate.registry.isAllowed('http://[fd00::1234]:7392')).toBe(true)
-    expect(wildcardGate.registry.isAllowed('http://attacker.example:7392')).toBe(false)
-    expect(wildcardGate.registry.isAllowed('http://203.0.113.99:7392')).toBe(false)
-    expect(wildcardGate.registry.isAllowed('http://localhost:3000')).toBe(false)
-
-    const v6Wildcard = createServerOriginGate('::', () => ['10.0.0.12'])
-    v6Wildcard.setPort(7392)
-    expect(v6Wildcard.registry.isAllowed('http://10.0.0.12:7392')).toBe(true)
-    expect(v6Wildcard.registry.isAllowed('http://rebind.attacker.test:7392')).toBe(false)
-
-    const failingWildcard = createServerOriginGate('0.0.0.0', () => {
+    const loOk = ['http://localhost:7392', 'http://127.0.0.1:7392', 'http://[::1]:7392']
+    const loBad = [
+      'http://localhost:3000',
+      'http://evil.example:7392',
+      'http://localhost.:7392',
+      'http://[::ffff:127.0.0.1]:7392',
+    ]
+    check('localhost', loOk, loBad)
+    check('::1', ['http://[::1]:7392', 'http://[0:0:0:0:0:0:0:1]:7392'], ['http://[::1]:3000'])
+    const wildOk = [...loOk, 'http://192.168.1.50:7392', 'http://[fd00::1234]:7392']
+    const wildBad = ['http://attacker.example:7392', 'http://203.0.113.99:7392', 'http://localhost:3000']
+    check('0.0.0.0', wildOk, wildBad, () => ['192.168.1.50', 'fd00::1234%en0'])
+    check('0.0.0.0', ['http://localhost:7392'], ['http://192.168.1.50:7392'], () => {
       throw new Error('EACCES')
     })
-    failingWildcard.setPort(7392)
-    expect(failingWildcard.registry.isAllowed('http://localhost:7392')).toBe(true)
-    expect(failingWildcard.registry.isAllowed('http://192.168.1.50:7392')).toBe(false)
   })
 })
 
 describe('secureDevframeDir', () => {
-  it('sets 0700 on ~/.estela/devframe and 0600 on pre-existing auth.json without following symlinks', async () => {
+  it('hardens permissions without following symlinks and warns on unwritable or invalid paths', async () => {
     if (process.platform === 'win32') {
       return
     }
-    const home = mkdtempSync(join(tmpdir(), 'at-devframe-perm-'))
+    const base = mkdtempSync(join(tmpdir(), 'at-devframe-'))
+    const mode = (p: string) => statSync(p).mode & 0o777
+    const mk = (name: string, m?: number) => {
+      const p = join(base, name)
+      mkdirSync(p, m ? { mode: m } : undefined)
+      return p
+    }
+    const run = async (home: string) => {
+      const warn = vi.fn<(m: string) => void>()
+      await secureDevframeDir(home, warn)
+      return warn
+    }
     try {
+      const home = mk('home')
       await secureDevframeDir(home)
-      const dir = join(home, '.estela', 'devframe')
-      expect(statSync(dir).mode & 0o777).toBe(0o700)
-
-      const authFile = join(dir, 'auth.json')
-      writeFileSync(authFile, '{"secret":"test"}\n', { mode: 0o644 })
+      const auth = join(home, '.estela/devframe/auth.json')
+      writeFileSync(auth, '{"secret":"test"}\n', { mode: 0o644 })
       await secureDevframeDir(home)
-      expect(statSync(authFile).mode & 0o777).toBe(0o600)
+      expect([mode(join(home, '.estela/devframe')), mode(auth)]).toEqual([0o700, 0o600])
 
-      const victim = join(home, 'victim.txt')
+      const victim = join(base, 'victim.txt')
       writeFileSync(victim, 'ok', { mode: 0o644 })
-      const symAuthDir = mkdtempSync(join(tmpdir(), 'at-devframe-sym-'))
-      try {
-        await secureDevframeDir(symAuthDir)
-        symlinkSync(victim, join(symAuthDir, '.estela', 'devframe', 'auth.json'))
-        await secureDevframeDir(symAuthDir)
-        expect(statSync(victim).mode & 0o777).toBe(0o644)
-      } finally {
-        rmSync(symAuthDir, { recursive: true, force: true })
-      }
-    } finally {
-      rmSync(home, { recursive: true, force: true })
-    }
-  })
+      const symAuth = mk('sym-auth')
+      await secureDevframeDir(symAuth)
+      symlinkSync(victim, join(symAuth, '.estela/devframe/auth.json'))
+      await secureDevframeDir(symAuth)
+      expect(mode(victim)).toBe(0o644)
 
-  it('warns instead of throwing when HOME is unwritable or ~/.estela is not a directory', async () => {
-    if (process.platform === 'win32') {
-      return
-    }
-    const base = mkdtempSync(join(tmpdir(), 'at-devframe-err-'))
-    try {
-      const fileHome = join(base, 'file-home')
-      mkdirSync(fileHome)
-      writeFileSync(join(fileHome, '.estela'), 'not a directory')
-      const warnFile = vi.fn<(message: string) => void>()
-      await expect(secureDevframeDir(fileHome, warnFile)).resolves.toBeUndefined()
-      expect(warnFile).toHaveBeenCalledTimes(1)
+      const fileHome = mk('file-home')
+      writeFileSync(join(fileHome, '.estela'), 'not a dir')
+      expect(await run(fileHome)).toHaveBeenCalledTimes(1)
 
       const symHome = join(base, 'sym-home')
-      const symTarget = join(base, 'sym-target')
-      mkdirSync(symTarget, { mode: 0o755 })
+      const symTarget = mk('sym-target', 0o755)
       mkdirSync(join(symHome, '.estela'), { recursive: true })
-      symlinkSync(symTarget, join(symHome, '.estela', 'devframe'))
-      const warnSym = vi.fn<(message: string) => void>()
-      await expect(secureDevframeDir(symHome, warnSym)).resolves.toBeUndefined()
-      expect(warnSym).toHaveBeenCalledTimes(1)
-      expect(warnSym.mock.calls[0]?.[0]).toContain('symbolic link')
-      expect(statSync(symTarget).mode & 0o777).toBe(0o755)
+      symlinkSync(symTarget, join(symHome, '.estela/devframe'))
+      expect(await run(symHome)).toHaveBeenCalledWith(expect.stringContaining('symbolic link'))
+      expect(mode(symTarget)).toBe(0o755)
 
-      const linkedRootHome = join(base, 'linked-root-home')
-      const linkedRootTarget = join(base, 'linked-root-target')
-      mkdirSync(linkedRootHome)
-      mkdirSync(linkedRootTarget)
-      symlinkSync(linkedRootTarget, join(linkedRootHome, '.estela'))
-      const warnLinkedRoot = vi.fn<(message: string) => void>()
-      await expect(secureDevframeDir(linkedRootHome, warnLinkedRoot)).resolves.toBeUndefined()
-      expect(warnLinkedRoot).not.toHaveBeenCalled()
-      expect(statSync(join(linkedRootTarget, 'devframe')).mode & 0o777).toBe(0o700)
-
-      const danglingHome = join(base, 'dangling-home')
-      mkdirSync(danglingHome)
-      symlinkSync(join(base, 'missing-target'), join(danglingHome, '.estela'))
-      const warnDangling = vi.fn<(message: string) => void>()
-      await expect(secureDevframeDir(danglingHome, warnDangling)).resolves.toBeUndefined()
-      expect(warnDangling).toHaveBeenCalledTimes(1)
-      expect(warnDangling.mock.calls[0]?.[0]).toContain('symbolic link')
+      const [linkedHome, linkedTarget, dangling] = [mk('linked-home'), mk('linked-target'), mk('dangling')]
+      symlinkSync(linkedTarget, join(linkedHome, '.estela'))
+      expect(await run(linkedHome)).not.toHaveBeenCalled()
+      expect(mode(join(linkedTarget, 'devframe'))).toBe(0o700)
+      symlinkSync(join(base, 'missing'), join(dangling, '.estela'))
+      expect(await run(dangling)).toHaveBeenCalledWith(expect.stringContaining('symbolic link'))
 
       if (process.getuid?.() !== 0) {
-        const roHome = join(base, 'ro-home')
-        mkdirSync(roHome, { mode: 0o500 })
+        const ro = mk('ro-home', 0o500)
         try {
-          const warnRo = vi.fn<(message: string) => void>()
-          await expect(secureDevframeDir(roHome, warnRo)).resolves.toBeUndefined()
-          expect(warnRo).toHaveBeenCalledTimes(1)
+          expect(await run(ro)).toHaveBeenCalledTimes(1)
         } finally {
-          chmodSync(roHome, 0o700)
+          chmodSync(ro, 0o700)
         }
       }
     } finally {

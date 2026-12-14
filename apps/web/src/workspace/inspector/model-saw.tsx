@@ -1,73 +1,192 @@
-import type { ContextSlotName, ReconstructResult, Trace } from '@rivus/estela-schema'
-import type { LedgerModel } from '@/workspace/model/ledger-model.ts'
-import { reconstruct } from '@rivus/estela-kernel'
-import { For, Show, createMemo, createSignal } from 'solid-js'
-import { ArrowRightIcon } from '@/components/icons.tsx'
-import { locale, plural, translate as t } from '@/i18n/locale.ts'
-import { cx } from '@/lib/cva'
+import type { Capability } from '@rivus/agent-kit/transcript'
+import { reconstruct, slotEventIds, type ContextSlot, type ContextSlotName } from '@rivus/estela-kernel'
+import type { JSX } from 'solid-js'
+import { createMemo, createSignal, For } from 'solid-js'
+import { Btn, Icon } from '@/components/common.tsx'
+import { countText, num } from '@/i18n/locale-format.ts'
+import { translate as t } from '@/i18n/locale.ts'
 import { rowLine, rowText } from '@/lib/event-text.ts'
-import { formatNumber, formatTokens } from '@/lib/format.ts'
-import { unavailableNote } from '@/workspace/inspector/unavailable-note.ts'
-import { StatusPill } from '@/workspace/inspector/status-pill.tsx'
-import { SLOT_LABEL, slotClass } from './slot-style.ts'
+import { cx, formatTokens } from '@/lib/format.ts'
+import type { LedgerModel } from '../model/ledger-model.ts'
+import type { WorkspaceState } from '../model/workspace-state.ts'
 
-/** Removed events listed before "Show all". */
-const PREVIEW_DROPPED = 3
-/** Rows drawn after "Show all"; the rest is a count. */
-const MAX_DROPPED = 300
-
-function covers(names: ContextSlotName[]): string {
-  return names.length === 5
+// prettier-ignore
+const SLOT_FILL: Record<ContextSlotName, string> = {
+  system: 'bg-subtle', tools: 'bg-kind-tool', summary: 'bg-kind-reasoning', messages: 'bg-kind-request', currentTurn: 'bg-kind-user',
+}
+const SLOT_CAP: Partial<Record<ContextSlotName, Capability>> = { system: 'systemPrompt', tools: 'toolSchemas' }
+const MAX_ITEMS = 300
+const covers = (names: ContextSlotName[]) =>
+  names.length === 5
     ? t('inspector.allSlots')
-    : names.map(name => t(SLOT_LABEL[name])).join(t('inspector.listSeparator'))
+    : names.map(n => t(`inspector.slots.${n}`)).join(t('inspector.listSeparator'))
+const recordedBy = (s: ContextSlot) =>
+  (s.name === 'system' || s.name === 'tools') && s.status !== 'unavailable' ? s.recordedBy : undefined
+const S = {
+  badge: 'rounded-full border border-input px-[9px] py-px text-[12px] whitespace-nowrap text-muted-foreground',
+  summary:
+    'm-0 rounded-md border border-border bg-background p-2.5 text-[12.5px] leading-normal text-muted-foreground [unicode-bidi:isolate]',
+  link: 'flex items-center gap-1.5 self-start text-[12.5px] text-link hover:underline',
+} as const
+
+const slotClass = (slot: Pick<ContextSlot, 'name' | 'status'>, small = false): string =>
+  slot.status === 'unavailable'
+    ? small
+      ? 'hatched hatched-small'
+      : 'hatched'
+    : slot.status === 'empty'
+      ? 'border border-input'
+      : SLOT_FILL[slot.name]
+
+/** Hidden from assistive technology: the text beside the swatch names the slot. */
+export function SlotSwatch(props: { slot: Pick<ContextSlot, 'name' | 'status'> }) {
+  return (
+    <span class={cx('box-border size-[9px] shrink-0 rounded-[2px]', slotClass(props.slot, true))} aria-hidden="true" />
+  )
 }
 
-/**
- * "Model saw" (S7): the composition at the selected event from `reconstruct`, the token
- * counts the agent recorded (each with the slots it covers; never split or estimated), and
- * the events a compaction removed before it. An unrecorded slot is hatched and "unavailable".
- */
-export function ModelSaw(props: {
-  trace: Trace
+function unavailableNote(capabilities: readonly Capability[], slots: readonly ContextSlot[]): string | undefined {
+  const unavail = slots.filter(s => s.status === 'unavailable')
+  const elsewhere = (s: ContextSlot) => {
+    const cap = SLOT_CAP[s.name]
+    return cap !== undefined && capabilities.includes(cap)
+  }
+  const list = (items: readonly ContextSlot[]) => {
+    const p = items.map(s => t(`inspector.slotPhrases.${s.name}`))
+    return p.length > 1
+      ? `${p.slice(0, -1).join(t('inspector.listSeparator'))}${t('inspector.listJoin')}${p.at(-1)}`
+      : p[0]!
+  }
+  const [never, later] = [unavail.filter(s => !elsewhere(s)), unavail.filter(elsewhere)]
+  const lines = [
+    never.length ? t('inspector.unavailableNote', { slots: list(never) }) : '',
+    later.length ? t('inspector.unavailableHereNote', { slots: list(later) }) : '',
+  ].filter(Boolean)
+  return lines.length ? lines.join(' ') : undefined
+}
+
+export function EventIdList(p: {
+  title: string
+  ids: readonly string[]
+  empty: string
+  preview?: number
+  struck?: boolean
+  testId?: string
+  listTestId?: string
+  countTestId?: string
+  showAllLabel: (count: string) => string
+  extraExpanded?: () => JSX.Element
+  hasExtra?: boolean
   model: LedgerModel
-  eventId: string
   onSelectEvent: (id: string) => void
-  /** Opens the Compare tab for this request. */
-  onCompare: () => void
 }) {
-  const result = createMemo((): ReconstructResult => reconstruct(props.trace, props.eventId))
-  const event = () => props.model.byId.get(props.eventId)
-  const isRequest = () => event()?.kind === 'request'
-  const slots = () => result().slots ?? []
-  const unavailable = () => slots().filter(slot => slot.status === 'unavailable')
-  const inputGroup = () => result().tokens?.find(group => group.from === 'request.inputTokens')
-  const headline = () => inputGroup() ?? result().tokens?.[0]
-  /** Input tokens of the previous request on the same lane. */
+  const [all, setAll] = createSignal(false)
+  const preview = () => p.preview ?? 4
+  const shown = () => p.ids.slice(0, all() ? MAX_ITEMS : preview())
+  const rowTextOf = (id: string) => {
+    const e = p.model.byId.get(id)
+    if (!e) {
+      return id
+    }
+    if (e.kind !== 'compaction') {
+      return rowLine(e)
+    }
+    const { preTokens: pre, postTokens: post } = e.payload
+    return pre !== undefined && post !== undefined
+      ? `${t('inspector.titles.compaction')} · ${formatTokens(pre)} → ${formatTokens(post)}`
+      : t('inspector.titles.compaction')
+  }
+  return (
+    <div class="flex flex-col gap-2" data-testid={p.testId} data-count={p.testId ? p.ids.length : undefined}>
+      <div class="flex items-baseline justify-between">
+        <h3 class="section-label m-0 text-muted-foreground">{p.title}</h3>
+        <span class="font-mono text-[12px] text-muted-foreground" data-testid={p.countTestId}>
+          {countText(p.ids.length, 'inspector.droppedCountOne', 'inspector.droppedCount')}
+        </span>
+      </div>
+      {p.ids.length === 0 ? (
+        <p class="m-0 text-[12.5px] text-subtle">{p.empty}</p>
+      ) : (
+        <>
+          <ul class="m-0 flex list-none flex-col p-0" data-testid={p.listTestId}>
+            <For each={shown()}>
+              {id => (
+                <li>
+                  <Btn
+                    class="flex h-[26px] w-full min-w-0 items-center gap-2.5 text-left"
+                    onClick={() => p.onSelectEvent(id)}
+                  >
+                    <span class="w-[34px] shrink-0 font-mono text-[11px] text-subtle">
+                      {p.model.ordinals.get(id) ? `#${p.model.ordinals.get(id)}` : ''}
+                    </span>
+                    <span
+                      class={cx(
+                        'min-w-0 truncate text-[12.5px] [unicode-bidi:isolate]',
+                        p.struck ? 'text-subtle line-through decoration-hatch-edge' : 'text-foreground',
+                      )}
+                      dir="auto"
+                    >
+                      {rowTextOf(id)}
+                    </span>
+                  </Btn>
+                </li>
+              )}
+            </For>
+          </ul>
+          {all() && p.ids.length > MAX_ITEMS && (
+            <span class="text-[12px] text-subtle">
+              {t('inspector.andMore', { count: num(p.ids.length - MAX_ITEMS) })}
+            </span>
+          )}
+          {all() && p.extraExpanded?.()}
+          {(p.ids.length > preview() || p.hasExtra) && (
+            <Btn class={S.link} onClick={() => setAll(!all())}>
+              {all() ? t('inspector.showFewer') : p.showAllLabel(num(p.ids.length))}
+              {!all() && <Icon name="arrowRight" size={13} />}
+            </Btn>
+          )}
+        </>
+      )}
+    </div>
+  )
+}
+
+export function ModelSaw(props: { state: WorkspaceState; eventId: string }) {
+  const trace = () => props.state.session().trace
+  const model = () => props.state.model()
+  const result = createMemo(() => reconstruct(trace(), props.eventId))
+  const avail = () => {
+    const r = result()
+    return r.completeness === 'unavailable' ? undefined : r
+  }
+  const slots = () => avail()?.slots ?? []
+  const tokens = () => avail()?.tokens ?? []
+  const headline = () => tokens().find(g => g.from === 'request.inputTokens') ?? tokens()[0]
   const earlier = () => {
-    const found = props.model.requests.get(props.eventId)
-    return found && found.index > 0 ? found.lane.requests[found.index - 1]!.inputTokens : undefined
+    const f = model().requests.get(props.eventId)
+    return f && f.index > 0 ? f.lane.requests[f.index - 1]!.inputTokens : undefined
   }
   const completeness = () => {
-    const missing = unavailable().length
     if (result().completeness === 'unavailable') {
       return t('inspector.notReconstructable')
     }
-    if (missing === 0) {
-      return t('inspector.complete')
-    }
-    return missing === 1 ? t('inspector.partialOne') : t('inspector.partialMany', { count: missing })
+    const n = slots().filter(s => s.status === 'unavailable').length
+    return n === 0
+      ? t('inspector.complete')
+      : n === 1
+        ? t('inspector.partialOne')
+        : t('inspector.partialMany', { count: n })
   }
-  const note = () => unavailableNote(props.trace.capabilities, slots())
-  const [showAll, setShowAll] = createSignal(false)
-  const removed = () => result().removedIds ?? []
-  const shownRemoved = () => (showAll() ? removed().slice(0, MAX_DROPPED) : removed().slice(0, PREVIEW_DROPPED))
+  const note = () => unavailableNote(trace().capabilities, slots())
   const summaryText = createMemo(() => {
-    const summary = slots().find(slot => slot.name === 'summary')
-    const texts = (summary?.eventIds ?? [])
-      .map(id => props.model.byId.get(id))
-      .map(found => (found ? (rowText(found).text ?? '') : ''))
-      .filter(Boolean)
-    return texts.join(' ')
+    const s = slots().find(slot => slot.name === 'summary')
+    return s
+      ? slotEventIds(s)
+          .map(id => model().byId.get(id))
+          .map(e => (e ? (rowText(e).text ?? '') : ''))
+          .filter(Boolean)
+          .join(' ')
+      : ''
   })
 
   return (
@@ -75,192 +194,122 @@ export function ModelSaw(props: {
       <div class="flex flex-col gap-3">
         <div class="flex items-baseline justify-between gap-3">
           <h3 class="section-label m-0 text-muted-foreground">
-            {isRequest() ? t('inspector.contextAtRequest') : t('inspector.contextAtEvent')}
+            {t(
+              model().byId.get(props.eventId)?.kind === 'request'
+                ? 'inspector.contextAtRequest'
+                : 'inspector.contextAtEvent',
+            )}
           </h3>
-          <StatusPill>{completeness()}</StatusPill>
+          <span class={S.badge}>{completeness()}</span>
         </div>
-        <Show when={headline()} fallback={<p class="m-0 text-[13px] text-subtle">{t('inspector.noTokens')}</p>}>
-          {group => (
-            <div class="font-mono text-[26px] font-medium tracking-[-0.02em]">
-              {formatTokens(group().tokens)}{' '}
-              <span class="text-[13px] font-normal tracking-normal text-subtle">
-                {t('inspector.tokens')}
-                <Show when={earlier()}>
-                  {value => ` · ${t('inspector.wasEarlier', { value: formatTokens(value()) })}`}
-                </Show>
-              </span>
-            </div>
-          )}
-        </Show>
+        {headline() ? (
+          <div class="font-mono text-[26px] font-medium tracking-[-0.02em]">
+            {formatTokens(headline()!.tokens)}{' '}
+            <span class="text-[13px] font-normal tracking-normal text-subtle">
+              {t('inspector.tokens')}
+              {earlier() ? ` · ${t('inspector.wasEarlier', { value: formatTokens(earlier()!) })}` : ''}
+            </span>
+          </div>
+        ) : (
+          <p class="m-0 text-[13px] text-subtle">{t('inspector.noTokens')}</p>
+        )}
         <div class="flex gap-0.5" aria-hidden="true">
           <For each={slots()}>{slot => <div class={cx('box-border h-3 flex-1 rounded-[3px]', slotClass(slot))} />}</For>
         </div>
         <ul class="m-0 flex list-none flex-col p-0">
           <For each={slots()}>
-            {slot => (
-              <li
-                class="flex h-[27px] items-center justify-between border-b border-border"
-                data-slot={slot.name}
-                data-status={slot.status}
-              >
-                <span class="flex items-center gap-[9px] text-[13px] text-foreground">
-                  <span
-                    class={cx('box-border size-[9px] shrink-0 rounded-[2px]', slotClass(slot, true))}
-                    aria-hidden="true"
-                  />
-                  {t(SLOT_LABEL[slot.name])}
-                </span>
-                <span class="flex items-baseline gap-2.5">
-                  <Show when={slot.recordedBy}>
-                    {id => (
-                      <button
-                        type="button"
+            {slot => {
+              const [count, srcId] = [slotEventIds(slot).length, recordedBy(slot)]
+              const ord = () => (srcId ? model().ordinals.get(srcId) : undefined)
+              return (
+                <li
+                  class="flex h-[27px] items-center justify-between border-b border-border"
+                  data-slot={slot.name}
+                  data-status={slot.status}
+                >
+                  <span class="flex items-center gap-[9px] text-[13px] text-foreground">
+                    <SlotSwatch slot={slot} />
+                    {t(`inspector.slots.${slot.name}`)}
+                  </span>
+                  <span class="flex items-baseline gap-2.5">
+                    {srcId && (
+                      <Btn
                         class="text-[12px] text-link hover:underline"
                         data-testid="slot-source"
-                        onClick={() => props.onSelectEvent(id())}
+                        onClick={() => props.state.reveal(srcId)}
                       >
-                        {props.model.ordinals.get(id())
-                          ? t('inspector.slotRecordedAt', { ordinal: props.model.ordinals.get(id())! })
-                          : t('inspector.slotRecorded')}
-                      </button>
+                        {ord() ? t('inspector.slotRecordedAt', { ordinal: ord()! }) : t('inspector.slotRecorded')}
+                      </Btn>
                     )}
-                  </Show>
-                  <span
-                    class={cx(
-                      'font-mono text-[12px]',
-                      slot.status === 'present' ? 'text-muted-foreground' : 'text-subtle',
-                    )}
-                  >
-                    {slot.status === 'unavailable'
-                      ? t('inspector.slotUnavailable')
-                      : slot.status === 'empty'
-                        ? t('inspector.slotEmpty')
-                        : slot.eventIds.length > 0
-                          ? plural(
-                              slot.eventIds.length,
-                              'inspector.slotEventsOne',
-                              'inspector.slotEvents',
-                              formatNumber(slot.eventIds.length, locale()),
-                            )
-                          : ''}
+                    <span
+                      class={cx(
+                        'font-mono text-[12px]',
+                        slot.status === 'present' ? 'text-muted-foreground' : 'text-subtle',
+                      )}
+                    >
+                      {slot.status === 'unavailable'
+                        ? t('inspector.slotUnavailable')
+                        : slot.status === 'empty'
+                          ? t('inspector.slotEmpty')
+                          : count > 0
+                            ? countText(count, 'inspector.slotEventsOne', 'inspector.slotEvents')
+                            : ''}
+                    </span>
                   </span>
-                </span>
-              </li>
-            )}
+                </li>
+              )
+            }}
           </For>
         </ul>
-        <Show when={(result().tokens?.length ?? 0) > 0}>
+        {tokens().length > 0 && (
           <div class="flex flex-col gap-1.5" data-testid="recorded-counts">
             <span class="text-[12px] text-subtle">{t('inspector.recordedCounts')}</span>
-            <For each={result().tokens}>
-              {group => (
+            <For each={tokens()}>
+              {g => (
                 <div
                   class="flex items-baseline gap-2.5 text-[12.5px]"
-                  data-from={group.from}
-                  data-tokens={group.tokens}
-                  data-slots={group.slots.join(' ')}
+                  data-from={g.from}
+                  data-tokens={g.tokens}
+                  data-slots={g.slots.join(' ')}
                 >
-                  <span class="w-[52px] shrink-0 font-mono text-foreground">{formatTokens(group.tokens)}</span>
+                  <span class="w-[52px] shrink-0 font-mono text-foreground">{formatTokens(g.tokens)}</span>
                   <span class="text-muted-foreground">
-                    {group.from === 'request.inputTokens' ? t('inspector.fromInput') : t('inspector.fromPost')}
-                    {' · '}
-                    {covers(group.slots)}
+                    {t(g.from === 'request.inputTokens' ? 'inspector.fromInput' : 'inspector.fromPost')} ·{' '}
+                    {covers(g.slots)}
                   </span>
                 </div>
               )}
             </For>
           </div>
-        </Show>
-        <Show when={note()}>{text => <p class="m-0 text-[12px] leading-normal text-subtle">{text()}</p>}</Show>
-        <Show when={props.model.requests.has(props.eventId)}>
-          <button
-            type="button"
-            class="flex items-center gap-1.5 self-start text-[12.5px] text-link hover:underline"
-            data-testid="open-compare"
-            onClick={() => props.onCompare()}
-          >
+        )}
+        {note() && <p class="m-0 text-[12px] leading-normal text-subtle">{note()}</p>}
+        {model().requests.has(props.eventId) && (
+          <Btn class={S.link} data-testid="open-compare" onClick={() => props.state.setTab('compare')}>
             {t('compare.open')}
-            <ArrowRightIcon size={13} />
-          </button>
-        </Show>
+            <Icon name="arrowRight" size={13} />
+          </Btn>
+        )}
       </div>
-      <div class="flex flex-col gap-2">
-        <div class="flex items-baseline justify-between">
-          <h3 class="section-label m-0 text-muted-foreground">{t('inspector.dropped')}</h3>
-          <span class="font-mono text-[12px] text-muted-foreground" data-testid="dropped-count">
-            {plural(
-              removed().length,
-              'inspector.droppedCountOne',
-              'inspector.droppedCount',
-              formatNumber(removed().length, locale()),
-            )}
-          </span>
-        </div>
-        <Show
-          when={removed().length > 0}
-          fallback={<p class="m-0 text-[12.5px] text-subtle">{t('inspector.noneDropped')}</p>}
-        >
-          <ul class="m-0 flex list-none flex-col p-0" data-testid="dropped">
-            <For each={shownRemoved()}>
-              {id => {
-                const found = () => props.model.byId.get(id)
-                const text = () => {
-                  const current = found()
-                  return current ? rowLine(current) : id
-                }
-                return (
-                  <li>
-                    <button
-                      type="button"
-                      class="flex h-[26px] w-full min-w-0 items-center gap-2.5 text-left"
-                      onClick={() => props.onSelectEvent(id)}
-                    >
-                      <span class="w-[34px] shrink-0 font-mono text-[11px] text-subtle">
-                        {props.model.ordinals.get(id) ? `#${props.model.ordinals.get(id)}` : ''}
-                      </span>
-                      <span
-                        class="min-w-0 truncate text-[12.5px] text-subtle line-through decoration-hatch-edge [unicode-bidi:isolate]"
-                        dir="auto"
-                      >
-                        {text()}
-                      </span>
-                    </button>
-                  </li>
-                )
-              }}
-            </For>
-          </ul>
-          <Show when={showAll() && removed().length > MAX_DROPPED}>
-            <span class="text-[12px] text-subtle">
-              {t('inspector.andMore', { count: formatNumber(removed().length - MAX_DROPPED, locale()) })}
-            </span>
-          </Show>
-          <Show when={showAll() && summaryText()}>
-            {text => (
-              <p
-                class="m-0 rounded-md border border-border bg-background p-2.5 text-[12.5px] leading-normal text-muted-foreground [unicode-bidi:isolate]"
-                dir="auto"
-              >
-                {text()}
-              </p>
-            )}
-          </Show>
-          <Show when={removed().length > PREVIEW_DROPPED || summaryText()}>
-            <button
-              type="button"
-              class="flex items-center gap-1.5 self-start text-[12.5px] text-link hover:underline"
-              onClick={() => setShowAll(!showAll())}
-            >
-              {showAll()
-                ? t('inspector.showFewer')
-                : t('inspector.showAll', { count: formatNumber(removed().length, locale()) })}
-              <Show when={!showAll()}>
-                <ArrowRightIcon size={13} />
-              </Show>
-            </button>
-          </Show>
-        </Show>
-      </div>
+      <EventIdList
+        title={t('inspector.dropped')}
+        ids={avail()?.removedIds ?? []}
+        empty={t('inspector.noneDropped')}
+        preview={3}
+        struck
+        listTestId="dropped"
+        countTestId="dropped-count"
+        showAllLabel={c => t('inspector.showAll', { count: c })}
+        hasExtra={Boolean(summaryText())}
+        extraExpanded={() =>
+          summaryText() && (
+            <p class={S.summary} dir="auto">
+              {summaryText()}
+            </p>
+          )
+        }
+        model={model()}
+        onSelectEvent={props.state.reveal}
+      />
     </div>
   )
 }

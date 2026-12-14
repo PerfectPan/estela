@@ -1,22 +1,11 @@
 #!/usr/bin/env node
-// Lints the root scripts/ directory and the root vite.config.ts, which no workspace package's lint covers,
-// with `vp lint` and the `lint` block of the root vite.config.ts. vite-plus is resolved from apps/cli, as in format.mjs.
 import { spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import process from 'node:process'
+import { fileURLToPath } from 'node:url'
 
-const HELP = `Usage:
-  node scripts/lint-scripts.mjs [--help]
-
-Runs "vp lint" with the lint block of the root vite.config.ts (curly included)
-over the JS files in scripts/ and the root vite.config.ts. Exits 1 on a lint
-error or warning (the shared config sets denyWarnings), as in "pnpm -r lint".
-
-vite-plus comes from apps/cli's devDependencies; run "pnpm install" first.
-`
-
+const HELP = 'Usage:\n  node scripts/lint-scripts.mjs [--help]\n\nRuns vp lint over scripts/ and root vite.config.ts.\n'
 const args = process.argv.slice(2)
 if (args.includes('--help') || args.includes('-h')) {
   process.stdout.write(HELP)
@@ -26,22 +15,15 @@ if (args.length) {
   process.stderr.write(`lint-scripts: unknown argument ${args[0]}\n\n${HELP}`)
   process.exit(2)
 }
-
 const root = dirname(dirname(fileURLToPath(import.meta.url)))
-
 let bin
 try {
-  const require = createRequire(join(root, 'apps/cli/package.json'))
-  bin = join(dirname(require.resolve('vite-plus/package.json')), 'bin/vp')
+  bin = join(dirname(createRequire(join(root, 'apps/cli/package.json')).resolve('vite-plus/package.json')), 'bin/vp')
 } catch {
   process.stderr.write('lint-scripts: vite-plus is not installed. Run "pnpm install".\n')
   process.exit(1)
 }
-
-const result = spawnSync(process.execPath, [bin, 'lint', 'scripts', 'vite.config.ts'], {
-  cwd: root,
-  stdio: 'inherit',
-})
+const result = spawnSync(process.execPath, [bin, 'lint', 'scripts', 'vite.config.ts'], { cwd: root, stdio: 'inherit' })
 if (result.error) {
   throw result.error
 }

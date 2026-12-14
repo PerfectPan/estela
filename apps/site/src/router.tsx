@@ -2,14 +2,13 @@ import { createRouter } from '@tanstack/react-router'
 import { normalizeBasePath } from './lib/site.ts'
 import { routeTree } from './route-tree.gen.ts'
 
-export function getRouter() {
-  return createRouter({
+export const getRouter = () =>
+  createRouter({
     routeTree,
     basepath: normalizeBasePath(import.meta.env.BASE_URL),
     trailingSlash: 'always',
     scrollRestoration: true,
   })
-}
 
 declare module '@tanstack/react-router' {
   interface Register {

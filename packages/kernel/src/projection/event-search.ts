@@ -1,15 +1,11 @@
-import type { TraceEvent } from '@rivus/estela-schema'
+import type { TraceEvent } from '../schema/index.ts'
 import { isPlainObject, isPrimitive } from 'es-toolkit/predicate'
 import { escapeRegExp } from 'es-toolkit/string'
 
-/** Match a recorded key or value, before JSON formatting adds quotes, escapes and punctuation. */
 function matchValue(value: unknown, pattern: RegExp): string | undefined {
   if (isPrimitive(value)) {
-    if (value == null) {
-      return undefined
-    }
-    const text = String(value)
-    return pattern.test(text) ? text : undefined
+    const text = value == null ? undefined : String(value)
+    return text !== undefined && pattern.test(text) ? text : undefined
   }
   if (Array.isArray(value)) {
     for (const item of value) {
@@ -19,11 +15,8 @@ function matchValue(value: unknown, pattern: RegExp): string | undefined {
       }
     }
   } else if (isPlainObject(value)) {
-    for (const [key, item] of Object.entries(value)) {
-      if (pattern.test(key)) {
-        return key
-      }
-      const found = matchValue(item, pattern)
+    for (const [k, item] of Object.entries(value)) {
+      const found = pattern.test(k) ? k : matchValue(item, pattern)
       if (found !== undefined) {
         return found
       }
@@ -32,37 +25,34 @@ function matchValue(value: unknown, pattern: RegExp): string | undefined {
   return undefined
 }
 
-/** One literal Unicode pattern per query. Return the first matching field of each event in its original case. */
 export function eventMatcher(query: string) {
   if (!query.trim()) {
     return undefined
   }
   const pattern = new RegExp(escapeRegExp(query), 'iu')
-  const match = (text: string | undefined) => (text && pattern.test(text) ? text : undefined)
-  function find(event: TraceEvent): string | undefined {
-    switch (event.kind) {
+  const m = (text: string | undefined) => (text && pattern.test(text) ? text : undefined)
+  const find = (e: TraceEvent): string | undefined => {
+    switch (e.kind) {
       case 'user':
       case 'assistant':
-        return match(event.payload.text)
+        return m(e.payload.text)
       case 'reasoning':
-        return event.payload.redacted ? undefined : match(event.payload.text)
+        return e.payload.redacted ? undefined : m(e.payload.text)
       case 'tool_call':
-        return match(event.payload.name) ?? match(event.payload.title) ?? matchValue(event.payload.args, pattern)
+        return m(e.payload.name) ?? m(e.payload.title) ?? matchValue(e.payload.args, pattern)
       case 'tool_result':
-        return matchValue(event.payload.output, pattern)
+        return matchValue(e.payload.output, pattern)
       case 'request':
-        return match(event.payload.model) ?? match(event.payload.finishReason)
+        return m(e.payload.model) ?? m(e.payload.finishReason)
       case 'system':
-        return (
-          match(event.payload.text) ?? match(event.payload.systemPrompt) ?? matchValue(event.payload.tools, pattern)
-        )
+        return m(e.payload.text) ?? m(e.payload.systemPrompt) ?? matchValue(e.payload.tools, pattern)
       case 'hook':
-        return match(event.payload.name) ?? match(event.payload.event) ?? match(event.payload.type)
+        return m(e.payload.name) ?? m(e.payload.event) ?? m(e.payload.type)
       case 'compaction':
         // Why: the summary is a separate message. Following summaryEventId would count its text twice.
-        return match(event.payload.trigger)
+        return m(e.payload.trigger)
       case 'unknown':
-        return match(event.payload.type)
+        return m(e.payload.type)
     }
   }
   return { pattern, find }

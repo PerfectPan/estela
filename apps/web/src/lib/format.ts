@@ -1,260 +1,156 @@
-/**
- * Every date, time, duration, and number shown in the UI goes through this module.
- * `Intl.DateTimeFormat`, `Intl.RelativeTimeFormat`, and `Intl.NumberFormat` follow the locale;
- * the token abbreviation (`118.4k`, `2.41M`) does not.
- */
+export { twMerge as cx } from 'tailwind-merge'
 
-function startOfDay(ts: number): number {
-  const date = new Date(ts)
-  date.setHours(0, 0, 0, 0)
-  return date.getTime()
+export function elRef<T>(): { el?: T; set: (v: T) => void } {
+  const ref: { el?: T; set: (v: T) => void } = { set: v => void (ref.el = v) }
+  return ref
 }
 
-/** Monday 00:00 in the local time zone. */
-function startOfWeek(ts: number): number {
-  const date = new Date(startOfDay(ts))
-  const offset = (date.getDay() + 6) % 7
-  date.setDate(date.getDate() - offset)
-  return date.getTime()
-}
+const startOfDay = (ts: number) => new Date(ts).setHours(0, 0, 0, 0)
+const sameYear = (ts: number, now: number) => new Date(ts).getFullYear() === new Date(now).getFullYear()
+const nf = (loc: string, opts: Intl.NumberFormatOptions, v: number) => new Intl.NumberFormat(loc, opts).format(v)
+const dtf = (loc: string, opts: Intl.DateTimeFormatOptions, ts: number) => new Intl.DateTimeFormat(loc, opts).format(ts)
+const CLOCK: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }
+const USD: Intl.NumberFormatOptions = { style: 'currency', currency: 'USD', currencyDisplay: 'narrowSymbol' }
 
 export type DayBucket = { kind: 'today' | 'yesterday' | 'week' } | { kind: 'day'; day: number }
 
-/** Session list groups: today, yesterday, earlier this week, then one group per calendar day. */
 export function dayBucket(ts: number, now = Date.now()): DayBucket {
-  const day = startOfDay(ts)
-  const today = startOfDay(now)
+  const [day, today] = [startOfDay(ts), startOfDay(now)]
   if (day >= today) {
     return { kind: 'today' }
   }
-  // `setDate` rather than 24 h, so a daylight-saving change does not shift the boundary.
-  const yesterdayDate = new Date(today)
-  yesterdayDate.setDate(yesterdayDate.getDate() - 1)
-  const yesterday = yesterdayDate.getTime()
-  if (day === yesterday) {
+  const d = new Date(today)
+  d.setDate(d.getDate() - 1)
+  if (day === d.getTime()) {
     return { kind: 'yesterday' }
   }
-  if (day >= startOfWeek(now)) {
-    return { kind: 'week' }
-  }
-  return { kind: 'day', day }
+  const w = new Date(today)
+  w.setDate(w.getDate() - ((w.getDay() + 6) % 7))
+  return day >= w.getTime() ? { kind: 'week' } : { kind: 'day', day }
 }
 
-export function bucketKey(bucket: DayBucket): string {
-  return bucket.kind === 'day' ? `day-${bucket.day}` : bucket.kind
+export const bucketKey = (b: DayBucket): string => (b.kind === 'day' ? `day-${b.day}` : b.kind)
+
+export function relativeDay(offset: 0 | -1, loc: string): string {
+  const text = new Intl.RelativeTimeFormat(loc, { numeric: 'auto' }).format(offset, 'day')
+  return text.charAt(0).toLocaleUpperCase(loc) + text.slice(1)
 }
 
-/** "Today" / "今天" and "Yesterday" / "昨天" come from `Intl.RelativeTimeFormat`. */
-export function relativeDay(offset: 0 | -1, locale: string): string {
-  const text = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }).format(offset, 'day')
-  return text.charAt(0).toLocaleUpperCase(locale) + text.slice(1)
-}
+export const formatNumber = (v: number, loc: string) => nf(loc, { maximumFractionDigits: 0 }, v)
+export const formatOptional = (v: number | undefined, text: (v: number) => string, dash: string) =>
+  v === undefined ? dash : text(v)
+export const formatByteCount = (bytes: number, loc: string) => `${formatNumber(bytes, loc)} B`
+export const formatPercent = (r: number, loc: string) => nf(loc, { style: 'percent', maximumFractionDigits: 0 }, r)
+export const formatPoints = (r: number, loc: string) => nf(loc, { maximumSignificantDigits: 3 }, r * 100)
 
-export function formatNumber(value: number, locale: string): string {
-  return new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(value)
-}
-
-/**
- * Locale-independent. `118400` → `118.4k`, `884000` → `884k`, `2410000` → `2.41M`, `1200000` → `1.20M`
- * (millions keep two decimals, as in the design).
- */
-export function formatTokens(value: number): string {
-  const sign = value < 0 ? '-' : ''
-  const abs = Math.abs(value)
-  if (abs >= 999_950) {
-    return `${sign}${(abs / 1_000_000).toFixed(2)}M`
-  }
-  // 999.5 rounds to 1000: show it as 1k, not 1000.
-  if (abs >= 999.5) {
-    return `${sign}${(abs / 1_000).toFixed(1).replace(/\.0$/, '')}k`
-  }
-  return `${sign}${Math.round(abs)}`
-}
-
-function formatClock(ts: number, locale: string): string {
-  return new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(ts)
-}
-
-function formatWeekday(ts: number, locale: string): string {
-  return new Intl.DateTimeFormat(locale, { weekday: 'short' }).format(ts)
+export function formatTokens(v: number): string {
+  const [sign, abs] = [v < 0 ? '-' : '', Math.abs(v)]
+  return abs >= 999_950
+    ? `${sign}${(abs / 1e6).toFixed(2)}M`
+    : abs >= 999.5
+      ? `${sign}${(abs / 1e3).toFixed(1).replace(/\.0$/, '')}k`
+      : `${sign}${Math.round(abs)}`
 }
 
 /** @internal */
-export function formatDate(ts: number, locale: string, now = Date.now()): string {
-  const sameYear = new Date(ts).getFullYear() === new Date(now).getFullYear()
-  return new Intl.DateTimeFormat(
-    locale,
-    sameYear ? { month: 'short', day: 'numeric' } : { year: 'numeric', month: 'short', day: 'numeric' },
-  ).format(ts)
+export const formatDate = (ts: number, loc: string, now = Date.now()) =>
+  dtf(
+    loc,
+    sameYear(ts, now) ? { month: 'short', day: 'numeric' } : { year: 'numeric', month: 'short', day: 'numeric' },
+    ts,
+  )
+
+export const formatDayHeading = (ts: number, loc: string, now = Date.now()) =>
+  dtf(loc, { ...(sameYear(ts, now) ? { weekday: 'short' } : { year: 'numeric' }), month: 'short', day: 'numeric' }, ts)
+
+export function formatActive(ts: number, loc: string, now = Date.now()): string {
+  const { kind } = dayBucket(ts, now)
+  return kind === 'today' || kind === 'yesterday'
+    ? dtf(loc, CLOCK, ts)
+    : kind === 'week'
+      ? dtf(loc, { weekday: 'short' }, ts)
+      : formatDate(ts, loc, now)
 }
 
-/** A day group header for a calendar day: `Mon, Sep 15` / `9月15日周一`. */
-export function formatDayHeading(ts: number, locale: string, now = Date.now()): string {
-  const sameYear = new Date(ts).getFullYear() === new Date(now).getFullYear()
-  return new Intl.DateTimeFormat(
-    locale,
-    sameYear
-      ? { weekday: 'short', month: 'short', day: 'numeric' }
-      : { year: 'numeric', month: 'short', day: 'numeric' },
-  ).format(ts)
+export function formatWhen(ts: number, loc: string, now = Date.now()): string {
+  const { kind } = dayBucket(ts, now)
+  const day =
+    kind === 'today' || kind === 'yesterday'
+      ? new Intl.RelativeTimeFormat(loc, { numeric: 'auto' }).format(kind === 'today' ? 0 : -1, 'day')
+      : formatDate(ts, loc, now)
+  return `${day} ${dtf(loc, CLOCK, ts)}`
 }
 
-/** The "Active" column: a clock time today and yesterday, the weekday this week, a date before. */
-export function formatActive(ts: number, locale: string, now = Date.now()): string {
-  const bucket = dayBucket(ts, now)
-  if (bucket.kind === 'today' || bucket.kind === 'yesterday') {
-    return formatClock(ts, locale)
-  }
-  if (bucket.kind === 'week') {
-    return formatWeekday(ts, locale)
-  }
-  return formatDate(ts, locale, now)
-}
-
-/** The preview header: `today 14:02`, `yesterday 17:22`, or a date and time. */
-export function formatWhen(ts: number, locale: string, now = Date.now()): string {
-  const bucket = dayBucket(ts, now)
-  const clock = formatClock(ts, locale)
-  if (bucket.kind === 'today' || bucket.kind === 'yesterday') {
-    const day = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }).format(bucket.kind === 'today' ? 0 : -1, 'day')
-    return `${day} ${clock}`
-  }
-  return `${formatDate(ts, locale, now)} ${clock}`
-}
-
-/** `1h 12m`, `1h 03m`, `31m`, `45s`; Chinese `1小时12分`, `31分`, `45秒`. Numbers go through `Intl.NumberFormat`. */
-export function formatDuration(ms: number, locale: string): string {
-  const totalSeconds = Math.round(Math.abs(ms) / 1000)
-  const hours = Math.floor(totalSeconds / 3600)
-  const minutes = Math.floor((totalSeconds % 3600) / 60)
-  const seconds = totalSeconds % 60
-  const zh = locale.toLowerCase().startsWith('zh')
-  const n = (value: number) => formatNumber(value, locale)
-  const parts: string[] = []
-  if (hours > 0) {
-    parts.push(zh ? `${n(hours)}小时` : `${n(hours)}h`)
-  }
-  if (minutes > 0 || (hours > 0 && !zh)) {
-    parts.push(zh ? `${n(minutes)}分` : `${hours > 0 ? String(minutes).padStart(2, '0') : n(minutes)}m`)
-  }
-  if (hours === 0 && minutes === 0) {
-    parts.push(zh ? `${n(seconds)}秒` : `${n(seconds)}s`)
-  }
+export function formatDuration(ms: number, loc: string): string {
+  const total = Math.round(Math.abs(ms) / 1000)
+  const [h, m, s] = [Math.floor(total / 3600), Math.floor((total % 3600) / 60), total % 60]
+  const zh = loc.toLowerCase().startsWith('zh')
+  const n = (v: number) => formatNumber(v, loc)
+  const parts = [
+    h > 0 ? (zh ? `${n(h)}小时` : `${n(h)}h`) : '',
+    m > 0 || (h > 0 && !zh) ? (zh ? `${n(m)}分` : `${h > 0 ? String(m).padStart(2, '0') : n(m)}m`) : '',
+    h === 0 && m === 0 ? (zh ? `${n(s)}秒` : `${n(s)}s`) : '',
+  ].filter(Boolean)
   return (ms < 0 ? '-' : '') + parts.join(zh ? '' : ' ')
 }
 
-/** `undefined` is "not recorded" or "not read yet": it shows the dash, never 0. */
-export function formatOptional(value: number | undefined, text: (value: number) => string, dash: string): string {
-  return value === undefined ? dash : text(value)
-}
+export const formatTokensPerSecond = (v: number, loc: string) =>
+  `${nf(loc, Math.abs(v) < 1 ? { maximumSignificantDigits: 2 } : { maximumFractionDigits: 1 }, v)} tok/s`
 
-/**
- * Output tokens per second: `42.5 tok/s`, `1,234.5 tok/s`. One decimal; below 1, two significant digits, so a slow
- * request never reads as 0. `tok/s` in every locale, like the token abbreviation; numbers go through `Intl.NumberFormat`.
- */
-export function formatTokensPerSecond(value: number, locale: string): string {
-  const number =
-    Math.abs(value) < 1
-      ? new Intl.NumberFormat(locale, { maximumSignificantDigits: 2 }).format(value)
-      : new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(value)
-  return `${number} tok/s`
-}
+export const formatStart = (ts: number, loc: string, now = Date.now()) =>
+  dtf(
+    loc,
+    { weekday: 'short', month: 'short', day: 'numeric', ...(sameYear(ts, now) ? {} : { year: 'numeric' }), ...CLOCK },
+    ts,
+  )
 
-/** Ledger time column: elapsed since the session start, `36:10` or `1:02:05`. Locale-independent. */
-function formatElapsed(ms: number): string {
-  const total = Math.max(0, Math.floor(ms / 1000))
-  const hours = Math.floor(total / 3600)
-  const minutes = Math.floor((total % 3600) / 60)
-  const seconds = String(total % 60).padStart(2, '0')
-  return hours > 0 ? `${hours}:${String(minutes).padStart(2, '0')}:${seconds}` : `${minutes}:${seconds}`
-}
-
-/** Session header start time: `Tue, 23 Sep, 14:02` / `9月23日周二 14:02`, with the year when it is not this year. */
-export function formatStart(ts: number, locale: string, now = Date.now()): string {
-  const sameYear = new Date(ts).getFullYear() === new Date(now).getFullYear()
-  return new Intl.DateTimeFormat(locale, {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-    ...(sameYear ? {} : { year: 'numeric' as const }),
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  }).format(ts)
-}
-
-/** Keep sub-second intervals legible, including fractional averages. */
-export function formatInterval(ms: number, locale: string): string {
-  const unit = ms < 1000 ? 'millisecond' : 'second'
-  return new Intl.NumberFormat(locale, { style: 'unit', unit, maximumSignificantDigits: 3 }).format(
+export const formatInterval = (ms: number, loc: string) =>
+  nf(
+    loc,
+    { style: 'unit', unit: ms < 1000 ? 'millisecond' : 'second', maximumSignificantDigits: 3 },
     ms < 1000 ? ms : ms / 1000,
   )
-}
 
-export function formatByteCount(bytes: number, locale: string): string {
-  return `${formatNumber(bytes, locale)} B`
-}
-
-/** `12.3 MB`, `845 kB`, `14 B` (decimal units, as file managers show them). */
-export function formatBytes(bytes: number, locale: string): string {
+export function formatBytes(bytes: number, loc: string): string {
   if (bytes < 1000) {
-    return formatByteCount(bytes, locale)
+    return formatByteCount(bytes, loc)
   }
-  const [unit, divisor] =
+  const [unit, div] =
     bytes >= 1e9
       ? (['gigabyte', 1e9] as const)
       : bytes >= 1e6
         ? (['megabyte', 1e6] as const)
         : (['kilobyte', 1e3] as const)
-  return new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay: 'short', maximumFractionDigits: 1 }).format(
-    bytes / divisor,
-  )
+  return nf(loc, { style: 'unit', unit, unitDisplay: 'short', maximumFractionDigits: 1 }, bytes / div)
 }
 
-/** The ledger time column for an event: elapsed since `start`, or empty when the event has no time. */
 export function elapsedFrom(ts: number | undefined, start: number): string {
-  return ts === undefined || ts <= 0 ? '' : formatElapsed(ts - start)
-}
-
-/** `2.41M / 61k`; one dash when neither side was recorded. */
-export function formatInOut(input: number | undefined, output: number | undefined, dash: string): string {
-  if (input === undefined && output === undefined) {
-    return dash
+  if (ts === undefined || ts <= 0) {
+    return ''
   }
-  return `${formatOptional(input, formatTokens, dash)} / ${formatOptional(output, formatTokens, dash)}`
+  const total = Math.max(0, Math.floor((ts - start) / 1000))
+  const [h, m, s] = [Math.floor(total / 3600), Math.floor((total % 3600) / 60), String(total % 60).padStart(2, '0')]
+  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`
 }
 
-const USD = { style: 'currency', currency: 'USD', currencyDisplay: 'narrowSymbol' } as const
+export const formatInOut = (i: number | undefined, o: number | undefined, dash: string) =>
+  i === undefined && o === undefined
+    ? dash
+    : `${formatOptional(i, formatTokens, dash)} / ${formatOptional(o, formatTokens, dash)}`
 
-/**
- * A USD amount: `$1,234.56`, `$0.42`, `$0.0034` (two significant digits below a cent, so a small request does
- * not read as `$0.00`), and `<$0.0001` below that; `$0.00` only for an exact 0. `$` in every locale.
- */
-export function formatUsd(value: number, locale: string): string {
-  if (value === 0) {
-    return new Intl.NumberFormat(locale, { ...USD, minimumFractionDigits: 2 }).format(0)
+export function formatUsd(v: number, loc: string): string {
+  if (v === 0) {
+    return nf(loc, { ...USD, minimumFractionDigits: 2 }, 0)
   }
-  if (Math.abs(value) < 0.0001) {
-    return `<${new Intl.NumberFormat(locale, { ...USD, maximumFractionDigits: 4 }).format(0.0001)}`
+  if (Math.abs(v) < 0.0001) {
+    return `<${nf(loc, { ...USD, maximumFractionDigits: 4 }, 0.0001)}`
   }
-  if (Math.abs(value) < 0.01) {
-    return new Intl.NumberFormat(locale, { ...USD, maximumSignificantDigits: 2 }).format(value)
-  }
-  return new Intl.NumberFormat(locale, { ...USD, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value)
+  const opts =
+    Math.abs(v) < 0.01 ? { maximumSignificantDigits: 2 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 }
+  return nf(loc, { ...USD, ...opts }, v)
 }
 
-/** A ratio as a whole percent: `0.934` → `93%`. */
-export function formatPercent(ratio: number, locale: string): string {
-  return new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 0 }).format(ratio)
-}
-
-/** A single failure or success among thousands of calls should still be visible. */
-export function formatFailureRate(ratio: number, locale: string): string {
-  const percent = new Intl.NumberFormat(locale, { style: 'percent', maximumSignificantDigits: 3 })
-  return ratio > 0.999 && ratio < 1 ? '>' + percent.format(0.999) : percent.format(ratio)
-}
-
-/** The magnitude of a rate change in percentage points, before the localized unit. */
-export function formatPoints(ratio: number, locale: string): string {
-  return new Intl.NumberFormat(locale, { maximumSignificantDigits: 3 }).format(ratio * 100)
+export function formatFailureRate(r: number, loc: string): string {
+  const fmt = new Intl.NumberFormat(loc, { style: 'percent', maximumSignificantDigits: 3 })
+  return r > 0.999 && r < 1 ? `>${fmt.format(0.999)}` : fmt.format(r)
 }

@@ -7,18 +7,11 @@ import { prepareRun, repo } from '../prepare-run.ts'
 
 export interface E2eContext extends Run {
   repo: string
-  homes: {
-    /** All three agents plus the browser suite's extra sessions. */
-    main: FixtureHome
-    /** The same without `~/.codex` (S3). */
-    noCodex: FixtureHome
-  }
+  homes: { main: FixtureHome; noCodex: FixtureHome }
 }
 
-/** Where the context travels to the test workers: Playwright passes the environment on. */
 export const CONTEXT_ENV = 'ESTELA_E2E_CONTEXT'
 
-/** Packs and installs the tarball once, and builds the synthetic homes. */
 export default async function globalSetup(): Promise<() => Promise<void>> {
   const { context, cleanup } = await prepareRun('e2e', 'ESTELA_E2E_KEEP', async root => ({
     repo,

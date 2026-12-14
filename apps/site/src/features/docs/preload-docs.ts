@@ -2,19 +2,9 @@ import { loadDoc } from './doc-loader.ts'
 import { docsSplatFromPathname, slugsFromSplat } from './docs-path.ts'
 import { source } from './source.ts'
 
-/** Preloads the English and (when active) Chinese MDX modules for `pathname` before `hydrateRoot`. */
 export async function preloadDocsForLocation(pathname: string, htmlLang: string): Promise<void> {
   const slugs = slugsFromSplat(docsSplatFromPathname(pathname))
-  const paths = new Set<string>()
-  const enPage = source.getPage(slugs, 'en')
-  if (enPage) {
-    paths.add(enPage.path)
-  }
-  if (htmlLang === 'zh-CN') {
-    const zhPage = source.getPage(slugs, 'zh-CN')
-    if (zhPage) {
-      paths.add(zhPage.path)
-    }
-  }
-  await Promise.allSettled([...paths].map(path => loadDoc(path)))
+  const langs = htmlLang === 'zh-CN' ? (['en', 'zh-CN'] as const) : (['en'] as const)
+  const paths = new Set(langs.map(l => source.getPage(slugs, l)?.path).filter((p): p is string => Boolean(p)))
+  await Promise.allSettled([...paths].map(loadDoc))
 }

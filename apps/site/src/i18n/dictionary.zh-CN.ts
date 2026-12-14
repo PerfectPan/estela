@@ -1,19 +1,19 @@
 import type { Dictionary } from './dictionary.en.ts'
 
-// Product names (Estela, Claude Code, Model saw in the UI is 模型所见), commands, flags, paths, and format names
-// stay as written in README.zh-CN.md.
+// 产品名（Estela、Claude Code、模型所见）、命令、参数、路径和格式名与 README.zh-CN.md 保持一致。
+// 统一术语：代理、主目录、Token、目录价费用。
 
 export const zhCN = {
   meta: {
-    title: 'Estela：看清模型在每次请求时看到了什么',
-    description: 'Agent 会话的本地查看器。从本机日志重建请求时间线、事件列表、目录价费用，以及每个请求收到的上下文。',
+    title: 'Estela — 本地代理会话检查器',
+    description: '本地代理日志查看器：请求时间线、事件列表、单次请求上下文重建、目录价费用与会话对比。',
   },
   nav: {
     label: '主导航',
     skip: '跳到正文',
-    features: '功能',
+    features: '能力',
     demo: '演示',
-    agents: 'Agent',
+    agents: '代理',
     privacy: '隐私',
     docs: '文档',
     language: '语言',
@@ -22,85 +22,79 @@ export const zhCN = {
     themeToLight: '切换到浅色主题',
   },
   hero: {
-    eyebrow: 'Agent 会话的本地查看器',
-    titleLead: '看清模型在每次请求时',
-    titleTail: '看到了什么。',
-    lead: 'Estela 把本机的 Agent 会话集中到一个本地界面：每个会话有请求时间线、事件列表和 Token 用量，每个请求对应模型当时收到的上下文。',
+    eyebrow: '本地会话检查器',
+    titleLead: '每次请求的上下文，',
+    titleTail: '从本机日志重建。',
+    lead: '覆盖 18 种代理的请求时间线、事件列表、Token 用量、目录价费用与单次请求上下文重建。',
     copy: '复制命令',
     copied: '已复制',
-    demo: '打开在线演示',
-    source: 'GitHub 源码',
-    facts: ['Node.js 24 或更高版本', '默认绑定 localhost', '只读日志，从不写入', 'GPL-3.0-only'],
+    demo: '在线演示',
+    source: 'GitHub',
+    facts: ['Node.js 24+', '仅绑定 localhost', '只读日志', 'GPL-3.0-only'],
     scene: {
-      label:
-        '按 Estela 的画法绘制的一个会话：每个请求一根柱形，高度是输入 Token。上下文逐步增长，上下文压缩把它截断，两条子代理泳道从主泳道分出。',
+      label: '会话时间线：每个请求一根按输入 Token 缩放的柱形，虚线标出上下文压缩边界，两条子代理泳道从主泳道分出。',
       sample: '示例会话',
-      context: '每个请求的输入 Token',
+      context: '单次请求输入 Token',
       compaction: '上下文压缩',
       lane: '子代理泳道',
       selected: '模型所见',
     },
   },
   answers: {
-    eyebrow: '它回答的问题',
-    title: '日志告诉你发生了什么。Estela 让你看到模型当时手里有什么。',
+    eyebrow: '核心能力',
+    title: '围绕规范事件序列的八个视图',
     items: [
       {
         id: 'saw',
-        question: '这次请求时，模型看到了什么？',
-        answer:
-          '选中任意请求，Estela 重建它收到的上下文：系统提示词、工具、消息，以及被上下文压缩移除的事件，并附代理记录的 Token 数。日志未记录的槽位标记为 unavailable，不作任何推测。',
+        title: '上下文重建',
+        body: '任意请求的系统提示词、工具定义、可见消息与被压缩隐藏的事件。日志未记录的槽位保持 unavailable，不做估算。',
       },
       {
         id: 'search',
-        question: '怎么找到那个会话？',
-        answer:
-          '会话浏览器把本机所有会话列在一个列表里，最新的在前。可以按代理、项目和标记过滤，也可以搜索标题、你输入的提示词、回复、日志记录的推理和工具结果。打开匹配正文的会话时，会直接选中包含匹配内容的事件。',
+        title: '会话浏览器与检索',
+        body: '按最近活跃排序的本机会话列表，支持按代理、项目与标记筛选，以及跨标题、提示词、回复、推理与工具结果的全文搜索。',
       },
       {
         id: 'find',
-        question: '怎么在会话里找到某一处？',
-        answer:
-          '按 / 搜索已加载的事件，范围覆盖所有轮次和子代理。时间线标出匹配位置，按 Enter 和 Shift+Enter 前后跳转。离线报告和 dsh 插件也支持这项功能。',
+        title: '会话内查找',
+        body: '按 / 搜索已加载轮次与子代理，时间线同步标出命中位置；离线报告与 dsh 插件同样可用。',
       },
       {
         id: 'compaction',
-        question: '上下文压缩移除了什么？',
-        answer:
-          '上下文压缩显示为一条虚线，标出压缩前后的 Token 数。模型所见会列出被移除的事件，对比则并排显示两个请求的上下文：哪些事件进入了上下文、哪些被压缩隐藏，以及系统提示词或工具是否变化。',
+        title: '压缩边界与上下文对比',
+        body: '时间线虚线标出压缩前后 Token 数，列出隐藏事件，并排对比两次请求的系统提示词、工具与消息变化。',
       },
       {
         id: 'tokens',
-        question: 'Token 和钱都花在了哪里？',
-        answer:
-          '时间线中每个请求一根柱形，高度为输入 Token，并标注提示词、失败的工具调用和上下文压缩。每个请求、每轮、每个子代理和整个会话都显示已记录 Token 的目录价和缓存占比；不完整的合计会说明遗漏了多少个请求，日志无法计价的请求显示为 unavailable。',
+        title: 'Token 时间线与目录价费用',
+        body: '按请求绘制输入 Token 柱形与提示词、失败、压缩标记，结合 LiteLLM 价格快照展示目录价费用与缓存占比；未计价请求单独标注，不记作 $0。',
       },
       {
         id: 'bottlenecks',
-        question: '哪个工具慢或失败了？',
-        answer:
-          '瓶颈分析面板按调用次数、失败次数、时长或可见输出量给工具排序。可跳转到失败结果、最慢调用，或目录价费用最高、Token 数最多、时长最长的请求。',
+        title: '工具与请求瓶颈',
+        body: '按调用次数、失败次数、耗时与可见输出字节排序工具，支持直达失败结果与峰值请求。',
       },
       {
         id: 'compare',
-        question: '两次运行有什么不同？',
-        answer:
-          '在本地查看器中选择两次运行，查看目录价费用、Token 数、时长和工具失败次数的变化，并对比单次请求峰值和上下文压缩前后主代理的输入量变化。',
+        title: '会话对比',
+        body: '并排比较两次运行的目录价费用、Token、耗时、工具失败、请求峰值与主泳道输入增长。',
       },
       {
         id: 'lanes',
-        question: '每个子代理做了什么？',
-        answer:
-          '每个子代理在时间线中有自己的泳道。事件列表可以按轮次分组，也可以按代理分组，每个代理一个标题，并实时跟踪运行中的会话。',
+        title: '子代理泳道与实时跟踪',
+        body: '每个子代理独立时间线泳道，支持按轮次或按代理分组的事件列表，以及活跃会话的实时增量跟踪。',
       },
     ],
-    // 图中的标题和数字是示例，不是真实会话。
+    // 图中的标题与数量为示例数据，非真实录制会话。
     figure: {
       system: '系统提示词',
-      tools: '工具',
-      messages: '消息',
-      removed: '被上下文压缩移除',
+      tools: '工具定义',
+      messages: '可见消息',
+      removed: '压缩隐藏',
       unavailable: 'unavailable',
+      toolCount: '24 个工具',
+      eventCount: '18 条事件',
+      hiddenCount: '34 条事件',
       request: '请求',
       prompt: '提示词',
       failed: '失败的工具调用',
@@ -122,7 +116,7 @@ export const zhCN = {
       metric: '指标',
       change: '变化',
       compareRows: [
-        { metric: '目录价', a: '$0.35', b: '$0.22', change: '−$0.13' },
+        { metric: '目录价费用', a: '$0.35', b: '$0.22', change: '−$0.13' },
         { metric: '输出 Token', a: '6,192', b: '3,619', change: '−2,573' },
         { metric: '输入 Token', a: '911,563', b: '609,723', change: '−301,840' },
       ],
@@ -130,85 +124,93 @@ export const zhCN = {
   },
   showcase: {
     eyebrow: '演示视频',
-    title: '32 秒看完工作区。',
-    lead: '搜索本机的会话，查看上下文压缩移除了什么、模型看到了什么，读取一个请求的目录价，按失败次数和时长给工具排序，并对比两次运行。界面是真实的 Estela，会话是示例数据。',
-    label: 'Estela 演示视频：搜索、上下文压缩、模型所见、目录价、工具调用和对比',
-    meta: '1920 × 1080 · 60 fps · 含声音',
+    title: '32 秒工作区演示',
+    lead: '基于示例会话展示会话检索、压缩边界、模型所见、目录价费用、工具瓶颈与会话对比。',
+    label: 'Estela 演示视频：会话检索、压缩边界、模型所见、目录价费用、工具瓶颈与会话对比',
+    meta: '1920 × 1080 · 60 fps · 含音频',
   },
   demo: {
     eyebrow: '在线演示',
-    title: '真实的报告，不是截图。',
-    lead: '这是 build 命令用内置演示 trace 生成的文件：一个已脱敏的 index.html，无需服务器即可打开。点击一个请求，查看模型所见。',
-    open: '在新标签页打开演示',
-    frame: '内置演示 trace 的 Estela 报告',
-    small: '报告是桌面端工具。请在更宽的屏幕上查看，或在新标签页打开。',
+    title: '静态报告预览',
+    lead: '由内置示例 trace 生成的单文件脱敏 index.html，无需服务端即可离线打开。',
+    open: '新标签页打开',
+    frame: '内置示例 trace 的 Estela 报告',
+    small: '桌面端工作区预览。请在更宽的屏幕上查看或在新标签页打开。',
   },
   commands: {
-    eyebrow: '一条命令',
-    title: '运行它，然后选一个会话。',
-    lead: '它在 localhost:7392 启动服务器，打开浏览器，并为支持的 Agent 建立会话索引。带上路径则直接打开那个会话。',
+    eyebrow: '命令行',
+    title: '常用命令',
+    lead: '在 localhost:7392 启动本地服务并自动索引会话，同时提供终端选择、静态报告导出与 stdio MCP。',
     rows: [
-      { command: 'npx @rivus/estela', what: '本机的会话浏览器。' },
-      { command: 'npx @rivus/estela <path>', what: '加载该会话，然后打开它的工作区。' },
-      { command: 'npx @rivus/estela --pick', what: '在终端中搜索并选择会话。' },
-      { command: 'npx @rivus/estela build <path>', what: '把一个会话的报告写成一个 index.html。' },
-      { command: 'npx @rivus/estela mcp', what: '通过 stdio 提供的 MCP 服务器：十个只读工具，覆盖全部会话。' },
+      { command: 'npx @rivus/estela', what: '本地会话浏览器。' },
+      { command: 'npx @rivus/estela <path>', what: '打开指定路径的会话工作区。' },
+      { command: 'npx @rivus/estela --pick', what: '终端会话选择器。' },
+      { command: 'npx @rivus/estela build <path>', what: '生成单文件脱敏 index.html 报告。' },
+      { command: 'npx @rivus/estela mcp', what: '提供十个只读工具的 stdio MCP 服务。' },
     ],
   },
   elsewhere: {
-    eyebrow: '把会话带到别处',
-    title: '导出，或让另一个 Agent 来问。',
+    eyebrow: '集成与导出',
+    title: '导出格式、MCP 与插件',
     items: [
       {
         name: 'ATIF v1.8',
         command: 'npx @rivus/estela export-atif <path>',
-        body: '一份 trajectory，用于 Harbor 数据集和评测。每个 step 标明它来自哪些规范事件。',
+        body: '面向 Harbor 评测的 trajectory JSON，保留每步对应的规范事件 ID 与可选目录价费用。',
       },
       {
         name: 'OTLP/JSON',
         command: 'npx @rivus/estela export-otlp <path>',
-        body: '一个 ExportTraceServiceRequest，span 带 OpenTelemetry GenAI 属性，可用于 Langfuse、LangSmith 和 Phoenix。',
+        body: '携带 OpenTelemetry GenAI 属性的 ExportTraceServiceRequest，适配 Langfuse、LangSmith 与 Phoenix。',
       },
       {
         name: 'MCP',
         command: 'npx @rivus/estela mcp',
-        body: '通过 stdio 提供十个只读工具，Agent 可以找到之前的会话，查看事件与费用，并读取或对比某次请求时模型看到了什么。',
+        body: '通过 stdio 提供十个只读工具，供代理检索历史会话、读取事件与费用并对比请求上下文。',
+      },
+      {
+        name: 'dsh 插件',
+        command: 'dsh plugin add @rivus/dsh-estela',
+        body: '嵌入 DeepSeek Harness 网页端，在 Chat 与 Trajectory 旁直接打开当前会话工作区。',
       },
     ],
   },
   agents: {
-    eyebrow: '支持的 Agent',
-    title: '十八种 Agent，从它们保存会话的位置读取。',
-    lead: '各 Agent 的 home 目录覆盖设置同样生效。目录不存在时显示 0 个会话和检查过的路径；无法解析的文件会列出文件、行号和原因。',
-    grok: 'Grok Build 只按轮次记录 Token 用量，因此 Grok Build 会话每轮对应一个请求。',
+    eyebrow: '支持的代理',
+    title: '十八种代理，直接读取原生日志路径',
+    lead: '各代理的主目录覆盖环境变量均生效。目录不存在时显示 0 个会话与检查路径；无法解析的文件报告路径、行号与原因。',
+    grok: 'Grok Build 与 Cline CLI 按轮次记录用量，DimCode 按结算记录用量；其余代理按请求记录。',
   },
   privacy: {
     eyebrow: '隐私',
-    title: '会话留在你的机器上。',
+    title: '本地处理与明确边界',
     items: [
-      { title: '只在本机', body: '所有处理都在本机完成。服务器只绑定 localhost，不会把任何内容发送到别处。' },
-      { title: '只读', body: '会话文件只读，不写入。URL 只携带不透明的 trace id，从不包含路径。' },
+      { title: '仅限本地', body: '解析与渲染全部在本机完成。开发服务默认绑定 localhost，不发送任何遥测数据。' },
+      { title: '只读访问', body: '从不修改会话日志文件。浏览器 URL 仅携带不透明 trace id，不暴露文件系统路径。' },
       {
-        title: '脱敏',
-        body: '本地服务器把 home 目录替换成 ~，并把一组固定格式的 token 以及 PASSWORD= 这类带名称凭据的值替换成占位符。其他形态的密钥不会被替换。',
+        title: '规则脱敏',
+        body: '主目录替换为 ~，固定格式的 Token 与 PASSWORD= 等带名凭据替换为占位符；未识别密钥保持原样。',
       },
-      { title: '报告始终脱敏', body: '报告仍保留会话文本和文件内容，分享前请先阅读。' },
       {
-        title: '可随时删除的索引',
-        body: '权限为 0600 的缓存按原样保存标题、路径、数字和提示词。浏览器搜索还会为每个会话缓存最多 32 KiB 的脱敏正文。用 --no-content-index 跳过正文，或用 --no-index 跳过全部索引。',
+        title: '报告始终脱敏',
+        body: '无论 ESTELA_REDACT 取值如何，静态报告始终脱敏。分享前仍需检查提示词与文件片段。',
+      },
+      {
+        title: '可清除索引',
+        body: '权限 0600 的索引按原样缓存标题、路径、指标与提示词，并为每个会话缓存最多 32 KiB 脱敏正文。可用 --no-content-index 或 --no-index 跳过。',
       },
     ],
   },
   docs: {
-    eyebrow: '文档与源码',
-    title: '继续阅读。',
+    eyebrow: '文档',
+    title: '指南与参考',
     links: [
-      { id: 'readme', label: 'README', body: '它是什么、一条命令，以及支持的 Agent。' },
-      { id: 'guide', label: '用户指南', body: '概念、工作区、导出、MCP、隐私和排障。' },
+      { id: 'readme', label: 'README', body: '概览、常用命令与支持代理。' },
+      { id: 'guide', label: '用户指南', body: '概念、工作区、导出、MCP、dsh 插件、隐私与排障。' },
       { id: 'reference', label: '参考文档', body: '公共接口、MCP 工具与导出格式。' },
-      { id: 'architecture', label: '架构', body: '当前行为和系统结构。' },
-      { id: 'design', label: '视觉设计', body: '页面、设计令牌和编码规则。' },
-      { id: 'contributing', label: '贡献指南', body: '工作流、变更门禁和发布意图。' },
+      { id: 'architecture', label: '架构', body: '包分层、通信协议与运行时约束。' },
+      { id: 'design', label: '视觉设计', body: '界面、设计令牌与视觉编码规则。' },
+      { id: 'contributing', label: '贡献指南', body: '开发工作流、校验门禁与发布规则。' },
     ],
   },
   docsSidebar: {
@@ -220,7 +222,7 @@ export const zhCN = {
     retry: '重试',
   },
   footer: {
-    wake: 'Estela 是西班牙语，指船驶过水面后留下的航迹。会话日志是 Agent 运行后留下的痕迹，Estela 读的就是它。',
+    wake: 'Estela（西班牙语：航迹）——以只读方式检查代理留下的会话日志。',
     license: 'GPL-3.0-only',
     changelog: '更新日志',
     security: '安全',

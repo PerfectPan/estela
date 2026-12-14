@@ -1,188 +1,168 @@
-import type { ExportReportResult } from '@rivus/estela-rpc'
-import { Match, Show, Switch, createSignal } from 'solid-js'
-import { ExportIcon } from '@/components/icons.tsx'
+import { REPORT_MAX_BYTES, REPORT_MAX_EVENTS, type ExportReportResult } from '@rivus/estela-core'
+import { createSignal, Show } from 'solid-js'
+import { Btn, Icon } from '@/components/common.tsx'
+import { bytes, num } from '@/i18n/locale-format.ts'
 import { locale, translate as t } from '@/i18n/locale.ts'
-import { messageOf } from '@/lib/error-message.ts'
-import { formatBytes, formatNumber } from '@/lib/format.ts'
-import { scopedClient } from '@/shell/client.ts'
-
-/** Must match `REPORT_MAX_EVENTS` and `REPORT_MAX_BYTES` in `@rivus/estela-core`. */
-const MAX_EVENTS = 2000
-const MAX_BYTES = 20 * 1000 * 1000
+import { messageOf } from '@/lib/event-text.ts'
+import { elRef } from '@/lib/format.ts'
+import { scopedClient } from './client.ts'
 
 type ExportState =
   | { status: 'idle' }
   | { status: 'writing' }
   | { status: 'done'; result: ExportReportResult }
   | { status: 'error'; reason: string }
+const S = {
+  trigger:
+    'flex h-8 items-center gap-[7px] rounded-lg border border-input px-3 text-[13px] whitespace-nowrap text-foreground hover:bg-accent',
+  dialog:
+    'm-auto w-full max-w-[520px] rounded-xl border border-border bg-secondary p-0 text-[13px] text-foreground shadow-lg backdrop:bg-background/80',
+  cancel: 'rounded-md border border-input px-3 py-1.5 text-[13px] text-foreground hover:bg-accent',
+  confirm:
+    'rounded-md bg-primary px-3 py-1.5 text-[13px] font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-60',
+  path: 'font-mono text-[12px] break-all text-foreground select-all',
+} as const
 
-/**
- * "Export report" and its dialog: what the report holds and what stays in it, then
- * `export-report` for this session, then where it was written.
- */
 export function ExportReport(props: { traceId: string }) {
   const [open, setOpen] = createSignal(false)
   const [state, setState] = createSignal<ExportState>({ status: 'idle' })
-  let confirm: HTMLButtonElement | undefined
-  let trigger: HTMLButtonElement | undefined
-  let dialog: HTMLDivElement | undefined
+  const [confirm, trigger, dialog] = [
+    elRef<HTMLButtonElement>(),
+    elRef<HTMLButtonElement>(),
+    elRef<HTMLDialogElement>(),
+  ]
 
   function show(): void {
     if (state().status !== 'writing') {
       setState({ status: 'idle' })
     }
     setOpen(true)
-    queueMicrotask(() => confirm?.focus())
+    queueMicrotask(() => {
+      if (dialog.el && !dialog.el.open) {
+        dialog.el.showModal()
+      }
+      confirm.el?.focus()
+    })
   }
   function hide(): void {
+    if (dialog.el?.open) {
+      dialog.el.close()
+    }
     setOpen(false)
-    trigger?.focus()
+    trigger.el?.focus()
   }
   async function run(): Promise<void> {
     setState({ status: 'writing' })
     try {
-      const ctx = await scopedClient()
-      const result = await ctx.rpc.call('export-report', { traceId: props.traceId, locale: locale() })
+      const result = await (
+        await scopedClient()
+      ).rpc.call('export-report', { traceId: props.traceId, locale: locale() })
       setState({ status: 'done', result })
-      // The Export button is gone now; keep focus in the dialog.
-      dialog?.querySelector<HTMLElement>('button')?.focus()
+      dialog.el?.querySelector<HTMLElement>('button')?.focus()
     } catch (error) {
       setState({ status: 'error', reason: messageOf(error) })
-      confirm?.focus()
+      confirm.el?.focus()
     }
   }
-  /** Modal: Escape closes it and goes no further (the workspace clears its range on Escape); Tab stays inside. */
-  function onKey(event: KeyboardEvent): void {
-    if (event.key === 'Escape') {
-      event.preventDefault()
-      event.stopPropagation()
+  const renderStatus = () => {
+    const s = state()
+    if (s.status === 'writing') {
+      return (
+        <p class="m-0 text-muted-foreground" role="status">
+          {t('report.writing')}
+        </p>
+      )
+    }
+    if (s.status === 'done') {
+      return (
+        <div class="flex flex-col gap-1" role="status" data-testid="export-written">
+          <span class="text-foreground">{t('report.written')}</span>
+          <code class={S.path} data-testid="export-path">
+            {s.result.path}
+          </code>
+          <span class="text-muted-foreground">
+            {t('report.writtenDetail', { included: num(s.result.included), total: num(s.result.total) })}
+          </span>
+        </div>
+      )
+    }
+    return s.status === 'error' ? (
+      <p class="m-0 text-destructive" role="alert">
+        {t('report.failed', { reason: s.reason })}
+      </p>
+    ) : null
+  }
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      e.stopPropagation()
       hide()
       return
     }
-    if (event.key !== 'Tab' || !dialog) {
+    if (e.key !== 'Tab' || !dialog.el) {
       return
     }
     const focusable = [
-      ...dialog.querySelectorAll<HTMLElement>('button:not([disabled]), [href], [tabindex]:not([tabindex="-1"])'),
+      ...dialog.el.querySelectorAll<HTMLElement>('button:not([disabled]), [href], [tabindex]:not([tabindex="-1"])'),
     ]
     if (focusable.length === 0) {
       return
     }
-    const first = focusable[0]!
-    const last = focusable.at(-1)!
-    const active = document.activeElement
+    const [first, last, active] = [focusable[0]!, focusable.at(-1)!, document.activeElement]
     const inside = active instanceof HTMLElement && focusable.includes(active)
-    if (event.shiftKey && (active === first || !inside)) {
-      event.preventDefault()
+    if (e.shiftKey && (active === first || !inside)) {
+      e.preventDefault()
       last.focus()
-    } else if (!event.shiftKey && (active === last || !inside)) {
-      event.preventDefault()
+    } else if (!e.shiftKey && (active === last || !inside)) {
+      e.preventDefault()
       first.focus()
     }
   }
-
-  const written = () => {
-    const current = state()
-    return current.status === 'done' ? current.result : undefined
-  }
-  const failed = () => {
-    const current = state()
-    return current.status === 'error' ? current.reason : undefined
-  }
-  const button = 'rounded-md border border-input px-3 py-1.5 text-[13px] text-foreground hover:bg-accent'
   return (
     <>
-      <button
-        ref={element => {
-          trigger = element
-        }}
-        type="button"
-        class="flex h-8 items-center gap-[7px] rounded-lg border border-input px-3 text-[13px] whitespace-nowrap text-foreground hover:bg-accent"
-        aria-haspopup="dialog"
-        data-testid="export-report"
-        onClick={show}
-      >
-        <ExportIcon />
+      <Btn ref={trigger.set} class={S.trigger} aria-haspopup="dialog" data-testid="export-report" onClick={show}>
+        <Icon name="export" />
         {t('report.export')}
-      </button>
+      </Btn>
       <Show when={open()}>
-        <div
-          class="fixed inset-0 z-50 grid place-items-center bg-background/80 px-6"
-          onClick={event => event.target === event.currentTarget && hide()}
+        <dialog
+          ref={dialog.set}
+          aria-modal="true"
+          aria-labelledby="export-title"
+          class={S.dialog}
+          data-testid="export-dialog"
+          onCancel={e => (e.preventDefault(), hide())}
+          onKeyDown={onKey}
+          onClick={e => e.target === e.currentTarget && hide()}
         >
-          <div
-            ref={element => {
-              dialog = element
-            }}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="export-title"
-            class="flex w-full max-w-[520px] flex-col gap-3 rounded-xl border border-border bg-secondary p-5 text-[13px] shadow-lg"
-            data-testid="export-dialog"
-            onKeyDown={onKey}
-          >
+          <div class="flex flex-col gap-3 p-5">
             <h2 id="export-title" class="m-0 text-[15px] font-semibold text-foreground">
               {t('report.dialogTitle')}
             </h2>
             <p class="m-0 text-muted-foreground">{t('report.dialogBody')}</p>
             <p class="m-0 font-medium text-foreground">{t('report.dialogKeeps')}</p>
             <p class="m-0 text-muted-foreground">
-              {t('report.dialogLimit', {
-                events: formatNumber(MAX_EVENTS, locale()),
-                size: formatBytes(MAX_BYTES, locale()),
-              })}
+              {t('report.dialogLimit', { events: num(REPORT_MAX_EVENTS), size: bytes(REPORT_MAX_BYTES) })}
             </p>
-            <Switch>
-              <Match when={state().status === 'writing'}>
-                <p class="m-0 text-muted-foreground" role="status">
-                  {t('report.writing')}
-                </p>
-              </Match>
-              <Match when={written()}>
-                {result => (
-                  <div class="flex flex-col gap-1" role="status" data-testid="export-written">
-                    <span class="text-foreground">{t('report.written')}</span>
-                    <code class="font-mono text-[12px] break-all text-foreground select-all" data-testid="export-path">
-                      {result().path}
-                    </code>
-                    <span class="text-muted-foreground">
-                      {t('report.writtenDetail', {
-                        included: formatNumber(result().included, locale()),
-                        total: formatNumber(result().total, locale()),
-                      })}
-                    </span>
-                  </div>
-                )}
-              </Match>
-              <Match when={failed()}>
-                {reason => (
-                  <p class="m-0 text-destructive" role="alert">
-                    {t('report.failed', { reason: reason() })}
-                  </p>
-                )}
-              </Match>
-            </Switch>
+            {renderStatus()}
             <div class="flex justify-end gap-2 pt-1">
-              <button type="button" class={button} onClick={hide}>
-                {state().status === 'done' ? t('report.close') : t('report.cancel')}
-              </button>
-              <Show when={state().status !== 'done'}>
-                <button
-                  ref={element => {
-                    confirm = element
-                  }}
-                  type="button"
-                  class="rounded-md bg-primary px-3 py-1.5 text-[13px] font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-60"
+              <Btn class={S.cancel} onClick={hide}>
+                {t(state().status === 'done' ? 'report.close' : 'report.cancel')}
+              </Btn>
+              {state().status !== 'done' && (
+                <Btn
+                  ref={confirm.set}
+                  class={S.confirm}
                   disabled={state().status === 'writing'}
                   data-testid="export-confirm"
                   onClick={() => void run()}
                 >
                   {t('report.confirm')}
-                </button>
-              </Show>
+                </Btn>
+              )}
             </div>
           </div>
-        </div>
+        </dialog>
       </Show>
     </>
   )

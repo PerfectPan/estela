@@ -1,88 +1,113 @@
-import type { MessageKey } from '@/i18n/locale.ts'
-import type { ThemeMode } from '@/shell/theme.ts'
 import type { JSX } from 'solid-js'
-import { For, Match, Show, Switch } from 'solid-js'
-import { chooseLocale, locale, translate as t } from '@/i18n/locale.ts'
-import { chooseTheme, nextThemeMode, themeMode } from '@/shell/theme.ts'
-import { Logo } from '@/shell/logo.tsx'
-import { SearchIcon, SystemIcon, SunIcon, MoonIcon } from '@/components/icons.tsx'
+import { createSignal, For, Show } from 'solid-js'
+import { Btn, Icon, type IconName } from '@/components/common.tsx'
+import { chooseLocale, locale, translate as t, type MessageKey } from '@/i18n/locale.ts'
 
-const THEME_LABEL: Record<ThemeMode, MessageKey> = {
-  system: 'common.themeSystem',
-  light: 'common.themeLight',
-  dark: 'common.themeDark',
+export type ThemeMode = 'system' | 'light' | 'dark'
+const THEME_KEY = 'estela-theme'
+const media = () => window.matchMedia('(prefers-color-scheme: dark)')
+const [themeMode, setThemeMode] = createSignal<ThemeMode>('system')
+const applyTheme = () => {
+  const c = themeMode()
+  document.documentElement.dataset.theme = c === 'system' ? (media().matches ? 'dark' : 'light') : c
 }
 
-const themeLabel = () =>
-  t('common.themeSwitch', {
-    mode: t(THEME_LABEL[themeMode()]),
-    next: t(THEME_LABEL[nextThemeMode(themeMode())]),
+export function initTheme(): void {
+  let saved: ThemeMode = 'system'
+  try {
+    const v = localStorage.getItem(THEME_KEY)
+    if (v === 'dark' || v === 'light') {
+      saved = v
+    }
+  } catch {
+    // Private mode.
+  }
+  setThemeMode(saved)
+  applyTheme()
+  media().addEventListener('change', () => {
+    if (themeMode() === 'system') {
+      applyTheme()
+    }
   })
+}
 
-/**
- * The shared 52 px top bar of both screens: logo, breadcrumbs, the ⌘K button, the
- * theme and language switches, and screen actions (the workspace's "Export report").
- * The ⌘K button is a plain button whose label names what it focuses: the event ledger, or the
- * session list's search box, the one screen where it also carries a search icon.
- */
+function chooseTheme(next: ThemeMode): void {
+  try {
+    if (next === 'system') {
+      localStorage.removeItem(THEME_KEY)
+    } else {
+      localStorage.setItem(THEME_KEY, next)
+    }
+  } catch {
+    // Private mode.
+  }
+  setThemeMode(next)
+  applyTheme()
+}
+
+const nextTheme = (c: ThemeMode): ThemeMode => (c === 'system' ? 'light' : c === 'light' ? 'dark' : 'system')
+const META: Record<ThemeMode, readonly [MessageKey, IconName]> = {
+  system: ['common.themeSystem', 'system'],
+  light: ['common.themeLight', 'sun'],
+  dark: ['common.themeDark', 'moon'],
+}
+const themeLabel = () =>
+  t('common.themeSwitch', { mode: t(META[themeMode()][0]), next: t(META[nextTheme(themeMode())][0]) })
+const S = {
+  bar: 'flex h-[52px] shrink-0 items-center justify-between gap-4 border-b border-border bg-background px-5',
+  jump: 'flex h-8 items-center gap-2 rounded-lg border border-input px-2.5 text-[13px] whitespace-nowrap text-muted-foreground hover:bg-accent hover:text-foreground',
+  kbd: 'rounded border border-input px-[5px] py-px font-mono text-[11px] leading-none text-subtle',
+  icon: 'grid size-8 place-items-center rounded-lg border border-input text-muted-foreground hover:bg-accent hover:text-foreground',
+  lang: 'grid h-8 min-w-8 place-items-center rounded-lg border border-input px-1.5 font-mono text-[12px] text-muted-foreground hover:bg-accent hover:text-foreground',
+} as const
+
 export function TopBar(props: {
   crumbs?: string[]
   onJump?: () => void
-  /** The label of the ⌘K button; `common.goToEvents` unless set. */
   jumpLabel?: MessageKey
-  /** Draws the search icon in front of the label, for a screen whose ⌘K button focuses a search box. */
   searchIcon?: boolean
   actions?: JSX.Element
   report?: boolean
-  embedded?: boolean
 }) {
   const crumbs = () => props.crumbs ?? []
+  const switchTheme = () => chooseTheme(nextTheme(themeMode()))
+  const switchLang = () => chooseLocale(locale() === 'en' ? 'zh-CN' : 'en')
   return (
-    <header class="flex h-[52px] shrink-0 items-center justify-between gap-4 border-b border-border bg-background px-5">
+    <header class={S.bar}>
       <div class="flex min-w-0 items-center gap-3.5">
-        <Show
-          when={!props.embedded}
-          fallback={
-            <span class="flex shrink-0 items-center gap-2.5 text-foreground">
-              <Logo />
-              <span class="text-[15px] font-semibold tracking-[-0.01em]">{t('common.appName')}</span>
-            </span>
-          }
-        >
-          <a href="#/" class="flex shrink-0 items-center gap-2.5 text-foreground">
-            <Logo />
-            <span class="text-[15px] font-semibold tracking-[-0.01em]">{t('common.appName')}</span>
-          </a>
-        </Show>
+        <a href="#/" class="flex shrink-0 items-center gap-2.5 text-foreground">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path
+              d="M3 17 L8.5 9 L13 14 L21 5"
+              stroke="var(--foreground)"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+            <circle cx="3" cy="17" r="2" fill="var(--background)" stroke="var(--kind-request)" stroke-width="1.6" />
+            <circle cx="8.5" cy="9" r="2" fill="var(--background)" stroke="var(--foreground)" stroke-width="1.6" />
+            <circle cx="13" cy="14" r="2" fill="var(--background)" stroke="var(--foreground)" stroke-width="1.6" />
+            <circle cx="21" cy="5" r="2" fill="var(--kind-request)" />
+          </svg>
+          <span class="text-[15px] font-semibold tracking-[-0.01em]">{t('common.appName')}</span>
+        </a>
         <nav class="flex min-w-0 items-center gap-2.5 text-[13px]">
           <span class="text-subtle">/</span>
-          {/* A report or embedded workspace has no session list to go back to. */}
-          <Switch
+          <Show
+            when={props.report}
             fallback={
-              <a
-                href="#/"
-                class={crumbs().length > 0 ? 'text-muted-foreground hover:text-foreground' : 'text-foreground'}
-              >
+              <a href="#/" class={crumbs().length ? 'text-muted-foreground hover:text-foreground' : 'text-foreground'}>
                 {t('common.sessions')}
               </a>
             }
           >
-            <Match when={props.report}>
-              <span class="text-muted-foreground">{t('report.title')}</span>
-            </Match>
-            <Match when={props.embedded}>
-              <span class={crumbs().length > 0 ? 'text-muted-foreground' : 'text-foreground'}>
-                {t('common.session')}
-              </span>
-            </Match>
-          </Switch>
+            <span class="text-muted-foreground">{t('report.title')}</span>
+          </Show>
           <For each={crumbs()}>
-            {(crumb, index) => (
+            {(crumb, i) => (
               <>
                 <span class="text-subtle">/</span>
-                <span
-                  class={`truncate ${index() === crumbs().length - 1 ? 'text-foreground' : 'text-muted-foreground'}`}
-                >
+                <span class={`truncate ${i() === crumbs().length - 1 ? 'text-foreground' : 'text-muted-foreground'}`}>
                   {crumb}
                 </span>
               </>
@@ -91,56 +116,34 @@ export function TopBar(props: {
         </nav>
       </div>
       <div class="flex shrink-0 items-center gap-2.5">
-        <button
-          type="button"
-          class="flex h-8 items-center gap-2 rounded-lg border border-input px-2.5 text-[13px] whitespace-nowrap text-muted-foreground hover:bg-accent hover:text-foreground"
-          aria-keyshortcuts="Meta+K Control+K"
-          onClick={() => props.onJump?.()}
-        >
+        <Btn class={S.jump} aria-keyshortcuts="Meta+K Control+K" onClick={() => props.onJump?.()}>
           <Show when={props.searchIcon}>
-            <SearchIcon />
+            <Icon name="search" />
           </Show>
           <span>{t(props.jumpLabel ?? 'common.goToEvents')}</span>
-          <kbd
-            aria-hidden="true"
-            class="rounded border border-input px-[5px] py-px font-mono text-[11px] leading-none text-subtle"
-          >
+          <kbd aria-hidden="true" class={S.kbd}>
             ⌘K
           </kbd>
-        </button>
-        <Show when={!props.embedded}>
-          <button
-            type="button"
-            class="grid size-8 place-items-center rounded-lg border border-input text-muted-foreground hover:bg-accent hover:text-foreground"
-            aria-label={themeLabel()}
-            title={themeLabel()}
-            data-testid="theme-switch"
-            data-mode={themeMode()}
-            onClick={() => chooseTheme(nextThemeMode(themeMode()))}
-          >
-            <Switch>
-              <Match when={themeMode() === 'system'}>
-                <SystemIcon />
-              </Match>
-              <Match when={themeMode() === 'light'}>
-                <SunIcon />
-              </Match>
-              <Match when={themeMode() === 'dark'}>
-                <MoonIcon />
-              </Match>
-            </Switch>
-          </button>
-          <button
-            type="button"
-            class="grid h-8 font-mono min-w-8 place-items-center rounded-lg border border-input px-1.5 text-[12px] text-muted-foreground hover:bg-accent hover:text-foreground"
-            aria-label={t('common.languageSwitch')}
-            title={t('common.languageSwitch')}
-            data-testid="language-switch"
-            onClick={() => chooseLocale(locale() === 'en' ? 'zh-CN' : 'en')}
-          >
-            {t('common.languageShort')}
-          </button>
-        </Show>
+        </Btn>
+        <Btn
+          class={S.icon}
+          aria-label={themeLabel()}
+          title={themeLabel()}
+          data-testid="theme-switch"
+          data-mode={themeMode()}
+          onClick={switchTheme}
+        >
+          <Icon name={META[themeMode()][1]} size={15} />
+        </Btn>
+        <Btn
+          class={S.lang}
+          aria-label={t('common.languageSwitch')}
+          title={t('common.languageSwitch')}
+          data-testid="language-switch"
+          onClick={switchLang}
+        >
+          {t('common.languageShort')}
+        </Btn>
         {props.actions}
       </div>
     </header>

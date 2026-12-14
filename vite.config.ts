@@ -4,10 +4,10 @@
 //
 // The workspace root installs only the Changesets tools, not lint-config or vite-plus, so nothing here is imported by
 // package name. Every workspace package
-// declares @perfectpan/lint-config at the same version; packages/schema's copy is used because every project depends
-// on schema, so any install includes its node_modules. For the same reason this file does not call vite-plus's
+// declares @perfectpan/lint-config at the same version; packages/kernel's copy is used because every project depends
+// on kernel, so any install includes its node_modules. For the same reason this file does not call vite-plus's
 // `defineConfig`.
-import { fmt, lint } from './packages/schema/node_modules/@perfectpan/lint-config/vite-plus.js'
+import { fmt, lint } from './packages/kernel/node_modules/@perfectpan/lint-config/vite-plus.js'
 
 /** packages/server reads sessions through the kit; elsewhere its types come in through `import type`. */
 const agentKitTypesOnly = {
@@ -94,18 +94,7 @@ export default {
         },
       },
       {
-        // No Node built-ins in the browser-safe packages outside tests; core also stays free of DevFrame.
-        files: ['packages/schema/src/**/*.{ts,mts,cts,tsx}', 'packages/rpc/src/**/*.{ts,mts,cts,tsx}'],
-        excludeFiles: ['**/*.test.{ts,mts,cts,tsx}'],
-        rules: {
-          'no-restricted-imports': [
-            'error',
-            { paths: nodeBuiltins, patterns: [{ group: ['node:*', 'node:*/**'] }, agentKitTypesOnly] },
-          ],
-          'no-restricted-globals': ['error', 'process', 'Buffer'],
-        },
-      },
-      {
+        // No Node built-ins in packages/core outside tests; core also stays free of DevFrame.
         files: ['packages/core/src/**/*.{ts,mts,cts,tsx}'],
         excludeFiles: ['**/*.test.{ts,mts,cts,tsx}'],
         rules: {
@@ -129,31 +118,43 @@ export default {
         rules: {
           'no-restricted-imports': [
             'error',
-            { paths: nodeBuiltins, patterns: [{ group: ['node:*', 'node:*/**'] }, agentKitCostOnly] },
+            {
+              paths: nodeBuiltins,
+              patterns: [
+                { group: ['node:*', 'node:*/**'] },
+                { group: ['devframe', 'devframe/**'], message: 'packages/kernel must stay DevFrame-free.' },
+                agentKitCostOnly,
+              ],
+            },
           ],
           'no-restricted-globals': ['error', 'process', 'Buffer'],
         },
       },
       {
-        // Keep the DevFrame-free server core and its store free of DevFrame, `@rivus/estela-rpc`,
-        // and the session catalog (which reaches `node:sqlite` through the session index).
-        files: ['packages/server/src/core/**/*.{ts,mts,cts,tsx}', 'packages/server/src/store/**/*.{ts,mts,cts,tsx}'],
+        // Keep the DevFrame-free server core free of DevFrame, `node:sqlite`,
+        // RPC handlers, the SQLite index, and the session catalog.
+        files: ['packages/server/src/core/**/*.{ts,mts,cts,tsx}'],
         rules: {
           'no-restricted-imports': [
             'error',
             {
+              paths: [{ name: 'node:sqlite', message: 'packages/server/src/core must not import node:sqlite.' }],
               patterns: [
                 {
-                  group: ['@rivus/estela-rpc', '@rivus/estela-rpc/**'],
-                  message: 'Import from @rivus/estela-core instead so the DevFrame-free core never reaches RPC.',
-                },
-                {
                   group: ['devframe', 'devframe/**'],
-                  message: 'packages/server/src/core and store must not import devframe.',
+                  message: 'packages/server/src/core must not import devframe.',
                 },
                 {
                   group: ['../catalog', '../catalog/**', '**/catalog/**'],
-                  message: 'packages/server/src/core and store must not import from packages/server/src/catalog/.',
+                  message: 'packages/server/src/core must not import from packages/server/src/catalog/.',
+                },
+                {
+                  group: ['../index', '../index/**', '**/index/**'],
+                  message: 'packages/server/src/core must not import from packages/server/src/index/.',
+                },
+                {
+                  group: ['../rpc', '../rpc/**', '**/rpc/**'],
+                  message: 'packages/server/src/core must not import from packages/server/src/rpc/.',
                 },
               ],
             },
@@ -161,7 +162,7 @@ export default {
         },
       },
       {
-        // The dsh plugin's host half must not pull in DevFrame, `@rivus/estela-rpc`, or the root server barrel,
+        // The dsh plugin's host half must not pull in DevFrame, node:sqlite, or the root server barrel,
         // and keeps @rivus/agent-kit type-only.
         files: ['apps/dsh-plugin/src/host/**/*.{ts,mts,cts,tsx}'],
         rules: {
@@ -173,13 +174,13 @@ export default {
                   name: '@rivus/estela-server',
                   message: 'Import from @rivus/estela-server/core instead so the dsh host stays DevFrame-free.',
                 },
+                {
+                  name: 'node:sqlite',
+                  message: 'apps/dsh-plugin/src/host must not import node:sqlite.',
+                },
               ],
               patterns: [
                 agentKitTypesOnly,
-                {
-                  group: ['@rivus/estela-rpc', '@rivus/estela-rpc/**'],
-                  message: 'Import from @rivus/estela-core instead so the dsh host stays DevFrame-free.',
-                },
                 {
                   group: ['devframe', 'devframe/**'],
                   message: 'apps/dsh-plugin/src/host must not import devframe.',
@@ -252,9 +253,8 @@ export default {
         },
       },
       {
-        // One Icon base and the stroke icons built on it: a component family, which lint-config's
-        // README exempts from one component per file (like a shadcn/ui file).
-        files: ['apps/web/src/components/icons.tsx', 'apps/site/src/components/icons.tsx'],
+        // Allow private helper components colocated with their parent component within the 500-line file cap.
+        files: ['apps/web/src/**/*.tsx', 'apps/site/src/**/*.tsx'],
         plugins: ['react'],
         rules: { 'react/no-multi-comp': 'off' },
       },

@@ -1,21 +1,38 @@
+import { notFound } from '@tanstack/react-router'
 import { dictionaryOf } from '@/i18n/locale.ts'
 import { absoluteSiteUrl } from '@/landing/page-head.ts'
+import { source } from './source.ts'
 
-export interface DocsPageMeta {
-  title: string
-  canonicalPath: string
+export type DocsPageMeta = { title: string; description?: string; canonicalPath: string }
+
+export function docsPageMeta(slugs: readonly string[], canonicalPath: string): DocsPageMeta {
+  const page = source.getPage([...slugs], 'en')
+  if (!page?.data.title) {
+    throw notFound()
+  }
+  return { title: page.data.title, description: page.data.description, canonicalPath }
 }
 
-/** `<title>`, site description, and canonical link under `SITE_ORIGIN` plus base path for a docs route. */
 export function docsHead(meta: DocsPageMeta | undefined) {
-  const description = dictionaryOf('en').meta.description
+  const fallback = dictionaryOf('en').meta.description
   if (!meta) {
-    return {
-      meta: [{ title: 'Estela' }, { name: 'description', content: description }],
-    }
+    return { meta: [{ title: 'Estela' }, { name: 'description', content: fallback }] }
   }
+  const [title, description, url] = [
+    `${meta.title} · Estela`,
+    meta.description?.trim() || fallback,
+    absoluteSiteUrl(meta.canonicalPath),
+  ]
   return {
-    meta: [{ title: `${meta.title} · Estela` }, { name: 'description', content: description }],
-    links: [{ rel: 'canonical', href: absoluteSiteUrl(meta.canonicalPath) }],
+    meta: [
+      { title },
+      { name: 'description', content: description },
+      { property: 'og:type', content: 'article' },
+      { property: 'og:site_name', content: 'Estela' },
+      { property: 'og:title', content: title },
+      { property: 'og:description', content: description },
+      { property: 'og:url', content: url },
+    ],
+    links: [{ rel: 'canonical', href: url }],
   }
 }

@@ -1,67 +1,22 @@
 import { createHash } from 'node:crypto'
-import { readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { jsonSafe, REPORT_ELEMENT_ID, reportCspMeta, scriptSafe } from '@rivus/estela-core'
-import { NAMESPACE } from '@rivus/estela-rpc'
-import * as z from 'zod/mini'
+import { jsonSafe, REPORT_ELEMENT_ID, reportCspMeta, scriptSafe, type ReportTrace } from '@rivus/estela-core'
 
-const METHOD = `${NAMESPACE}:report-trace`
-
-/** What is read of DevFrame's `__rpc-dump/index.json`: the query entry of `report-trace`, if there is one. */
-const dumpManifest = z.object({
-  [METHOD]: z.optional(
-    z.object({ records: z.optional(z.record(z.string(), z.string())), fallback: z.optional(z.string()) }),
-  ),
-})
-/** One baked call: the error the handler threw, or its output (any JSON value), embedded in the report as it is. */
-const dumpRecord = z.union([
-  z.object({ error: z.object({ message: z.optional(z.string()) }) }),
-  z.object({ output: z.nonoptional(z.unknown()) }),
-])
-
-/** The output DevFrame baked for `report-trace`: its fallback record, else its only record. */
-async function bakedReport(outDir: string): Promise<unknown> {
-  const manifest = z.safeParse(dumpManifest, JSON.parse(await readFile(join(outDir, '__rpc-dump/index.json'), 'utf8')))
-  const entry = manifest.data?.[METHOD]
-  const path = entry?.fallback ?? Object.values(entry?.records ?? {})[0]
-  if (!path) {
-    throw new Error(`the static dump has no ${METHOD} record`)
-  }
-  const record = z.safeParse(dumpRecord, JSON.parse(await readFile(join(outDir, path), 'utf8')))
-  if (!record.success) {
-    throw new Error(`the static dump's ${METHOD} record is not an output or an error`)
-  }
-  // Known-union narrowing: the parsed record is one of the two members above.
-  if ('error' in record.data) {
-    throw new Error(`${METHOD} failed while baking: ${record.data.error.message ?? 'unknown error'}`)
-  }
-  return record.data.output
-}
-
-/** `woff2` fonts become data URIs; `woff` fallbacks are dropped (every supported browser reads `woff2`). */
+/** Inlines `woff2` fonts as data URIs and strips `woff` fallbacks. */
 async function inlineFonts(css: string, assets: string): Promise<string> {
-  const withoutWoff = css.replaceAll(/,\s*url\(\.\/[^)]+\.woff\)\s*format\("woff"\)/g, '')
-  const names = [...new Set([...withoutWoff.matchAll(/url\(\.\/([^)]+\.woff2)\)/g)].map(match => match[1]!))]
-  let out = withoutWoff
-  for (const name of names) {
+  let out = css.replaceAll(/,\s*url\(\.\/[^)]+\.woff\)\s*format\("woff"\)/g, '')
+  for (const name of new Set([...out.matchAll(/url\(\.\/([^)]+\.woff2)\)/g)].map(m => m[1]!))) {
     const data = (await readFile(join(assets, name))).toString('base64')
     out = out.replaceAll(`url(./${name})`, `url(data:font/woff2;base64,${data})`)
   }
   return out
 }
 
-/**
- * Turns DevFrame's static build into a report that opens from `file://` (S9). Chromium refuses
- * `fetch()`, module scripts, and fonts from `file://`, so the page cannot read `__rpc-dump/`
- * or load `assets/`. The baked `report-trace` output moves into `index.html` as JSON, the
- * script and the styles are inlined (fonts as data URIs), and the fetch-only files are removed.
- */
-export async function packForFile(outDir: string): Promise<void> {
-  const report = await bakedReport(outDir)
-  const indexPath = join(outDir, 'index.html')
-  const assets = join(outDir, 'assets')
-  let html = await readFile(indexPath, 'utf8')
-
+/** Packs the built SPA and `report` into one self-contained `file://` HTML string with a SHA-256 CSP. */
+export async function packReportHtml(clientAssets: string, report: ReportTrace): Promise<string> {
+  const assets = join(clientAssets, 'assets')
+  let html = await readFile(join(clientAssets, 'index.html'), 'utf8')
   const script = /<script type="module" crossorigin src="\.\/assets\/([^"]+\.js)"><\/script>/.exec(html)
   const style = /<link rel="stylesheet" crossorigin href="\.\/assets\/([^"]+\.css)">/.exec(html)
   if (!script || !style) {
@@ -72,11 +27,9 @@ export async function packForFile(outDir: string): Promise<void> {
   if (extra.length > 0) {
     throw new Error(`the web build has scripts besides its entry (${extra.join(', ')}); build it as one chunk`)
   }
-  const code = await readFile(join(assets, script[1]!), 'utf8')
+  const inlinedScript = scriptSafe(await readFile(join(assets, script[1]!), 'utf8'))
   const css = await inlineFonts(await readFile(join(assets, style[1]!), 'utf8'), assets)
-  const inlinedScript = scriptSafe(code)
-  const scriptHash = createHash('sha256').update(inlinedScript, 'utf8').digest('base64')
-  const reportCsp = reportCspMeta(scriptHash)
+  const reportCsp = reportCspMeta(createHash('sha256').update(inlinedScript, 'utf8').digest('base64'))
   const data = `<script type="application/json" id="${REPORT_ELEMENT_ID}">${jsonSafe(report)}</script>`
   // Replacer functions: `$` in the inlined text must not be read as a replacement pattern.
   html = html
@@ -85,15 +38,9 @@ export async function packForFile(outDir: string): Promise<void> {
     .replace(script[0], () => `${data}\n    <script type="module">${inlinedScript}</script>`)
   const cspMeta = /<meta\b[^>]*http-equiv=["']Content-Security-Policy["'][^>]*>/i
   if (cspMeta.test(html)) {
-    html = html.replace(cspMeta, () => reportCsp)
-  } else if (/<head\b[^>]*>/i.test(html)) {
-    html = html.replace(/<head\b[^>]*>/i, match => `${match}\n    ${reportCsp}`)
-  } else {
-    html = `${reportCsp}\n${html}`
+    return html.replace(cspMeta, () => reportCsp)
   }
-  await writeFile(indexPath, html)
-
-  for (const name of ['assets', '__rpc-dump', '__connection.json']) {
-    await rm(join(outDir, name), { recursive: true, force: true })
-  }
+  return /<head\b[^>]*>/i.test(html)
+    ? html.replace(/<head\b[^>]*>/i, match => `${match}\n    ${reportCsp}`)
+    : `${reportCsp}\n${html}`
 }

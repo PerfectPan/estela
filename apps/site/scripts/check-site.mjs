@@ -4,428 +4,200 @@ import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import {
   assert,
-  assertHeadingInViewport,
-  click,
   createCdp,
-  evaluate,
+  enablePageTracking,
   launchChrome,
-  scrollAway,
+  pageOps,
+  sleep,
   startStaticServer,
-  waitFor,
-  waitForHydratedDocs,
 } from './check-site-cdp.mjs'
-import {
-  checkColdDocsLoads,
-  checkIndexHtmlNormalization,
-  checkScrollAwayWithDelayedJs,
-  checkZhAnchorThrottled,
-  checkZhDelayedJsNeverBlank,
-  checkZhReloadReducedMotion,
-  checkZhSpaNavigation,
-  checkZhSwitchAndBack,
-} from './check-site-cold.mjs'
+import { runColdChecks } from './check-site-cold.mjs'
 import { checkShowcaseVideo, checkShowcaseVideoMobile } from './check-site-video.mjs'
 
-const siteRoot = fileURLToPath(new URL('..', import.meta.url))
-const distDir = path.join(siteRoot, 'dist/client')
-
-function normalizeBase(value) {
-  const trimmed = value.replace(/^\/+|\/+$/g, '')
-  return trimmed === '' ? '/' : `/${trimmed}/`
-}
-
-const base = normalizeBase(process.env.ESTELA_SITE_BASE ?? '/estela/')
+const distDir = path.join(fileURLToPath(new URL('..', import.meta.url)), 'dist/client')
+const trimmed = (process.env.ESTELA_SITE_BASE ?? '/estela/').replace(/^\/+|\/+$/g, '')
+const base = trimmed === '' ? '/' : `/${trimmed}/`
 const canonicalRoot = `https://perfectpan.github.io${base}`
+const J = JSON.stringify
 
-function listPrerenderedDocsUrls() {
-  const docsHtml = globSync('docs/**/index.html', { cwd: distDir })
-    .map(file => file.replaceAll('\\', '/'))
-    .sort()
-  assert(docsHtml.length > 0, 'no prerendered docs/**/index.html files found')
-  return docsHtml.map(file => `${base}${file.slice(0, -'index.html'.length)}`)
-}
+assert(existsSync(path.join(distDir, 'index.html')), 'dist/client/index.html missing; run build first')
+const { server, origin, requested, outOfBase, setJsDelayMs } = await startStaticServer(distDir, base)
+let chrome
+const [errors, badResponses, media] = [[], [], []]
 
-async function main() {
-  assert(existsSync(path.join(distDir, 'index.html')), 'dist/client/index.html missing; run build first')
-  const { server, origin, requested, outOfBase, setJsDelayMs } = await startStaticServer(distDir, base)
-  let chrome
-  const errors = []
-  const badResponses = []
-
-  try {
-    chrome = await launchChrome()
-    const cdp = createCdp(chrome.ws)
-    await cdp.send('Page.enable')
-    await cdp.send('Runtime.enable')
-    await cdp.send('Network.enable')
-
-    cdp.on('Runtime.consoleAPICalled', p => {
-      if (p.type === 'error') {
-        errors.push(`console.error: ${p.args.map(a => a.value ?? a.description ?? '').join(' ')}`)
-      }
-    })
-    cdp.on('Runtime.exceptionThrown', p => {
-      errors.push(`exception: ${p.exceptionDetails.exception?.description ?? p.exceptionDetails.text}`)
-    })
-    // Responses from under media/ since the landing loaded, for the showcase video check.
-    const mediaResponses = []
-    cdp.on('Network.responseReceived', p => {
-      if (!p.response.url.startsWith(origin)) {
+try {
+  chrome = await launchChrome()
+  const cdp = createCdp(chrome.ws)
+  const p = pageOps(cdp, origin, base)
+  await enablePageTracking(cdp, {
+    errors,
+    badResponses,
+    onResponse: (r, bad) => {
+      if (!r.url.startsWith(origin)) {
         return
       }
-      if (p.response.status >= 400) {
-        badResponses.push(`${p.response.status} ${p.response.url}`)
+      if (r.status >= 400) {
+        bad.push(`${r.status} ${r.url}`)
       }
-      if (p.response.url.startsWith(`${origin}${base}media/`)) {
-        mediaResponses.push(p.response)
+      if (r.url.startsWith(`${origin}${base}media/`)) {
+        media.push(r)
       }
-    })
+    },
+  })
 
-    await cdp.send('Page.navigate', { url: `${origin}${base}` })
-    await waitFor(
-      () =>
-        evaluate(
-          cdp,
-          `document.readyState === 'complete' && Boolean(document.querySelector('[data-lang="en"] h1')?.textContent)`,
-        ),
-      'landing',
+  await p.nav('')
+  const landExpr = `document.readyState === 'complete' && Boolean(document.querySelector('[data-lang="en"] h1')?.textContent)`
+  await p.w(landExpr, 'landing')
+  await p.ok(`document.title.trim().length > 0`, 'landing title is empty')
+
+  await checkShowcaseVideo(p, base, media)
+  await checkShowcaseVideoMobile(p)
+  await p.w(`window.innerWidth === 1280`, 'desktop viewport restored')
+
+  // In-place language toggle persists on reload without changing URL path.
+  await p.click('button[lang="zh-CN"]')
+  const zhVis = `document.documentElement.lang === 'zh-CN' && document.querySelector('[data-lang="zh-CN"]')?.getAttribute('aria-hidden') === 'false' && getComputedStyle(document.querySelector('[data-lang="zh-CN"]')).visibility === 'visible'`
+  await p.w(zhVis, 'zh-CN landing')
+  const enHid = `document.querySelector('[data-lang="en"]')?.getAttribute('aria-hidden') === 'true' && getComputedStyle(document.querySelector('[data-lang="en"]')).visibility === 'hidden'`
+  await p.ok(enHid, 'en landing stayed visible')
+  assert((await p.ev(`location.pathname`)) === base, 'language switch altered landing URL path')
+  await cdp.send('Page.reload')
+  await p.w(`document.readyState === 'complete' && document.documentElement.lang === 'zh-CN'`, 'persisted zh-CN')
+  await p.click('button[lang="en"]')
+  const enVis = `document.documentElement.lang === 'en' && document.querySelector('[data-lang="en"]')?.getAttribute('aria-hidden') === 'false'`
+  await p.w(enVis, 'back to en')
+
+  // Landing -> Docs navigation, active state, canonical, cross-page anchor, and sidebar links.
+  const waitDoc = (rel, label) =>
+    p.w(
+      `location.pathname === ${J(`${base}${rel}`)} && Boolean(document.querySelector('[data-docs] h1')?.textContent)`,
+      label,
     )
-    assert(await evaluate(cdp, `document.title.trim().length > 0`), 'landing title is empty')
+  await p.click(`header a[href="${base}docs/guide/"]`)
+  await waitDoc('docs/guide/', '/docs/guide/')
+  await p.ok(
+    `document.querySelector('a[href="${base}docs/guide/"]')?.getAttribute('data-active') === 'true'`,
+    'User Guide not active',
+  )
+  const canon = () => p.ev(`document.querySelector('link[rel="canonical"]')?.getAttribute('href')`)
+  assert((await canon()) === `${canonicalRoot}docs/guide/`, 'bad /docs/guide/ canonical')
 
-    // The showcase video loads from under the base path, plays, and does not outlive its tree; it also fits a phone.
-    await checkShowcaseVideo({ cdp, base, media: mediaResponses })
-    await checkShowcaseVideoMobile({ cdp })
-    await waitFor(() => evaluate(cdp, `window.innerWidth === 1280`), 'desktop viewport restored')
+  await p.click(`a[href="${base}docs/guide/getting-started/"]`)
+  await p.w(
+    `Boolean(document.querySelector('[data-docs] a[href$="privacy/#the-session-index"]'))`,
+    'getting-started anchor',
+  )
+  await p.click(`[data-docs] a[href="${base}docs/guide/privacy/#the-session-index"]`)
+  await p.w(
+    `location.pathname === ${J(`${base}docs/guide/privacy/`)} && location.hash === '#the-session-index'`,
+    'privacy anchor nav',
+  )
+  await p.inView('the-session-index', 'cross-page English')
 
-    // In-place language toggle persists on reload without changing URL path.
-    await click(cdp, 'button[lang="zh-CN"]')
-    await waitFor(
-      () =>
-        evaluate(
-          cdp,
-          `document.documentElement.lang === 'zh-CN' && document.querySelector('[data-lang="zh-CN"]')?.getAttribute('aria-hidden') === 'false' && getComputedStyle(document.querySelector('[data-lang="zh-CN"]')).visibility === 'visible'`,
-        ),
-      'zh-CN landing',
-    )
+  await p.click(`a[href="${base}docs/reference/public-interface/"]`)
+  await waitDoc('docs/reference/public-interface/', 'public-interface')
+  await p.ok(
+    `Boolean(document.querySelector('a[href="${base}docs/architecture/overview/"]'))`,
+    'architecture/overview missing',
+  )
+
+  // Direct open of every prerendered docs/**/index.html page asserts title, h1, and canonical slash.
+  const docsHtml = globSync('docs/**/index.html', { cwd: distDir })
+    .map(f => f.replaceAll('\\', '/'))
+    .sort()
+  assert(docsHtml.length > 0, 'no prerendered docs/**/index.html files found')
+  for (const file of docsHtml) {
+    const rel = file.slice(0, -'index.html'.length)
+    const exp = `${base}${rel === 'docs/' ? 'docs/guide/' : rel}`
+    await p.nav(rel)
+    const readyJs = `document.readyState === 'complete' && location.pathname === ${J(exp)} && Boolean(document.querySelector('[data-docs] h1')?.textContent?.trim())`
+    await p.w(readyJs, `direct ${rel}`)
+    const title = await p.ev(`document.title`)
     assert(
-      await evaluate(
-        cdp,
-        `document.querySelector('[data-lang="en"]')?.getAttribute('aria-hidden') === 'true' && getComputedStyle(document.querySelector('[data-lang="en"]')).visibility === 'hidden'`,
-      ),
-      'English landing tree remained visible after switching to zh-CN',
+      typeof title === 'string' && title.trim().length > 0 && title.endsWith(' · Estela'),
+      `bad title at ${rel}: ${title}`,
     )
-    assert((await evaluate(cdp, `location.pathname`)) === base, 'language switch altered landing URL path')
-    await cdp.send('Page.reload')
-    await waitFor(
-      () => evaluate(cdp, `document.readyState === 'complete' && document.documentElement.lang === 'zh-CN'`),
-      'persisted zh-CN after reload',
-    )
-    await click(cdp, 'button[lang="en"]')
-    await waitFor(
-      () =>
-        evaluate(
-          cdp,
-          `document.documentElement.lang === 'en' && document.querySelector('[data-lang="en"]')?.getAttribute('aria-hidden') === 'false'`,
-        ),
-      'switch back to en',
-    )
-
-    // Clicking Docs goes to /docs/guide/ with User Guide marked active in the sidebar.
-    await click(cdp, `header a[href="${base}docs/guide/"]`)
-    await waitFor(
-      () =>
-        evaluate(
-          cdp,
-          `location.pathname === ${JSON.stringify(`${base}docs/guide/`)} && Boolean(document.querySelector('[data-docs] h1')?.textContent)`,
-        ),
-      '/docs/guide/ page',
-    )
-    assert(
-      await evaluate(
-        cdp,
-        `document.querySelector('a[href="${base}docs/guide/"]')?.getAttribute('data-active') === 'true'`,
-      ),
-      'User Guide item not marked active on /docs/guide/',
-    )
-    assert(
-      (await evaluate(cdp, `document.querySelector('link[rel="canonical"]')?.getAttribute('href')`))
-        === `${canonicalRoot}docs/guide/`,
-      'unexpected /docs/guide/ canonical',
-    )
-
-    // Cross-page anchor navigation from getting-started to privacy#the-session-index lands on the heading.
-    await click(cdp, `a[href="${base}docs/guide/getting-started/"]`)
-    await waitFor(
-      () =>
-        evaluate(
-          cdp,
-          `location.pathname === ${JSON.stringify(`${base}docs/guide/getting-started/`)} && Boolean(document.querySelector('[data-docs] a[href$="privacy/#the-session-index"]'))`,
-        ),
-      'getting-started anchor link',
-    )
-    await click(cdp, `[data-docs] a[href="${base}docs/guide/privacy/#the-session-index"]`)
-    await waitFor(
-      () =>
-        evaluate(
-          cdp,
-          `location.pathname === ${JSON.stringify(`${base}docs/guide/privacy/`)} && location.hash === '#the-session-index'`,
-        ),
-      'privacy#the-session-index navigation',
-    )
-    await assertHeadingInViewport(cdp, 'the-session-index', 'cross-page English')
-
-    // Sidebar reference navigation and top-level architecture item.
-    await click(cdp, `a[href="${base}docs/reference/public-interface/"]`)
-    await waitFor(
-      () =>
-        evaluate(
-          cdp,
-          `location.pathname === ${JSON.stringify(`${base}docs/reference/public-interface/`)} && Boolean(document.querySelector('[data-docs] h1')?.textContent)`,
-        ),
-      'public-interface docs page',
-    )
-    assert(
-      await evaluate(cdp, `Boolean(document.querySelector('a[href="${base}docs/architecture/overview/"]'))`),
-      'top-level architecture/overview link missing in sidebar',
-    )
-
-    // Direct open of every prerendered docs/**/index.html page asserts title, h1, canonical slash, and no errors.
-    for (const urlPath of listPrerenderedDocsUrls()) {
-      await cdp.send('Page.navigate', { url: `${origin}${urlPath}` })
-      const expectedPath = urlPath === `${base}docs/` ? `${base}docs/guide/` : urlPath
-      await waitFor(
-        () =>
-          evaluate(
-            cdp,
-            `document.readyState === 'complete' && location.pathname === ${JSON.stringify(expectedPath)} && Boolean(document.querySelector('[data-docs] h1')?.textContent?.trim())`,
-          ),
-        `direct open ${urlPath}`,
-      )
-      const title = await evaluate(cdp, `document.title`)
-      assert(
-        typeof title === 'string' && title.trim().length > 0 && title.endsWith(' · Estela'),
-        `bad title at ${urlPath}: ${title}`,
-      )
-      const canonical = await evaluate(cdp, `document.querySelector('link[rel="canonical"]')?.getAttribute('href')`)
-      assert(canonical === `https://perfectpan.github.io${expectedPath}`, `bad canonical at ${urlPath}: ${canonical}`)
-    }
-
-    // With a hash in the URL, scrolling away and switching languages (en -> zh-CN -> en) preserves scrollY.
-    await cdp.send('Page.navigate', { url: `${origin}${base}docs/guide/privacy/#the-session-index` })
-    await waitForHydratedDocs(
-      cdp,
-      `${base}docs/guide/privacy/`,
-      'the-session-index',
-      'direct English privacy hydration',
-    )
-    await assertHeadingInViewport(cdp, 'the-session-index', 'direct English')
-    const privacyScrollY = await scrollAway(cdp, 2300, 'scroll away on privacy')
-    await click(cdp, 'button[lang="zh-CN"]')
-    await waitFor(
-      () => evaluate(cdp, `document.querySelector('[data-docs] h1')?.textContent?.trim() === '隐私与脱敏'`),
-      'privacy zh-CN H1 after switch',
-    )
-    await new Promise(resolve => setTimeout(resolve, 100))
-    const afterZhY = await evaluate(cdp, `window.scrollY`)
-    assert(
-      Math.abs(afterZhY - privacyScrollY) < 40,
-      `switching to zh-CN jumped scroll from ${privacyScrollY} to ${afterZhY}`,
-    )
-    await click(cdp, 'button[lang="en"]')
-    await waitFor(
-      () => evaluate(cdp, `document.querySelector('[data-docs] h1')?.textContent?.trim() === 'Privacy and redaction'`),
-      'privacy en H1 after switch back',
-    )
-    await new Promise(resolve => setTimeout(resolve, 100))
-    const afterEnY = await evaluate(cdp, `window.scrollY`)
-    assert(
-      Math.abs(afterEnY - privacyScrollY) < 40,
-      `switching back to en jumped scroll from ${privacyScrollY} to ${afterEnY}`,
-    )
-
-    // Reloading a hash URL after scrolling away restores the scrolled position instead of jumping to the anchor.
-    await new Promise(resolve => setTimeout(resolve, 100))
-    await cdp.send('Page.reload')
-    await waitFor(
-      () =>
-        evaluate(
-          cdp,
-          `document.readyState === 'complete' && document.querySelector('[data-docs] h1')?.textContent?.trim() === 'Privacy and redaction'`,
-        ),
-      'privacy reload',
-    )
-    await new Promise(resolve => setTimeout(resolve, 150))
-    const afterReloadY = await evaluate(cdp, `window.scrollY`)
-    assert(
-      Math.abs(afterReloadY - privacyScrollY) < 80,
-      `reload on hash URL jumped from ${privacyScrollY} to ${afterReloadY}`,
-    )
-
-    // A shared-id hash page (export-formats/#atif) keeps scrollY across a language switch.
-    await cdp.send('Page.navigate', { url: `${origin}${base}docs/reference/export-formats/#atif` })
-    await waitForHydratedDocs(
-      cdp,
-      `${base}docs/reference/export-formats/`,
-      'atif',
-      'direct English export-formats hydration',
-    )
-    await assertHeadingInViewport(cdp, 'atif', 'direct English #atif')
-    const atifScrollY = await scrollAway(cdp, 2300, 'scroll away on export-formats')
-    await click(cdp, 'button[lang="zh-CN"]')
-    await waitFor(
-      () => evaluate(cdp, `document.querySelector('[data-docs] h1')?.textContent?.trim() === '导出格式'`),
-      'export-formats zh-CN H1',
-    )
-    await new Promise(resolve => setTimeout(resolve, 100))
-    const afterSharedSwitchY = await evaluate(cdp, `window.scrollY`)
-    assert(
-      Math.abs(afterSharedSwitchY - atifScrollY) < 40,
-      `shared-id switch to zh-CN jumped scroll from ${atifScrollY} to ${afterSharedSwitchY}`,
-    )
-
-    // Clicking a TOC anchor, scrolling away, and switching languages does not jump back to the TOC target.
-    await evaluate(cdp, `localStorage.setItem('estela-lang', 'en')`)
-    await cdp.send('Page.navigate', { url: `${origin}${base}docs/guide/privacy/` })
-    await waitForHydratedDocs(
-      cdp,
-      `${base}docs/guide/privacy/`,
-      'what-a-report-still-contains',
-      'privacy TOC hydration',
-    )
-    await waitFor(
-      () => evaluate(cdp, `Boolean(document.querySelector('a[href="#what-a-report-still-contains"]'))`),
-      'privacy TOC',
-    )
-    await click(cdp, 'a[href="#what-a-report-still-contains"]')
-    await waitFor(
-      () => evaluate(cdp, `location.hash === '#what-a-report-still-contains' && window.scrollY > 300`),
-      'TOC scroll',
-    )
-    await assertHeadingInViewport(cdp, 'what-a-report-still-contains', 'TOC scroll')
-    const tocScrollY = await scrollAway(cdp, 300, 'scroll to 300 after TOC')
-    await click(cdp, 'button[lang="zh-CN"]')
-    await waitFor(
-      () => evaluate(cdp, `document.querySelector('[data-docs] h1')?.textContent?.trim() === '隐私与脱敏'`),
-      'privacy zh-CN after TOC',
-    )
-    await click(cdp, 'button[lang="en"]')
-    await waitFor(
-      () => evaluate(cdp, `document.querySelector('[data-docs] h1')?.textContent?.trim() === 'Privacy and redaction'`),
-      'privacy en after TOC',
-    )
-    await new Promise(resolve => setTimeout(resolve, 100))
-    const afterTocSwitchY = await evaluate(cdp, `window.scrollY`)
-    assert(
-      Math.abs(afterTocSwitchY - tocScrollY) < 40,
-      `TOC language switch jumped scroll from ${tocScrollY} to ${afterTocSwitchY}`,
-    )
-
-    // Translated page opened directly with estela-lang=zh-CN shows Chinese H1 and scrolls to Chinese or shared hashes.
-    await evaluate(cdp, `localStorage.setItem('estela-lang', 'zh-CN')`)
-    await cdp.send('Page.navigate', { url: `${origin}${base}docs/guide/concepts/` })
-    await waitFor(
-      () =>
-        evaluate(
-          cdp,
-          `!document.documentElement.classList.contains('estela-docs-pending') && document.querySelector('[data-docs] h1')?.textContent?.trim() === '概念'`,
-        ),
-      'Chinese concepts H1',
-    )
-    await cdp.send('Page.navigate', { url: `${origin}${base}docs/reference/export-formats/#atif` })
-    await waitFor(
-      () =>
-        evaluate(
-          cdp,
-          `!document.documentElement.classList.contains('estela-docs-pending') && document.querySelector('[data-docs] h1')?.textContent?.trim() === '导出格式'`,
-        ),
-      'direct Chinese export-formats H1',
-    )
-    await assertHeadingInViewport(cdp, 'atif', 'direct Chinese #atif')
-    await cdp.send('Page.navigate', { url: `${origin}${base}docs/guide/getting-started/` })
-    await waitFor(
-      () =>
-        evaluate(
-          cdp,
-          `!document.documentElement.classList.contains('estela-docs-pending') && document.querySelector('[data-docs] h1')?.textContent?.trim() === '入门'`,
-        ),
-      'Chinese getting-started H1',
-    )
-    await evaluate(
-      cdp,
-      `[...document.querySelectorAll('[data-docs] a')].find(a => decodeURIComponent(a.getAttribute('href') ?? '').endsWith('privacy/#会话索引'))?.click()`,
-    )
-    await waitFor(
-      () =>
-        evaluate(
-          cdp,
-          `location.pathname === ${JSON.stringify(`${base}docs/guide/privacy/`)} && document.querySelector('[data-docs] h1')?.textContent?.trim() === '隐私与脱敏'`,
-        ),
-      'Chinese cross-page privacy navigation',
-    )
-    await assertHeadingInViewport(cdp, '会话索引', 'cross-page Chinese')
-    await cdp.send('Page.navigate', { url: `${origin}${base}docs/guide/privacy/#会话索引` })
-    await waitFor(
-      () =>
-        evaluate(
-          cdp,
-          `!document.documentElement.classList.contains('estela-docs-pending') && document.querySelector('[data-docs] h1')?.textContent?.trim() === '隐私与脱敏'`,
-        ),
-      'direct Chinese privacy page',
-    )
-    await assertHeadingInViewport(cdp, '会话索引', 'direct Chinese')
-
-    // Design page waits for at least one image to load and shows the Chinese fallback notice.
-    await click(cdp, `a[href="${base}docs/design/"]`)
-    await waitFor(
-      () =>
-        evaluate(
-          cdp,
-          `(() => {
-            const imgs = [...document.querySelectorAll('[data-docs] img')];
-            return location.pathname === ${JSON.stringify(`${base}docs/design/`)} && imgs.length > 0 && imgs.every(i => i.complete && i.naturalWidth > 0) && document.body.textContent.includes('此页尚无中文译本');
-          })()`,
-        ),
-      'design page image and fallback notice',
-    )
-
-    // Both static search indexes must exist under the site base path.
-    for (const lang of ['en', 'zh-CN']) {
-      const status = await evaluate(
-        cdp,
-        `fetch(${JSON.stringify(`${base}api/search.${lang}.json`)}).then(r => r.status)`,
-      )
-      assert(status === 200, `search.${lang}.json returned ${status}`)
-    }
-
-    // Live demo loads cleanly without errors.
-    await cdp.send('Page.navigate', { url: `${origin}${base}demo/` })
-    await waitFor(() => evaluate(cdp, `Boolean(document.querySelector('#report-trace'))`), 'demo report trace script')
-
-    // Chinese readers keep docs visible across SPA forward, back, forward, and landing -> docs navigations.
-    await checkZhSpaNavigation({ chrome, origin, base, errors, badResponses })
-
-    // Chinese readers keep scroll on reduced-motion reload, land on anchors under throttled networks, and never see an empty article under 1.5 s JS delay.
-    await checkZhReloadReducedMotion({ chrome, origin, base, errors, badResponses })
-    await checkZhAnchorThrottled({ chrome, origin, base, errors, badResponses })
-    await checkZhDelayedJsNeverBlank({ chrome, origin, base, errors, badResponses, setJsDelayMs })
-    await checkZhSwitchAndBack({ chrome, origin, base, errors, badResponses })
-    await checkIndexHtmlNormalization({ chrome, origin, base, errors, badResponses })
-
-    // The scroll-away steps hold when every script arrives late, so the hash scroll can land around them.
-    await checkScrollAwayWithDelayedJs({ chrome, origin, base, errors, badResponses, setJsDelayMs })
-
-    // Repeated isolated cold loads on docs never get stranded on the English prerender when zh-CN is active.
-    await checkColdDocsLoads({ chrome, origin, base, errors, badResponses, setJsDelayMs })
-
-    assert(outOfBase.length === 0, `requests left base path ${base}: ${outOfBase.join(', ')}`)
-    assert(!requested.some(p => /\/zh(?:\/|$)/.test(p)), `unexpected /zh request: ${requested.join(', ')}`)
-    assert(badResponses.length === 0, `HTTP errors: ${badResponses.join(', ')}`)
-    assert(errors.length === 0, `console/page errors:\n${errors.join('\n')}`)
-    console.log(`check-site passed (${requested.length} static requests under ${base})`)
-  } finally {
-    await chrome?.close()
-    server.close()
+    assert((await canon()) === `https://perfectpan.github.io${exp}`, `bad canonical at ${rel}`)
   }
-}
 
-await main()
+  // Hash URLs and TOC anchors preserve scrollY across language switches and reloads.
+  const noPend = { notPending: false }
+  await p.nav('docs/guide/privacy/#the-session-index')
+  await p.hydrated('docs/guide/privacy/', 'the-session-index', 'direct English privacy')
+  await p.inView('the-session-index', 'direct English')
+  const privacyY = await p.scrollAway(2300, 'scroll away on privacy')
+  await p.click('button[lang="zh-CN"]')
+  await p.h1('隐私与脱敏', 'privacy zh-CN H1', noPend)
+  await sleep(100)
+  await p.near(privacyY, 40, 'zh-CN switch jumped scroll')
+  await p.click('button[lang="en"]')
+  await p.h1('Privacy and redaction', 'privacy en H1', noPend)
+  await sleep(100)
+  await p.near(privacyY, 40, 'en switch jumped scroll')
+  await cdp.send('Page.reload')
+  await p.h1('Privacy and redaction', 'privacy reload', { ready: true, notPending: false })
+  await sleep(150)
+  await p.near(privacyY, 80, 'reload on hash URL jumped scroll')
+
+  await p.nav('docs/reference/export-formats/#atif')
+  await p.hydrated('docs/reference/export-formats/', 'atif', 'direct export-formats')
+  await p.inView('atif', 'direct English #atif')
+  const atifY = await p.scrollAway(2300, 'scroll away export-formats')
+  await p.click('button[lang="zh-CN"]')
+  await p.h1('导出格式', 'export-formats zh-CN H1', noPend)
+  await sleep(100)
+  await p.near(atifY, 40, 'shared-id switch jumped scroll')
+
+  await p.ev(`localStorage.setItem('estela-lang', 'en')`)
+  await p.nav('docs/guide/privacy/')
+  await p.hydrated('docs/guide/privacy/', 'what-a-report-still-contains', 'privacy TOC')
+  await p.click('a[href="#what-a-report-still-contains"]')
+  await p.w(`location.hash === '#what-a-report-still-contains' && window.scrollY > 300`, 'TOC scroll')
+  await p.inView('what-a-report-still-contains', 'TOC scroll')
+  const tocY = await p.scrollAway(300, 'scroll after TOC')
+  await p.click('button[lang="zh-CN"]')
+  await p.h1('隐私与脱敏', 'privacy zh-CN after TOC', noPend)
+  await p.click('button[lang="en"]')
+  await p.h1('Privacy and redaction', 'privacy en after TOC', noPend)
+  await sleep(100)
+  await p.near(tocY, 40, 'TOC language switch jumped scroll')
+
+  // Direct Chinese docs, hashes, design fallback image, static search indexes, and demo report.
+  await p.ev(`localStorage.setItem('estela-lang', 'zh-CN')`)
+  await p.nav('docs/guide/concepts/')
+  await p.h1('概念', 'Chinese concepts H1')
+  await p.nav('docs/reference/export-formats/#atif')
+  await p.h1('导出格式', 'direct Chinese export-formats H1')
+  await p.inView('atif', 'direct Chinese #atif')
+  await p.nav('docs/guide/getting-started/')
+  await p.h1('入门', 'Chinese getting-started H1')
+  await p.ev(
+    `[...document.querySelectorAll('[data-docs] a')].find(a => decodeURIComponent(a.getAttribute('href') ?? '').endsWith('privacy/#会话索引'))?.click()`,
+  )
+  await p.h1('隐私与脱敏', 'Chinese cross-page privacy', { path: `${base}docs/guide/privacy/`, notPending: false })
+  await p.inView('会话索引', 'cross-page Chinese')
+  await p.nav('docs/guide/privacy/#会话索引')
+  await p.h1('隐私与脱敏', 'direct Chinese privacy')
+  await p.inView('会话索引', 'direct Chinese')
+
+  await p.click(`a[href="${base}docs/design/"]`)
+  const designJs = `(() => { const imgs = [...document.querySelectorAll('[data-docs] img')]; return location.pathname === ${J(`${base}docs/design/`)} && imgs.length > 0 && imgs.every(i => i.complete && i.naturalWidth > 0) && document.body.textContent.includes('此页尚无中文译本'); })()`
+  await p.w(designJs, 'design page image and fallback notice')
+  for (const lang of ['en', 'zh-CN']) {
+    const status = await p.ev(`fetch(${J(`${base}api/search.${lang}.json`)}).then(r => r.status)`)
+    assert(status === 200, `search.${lang}.json missing`)
+  }
+  await p.nav('demo/')
+  await p.w(`Boolean(document.querySelector('#report-trace'))`, 'demo report trace script')
+
+  await runColdChecks({ chrome, origin, base, errors, badResponses, setJsDelayMs })
+
+  assert(outOfBase.length === 0, `requests left base path ${base}: ${outOfBase.join(', ')}`)
+  assert(!requested.some(r => /\/zh(?:\/|$)/.test(r)), `unexpected /zh request: ${requested.join(', ')}`)
+  assert(badResponses.length === 0, `HTTP errors: ${badResponses.join(', ')}`)
+  assert(errors.length === 0, `console/page errors:\n${errors.join('\n')}`)
+  console.log(`check-site passed (${requested.length} static requests under ${base})`)
+} finally {
+  await chrome?.close()
+  server.close()
+}

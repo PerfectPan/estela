@@ -26,9 +26,9 @@ node scripts/lint-scripts.mjs
 pnpm lint
 pnpm test
 pnpm typecheck
-pnpm --filter @rivus/estela-schema run duplicates
-pnpm --filter @rivus/estela-schema run knip
-pnpm --filter @rivus/estela-schema run knip:production
+pnpm --filter @rivus/estela-kernel run duplicates
+pnpm --filter @rivus/estela-kernel run knip
+pnpm --filter @rivus/estela-kernel run knip:production
 pnpm build
 node scripts/check-budgets.mjs
 ```
@@ -39,9 +39,9 @@ node scripts/check-budgets.mjs
 
 - First rows: a synthetic home with 2,500 Claude Code and 2,500 Codex sessions (about 190 MB, `scripts/budgets/synthetic-home.mjs`). The clock runs from spawning `dist/bin.mjs` to the first `list-sessions({})` response that holds every session, called through DevFrame's own client as the session browser does. The server listens only after the catalog has rows, so this is the moment the browser can show them. Cold has no index; warm reuses the index the cold run wrote after every summary finished, and fails unless the CLI reports that its rows came from the index.
 - Large session: a 100 MB Codex rollout from `packages/server/test/support/large-session.ts` (the S12 generator), given on the command line; the clock runs to the `get-trace-view` response, and peak RSS is the CLI process's `maxRSS`.
-- Sizes: the web bundle's JS and CSS raw and gzip, `dist/cli.mjs`, the CLI `pnpm pack` tarball, and the dsh plugin's `dist/client.js` (raw and gzip), `dist/host.mjs`, and `pnpm pack` tarball.
+- Sizes: the web bundle's JS and CSS raw and gzip, `dist/cli.mjs`, the CLI `pnpm pack` tarball, and the dsh plugin's `dist/client.js` (raw and gzip), `dist/report-shell.html` (raw and gzip), `dist/host.mjs`, and `pnpm pack` tarball.
 
-It prints a measured-vs-budget table, appends it to `$GITHUB_STEP_SUMMARY` when set, and exits 1 when an enforced budget is exceeded. The budgets, which ones are enforced, and the reason for each number live in `scripts/budgets/budgets.mjs`. A PR that grows a size past its budget raises the number there in the same PR, with the new measurement in the reason and in its Validation section. CI runs it in the `test` job after the tarball smoke step, on that step's build.
+It prints a measured-vs-budget table, appends it to `$GITHUB_STEP_SUMMARY` when set, and exits 1 when an enforced budget is exceeded. The budgets, which ones are enforced, and the reason for each number live in `scripts/budgets/budgets.mjs`. A PR that grows a size past its budget raises the number there in the same PR, with the new measurement in the reason and in its Validation section.
 
 ## Run the UI
 
@@ -52,7 +52,7 @@ pnpm run dev
 
 The CLI opens the browser with the one-time code, or open the `#devframe_otp=` link printed in the terminal.
 
-With no path the app opens the session browser over every registered agent. A positional path (or `ESTELA_PATH`) is loaded before the server listens and opens `#/s/<traceId>`. `--pick` lists the sessions in the terminal. `build` still defaults to `fixtures/demo.trace.json`; `mcp` without a path serves every session.
+With no path the app opens the session browser over every registered agent. A positional path (or `ESTELA_PATH`) is loaded before the server listens and opens `#/s/<traceId>`. `--pick` lists the sessions in the terminal. `build` defaults to `fixtures/demo.trace.json`; `mcp` without a path serves every session.
 
 `fixtures/demo.trace.json` is generated: an invented Claude Code session on a small book catalog API (five turns, 34 main requests with cache token counts, a `/compact`, two subagent lanes, three failed tool calls, hooks, and prompt snapshots), written by `packages/server/test/support/demo-session.ts` and read through the kit into canonical JSON. `demo-trace.test.ts` fails when the committed file and the generator disagree, for example after a kit upgrade; regenerate it with:
 
@@ -76,7 +76,7 @@ HOME=/tmp/estela-home node apps/cli/bin.mjs --no-auth --no-open
 
 - `dist/bin.mjs` is the package `bin`, built from `apps/cli/bin.mjs`. It checks the Node.js version and drops the `node:sqlite` ExperimentalWarning, then imports `dist/cli.mjs` (from source, the same file imports `src/main.ts`).
 - `dist/cli.mjs` bundles the shell, every `@rivus/*` workspace package, `@clack/prompts`, and `@bomb.sh/router`. `devframe` and `@devframes/agentic` stay external as the package's only runtime dependencies. `@devframes/agentic` declares an exact `devframe` peer dependency, so the two stay pinned to the same version.
-- `dist/web/` is a copy of `apps/web/dist`, and `dist/fixtures/demo.trace.json` is the default session for `build` and the exports. `src/paths.ts` picks these locations when the pack config defines `ESTELA_BUNDLE`; run from source (`node bin.mjs`), it uses `apps/web/dist` and `fixtures/` in the workspace.
+- `dist/web/` is a copy of `apps/web/dist`, and `dist/fixtures/demo.trace.json` is the default session for `build` and the exports. `apps/cli/src/server.ts` picks these locations (`webDistDir`, `demoFixturePath`) when the pack config defines `ESTELA_BUNDLE`; run from source (`node bin.mjs`), it uses `apps/web/dist` and `fixtures/` in the workspace.
 - `dist/THIRD-PARTY-NOTICES.txt` holds the license texts of the npm packages bundled into `cli.mjs` and of those the web build is made from, Vite and Rolldown included through vite-plus-core; the CLI section lists Rolldown too, for the runtime helpers in `cli.mjs` and `bin.mjs` (`scripts/third-party-notices.mjs`, a Rolldown plugin).
 - `skills/estela/SKILL.md` is copied from the repository root (`../../skills/estela/SKILL.md`) into the package root (`apps/cli/skills/`, gitignored) so the tarball matches pnpm 12.11+'s Agent Skills layout.
 
@@ -108,36 +108,36 @@ Test titles and comments use these IDs, so a test name says which behavior it ch
 | S7 | Model saw at the first request after a compaction: slots with the recorded token counts, system prompt and tools only when a prompt snapshot records them at or before that request, and the removed events | e2e |
 | S8 | A 10,000-event trace scrolls with fewer than 100 rendered rows and no long task over 200 ms | e2e |
 | S9 | An exported report opens from `file://` without a server, in the export language, and contains no home path | e2e |
-| S10 | `mcp` lists its tools, `reconstruct` returns the visible ids, unavailable slots, and completeness, and stdout carries only protocol | smoke, `apps/cli/test/cli-smoke.test.ts` |
+| S10 | `mcp` lists its tools, `reconstruct` returns the visible ids, unavailable slots, and completeness, and stdout carries only protocol | `apps/cli/test/cli-smoke.test.ts` |
 | S11 | The theme follows the system color scheme; a manual switch survives a reload | e2e |
-| S12 | A 350 MB Codex file opens after load progress, at most 12 MB reaches the browser before a selection, and a shortened output loads in full when selected | e2e, `packages/server/test/size-budget.test.ts` (opt-in) |
+| S12 | A 350 MB Codex file opens after load progress, at most 12 MB reaches the browser before a selection, and a shortened output loads in full when selected | e2e, `packages/kernel/src/trace/view.test.ts` (the 12 MB view budget) |
 | S13 | On Node.js 22 the CLI prints one line naming Node.js 24 and exits 1 | smoke |
 | S14 | A `zh-CN` browser gets Chinese labels and date formats with session content unchanged; a switch to English survives a reload | e2e |
 | S15 | `build` piped to a file writes plain lines with no escape sequences and no home path | smoke |
 | S16 | `--pick` in a terminal: typing part of a title and pressing Enter opens that session | smoke |
 | S17 | `mcp` without a path lists ten tools with named input properties and walks list, summary, turns, requests, events, reconstruct, diff-context, cost, and get-event to a failed tool result ([MCP tools](../guide/mcp.md)) | smoke, `packages/server/test/agent-tools.test.ts` |
 | S18 | MCP tool results on a hostile session hold no home path and no unsafe id as written (`@e0` instead), with `ESTELA_REDACT=0` | smoke, `packages/server/test/agent-tools.test.ts` |
-| S19 | `mcp --no-index` serves the catalog (list and search) without creating, reading, or writing the session index | smoke, `apps/cli/test/cli-smoke.test.ts` |
+| S19 | `mcp --no-index` serves the catalog (list and search) without creating, reading, or writing the session index | smoke (`mcp.smoke.ts`), `apps/cli/test/cli-smoke.test.ts` |
 
 Context diff (the Compare tab; [workspace guide](../guide/workspace.md#compare)):
 
 | ID | Behavior | Evidence |
 |---|---|---|
-| CD-S1 | Across a compaction (pre 3.5k, post 400), the first request after it is compared with the last request before it: input tokens `3k → 600` and `−2.4k`, one compaction row `3.5k → 400`, the compaction summary among the entered events, and as many events hidden by compaction as Model saw lists as dropped | `compare.e2e.ts`, `packages/kernel/src/context/diff.test.ts` |
-| CD-S2 | The last request compares with the previous one by default (no compaction, no hidden events); "Before the last compaction" picks the last request before it and shows one compaction row | `compare.e2e.ts`, `apps/web/src/workspace/model/compare-choices.test.ts` |
-| CD-S3 | Shift-click on another main-lane request bar makes it the target, draws it with a dashed ring, and keeps the selection | `compare.e2e.ts` |
-| CD-S4 | A slot the log does not record is hatched and `unavailable` with no change listed; without both input-token counts no difference is shown | `compare.e2e.ts`, `context/diff.test.ts` |
-| CD-S5 | With prompt snapshots, the same recorded system prompt is "same" on the full and the view trace; tool names added and removed are listed, or "not recorded" when a definition has no name; tools first recorded after the earlier request are `unavailable` | `compare.e2e.ts`, `context/diff.test.ts` |
-| CD-S6 | A request diffed with itself: nothing entered, left, or hidden, and an input-token delta of 0 when recorded | `context/diff.test.ts` |
-| CD-S7 | In a report opened from `file://`, Compare gives the same diff, and switching to Chinese translates every label | `compare.e2e.ts` |
-| CD-S8 | On a subagent lane the diff covers only that lane; the picker never offers another lane's request, and the kernel rejects a cross-lane pair with `different-lanes` | `context/diff.test.ts`, `compare-choices.test.ts` |
-| CD-S9 | With a non-request selected, or no other request on its lane, the tab says so in one line | `compare-choices.test.ts` |
+| CD-S1 | Across a compaction (pre 3.5k, post 400), the first request after it is compared with the last request before it: input tokens `3k → 600` and `−2.4k`, one compaction row `3.5k → 400`, the compaction summary among the entered events, and as many events hidden by compaction as Model saw lists as dropped | `session-comparison.e2e.ts`, `packages/kernel/src/context/reconstruct.test.ts` |
+| CD-S2 | The last request compares with the previous one by default (no compaction, no hidden events); "Before the last compaction" picks the last request before it and shows one compaction row | `session-comparison.e2e.ts`, `apps/web/src/workspace/model/workspace-model.test.ts` |
+| CD-S3 | Shift-click on another main-lane request bar makes it the target, draws it with a dashed ring, and keeps the selection | `session-comparison.e2e.ts` |
+| CD-S4 | A slot the log does not record is hatched and `unavailable` with no change listed; without both input-token counts no difference is shown | `session-comparison.e2e.ts`, `context/reconstruct.test.ts` |
+| CD-S5 | With prompt snapshots, the same recorded system prompt is "same" on the full and the view trace; tool names added and removed are listed, or "not recorded" when a definition has no name; tools first recorded after the earlier request are `unavailable` | `session-comparison.e2e.ts`, `context/reconstruct.test.ts` |
+| CD-S6 | A request diffed with itself: nothing entered, left, or hidden, and an input-token delta of 0 when recorded | `context/reconstruct.test.ts` |
+| CD-S7 | In a report opened from `file://`, Compare gives the same diff, and switching to Chinese translates every label | `session-comparison.e2e.ts` |
+| CD-S8 | On a subagent lane the diff covers only that lane; the picker never offers another lane's request, and the kernel rejects a cross-lane pair with `different-lanes` | `context/reconstruct.test.ts`, `workspace-model.test.ts` |
+| CD-S9 | With a non-request selected, or no other request on its lane, the tab says so in one line | `workspace-model.test.ts` |
 
 ATIF export ([export formats](../reference/export-formats.md)):
 
 | ID | Behavior | Evidence |
 |---|---|---|
-| A1 | `fixtures/demo.trace.json` exports to ATIF that passes Harbor's validator; the compaction is a system step with `extra.context_management`, the events it hid produce no step, and steps kept from before it carry `is_copied_context: true` | `packages/kernel/src/export/atif.test.ts`, `apps/cli/src/export/write-export.test.ts`, `node scripts/validate-exports.mjs` |
+| A1 | `fixtures/demo.trace.json` exports to ATIF that passes Harbor's validator; the compaction is a system step with `extra.context_management`, the events it hid produce no step, and steps kept from before it carry `is_copied_context: true` | `packages/kernel/src/export/export.test.ts`, `apps/cli/src/export/write-export.test.ts`, `node scripts/validate-exports.mjs` |
 | A2 | Every registered agent's conformance fixtures export to ATIF that passes Harbor's validator | `write-export.test.ts` (structural check in CI), `node scripts/validate-exports.mjs` (Harbor, manual) |
 
 dsh plugin (`@rivus/dsh-estela`):
@@ -145,36 +145,36 @@ dsh plugin (`@rivus/dsh-estela`):
 | ID | Behavior | Evidence |
 |---|---|---|
 | DSH-1 | Installing `@rivus/dsh-estela` into dsh's `web` profile adds an `Estela` View tab beside `Chat` and `Trajectory` on a started session | `apps/dsh-plugin/test/dsh.smoke.ts` |
-| DSH-2 | Selecting the `Estela` tab shows header, timeline, virtualized ledger, and inspector (`Input`, `Output`, `Model saw`, `Compare`, `Raw`) sized above the composer with no "Export report" button | `dsh.smoke.ts`, `apps/e2e/src/e2e/embed.e2e.ts` |
+| DSH-2 | Selecting the `Estela` tab shows header, timeline, virtualized ledger, inspector (`Input`, `Output`, `Model saw`, `Compare`, `Raw`), and "Export report" sized above the composer | `dsh.smoke.ts`, `apps/e2e/src/e2e/embed.e2e.ts` |
 | DSH-3 | A blank session shows no View tabs and no `/estela` slash command | `dsh.smoke.ts` |
-| DSH-4 | A started session with no log on disk yet shows "This session has no log on disk yet." and no error details | `apps/dsh-plugin/src/host/channel.test.ts`, `apps/web/src/embed/estela-workspace.test.ts` |
-| DSH-5 | Unreadable or unknown-generation logs show "Could not open this session" with no session-browser link; unknown format generation also shows the unknown-format hint and GitHub issue link | `apps/dsh-plugin/src/host/channel.test.ts`, `apps/web/src/embed/estela-workspace.test.ts` |
+| DSH-4 | A started session with no log on disk yet shows "This session has no log on disk yet." and no error details | `apps/dsh-plugin/src/host/host.test.ts`, `apps/web/src/embed/estela-workspace.test.ts` |
+| DSH-5 | Unreadable or unknown-generation logs show "Could not open this session" with no session-browser link; unknown format generation also shows the unknown-format hint and GitHub issue link | `apps/dsh-plugin/src/host/host.test.ts`, `apps/web/src/embed/estela-workspace.test.ts` |
 | DSH-6 | A transport or render failure stays inside the View with "Try again" while other dsh Views keep working, and recovers without remounting | `dsh.smoke.ts`, `apps/e2e/src/e2e/embed.e2e.ts`, `apps/web/src/embed/estela-workspace.test.ts` |
-| DSH-7 | Large sessions load off dsh's event loop with virtualized rows while extra latency on dsh's own `POST /api/session/list` stays within `DSH_LOAD_STALL_MS` | `dsh.smoke.ts`, `apps/dsh-plugin/test/worker.test.ts`, `apps/e2e/src/e2e/embed.e2e.ts`, `apps/web/src/embed/estela-workspace.test.ts` |
-| DSH-8 | Views over the 12 MB budget shorten long strings and load full event text on selection | `dsh.smoke.ts` (25 MB generated dsh log via `seed-large-session.mjs`: capped `<= 12 MB` `trace/view` response, full `trace/event` reload over `/estela`, and rendered `[data-testid="view-notice"]` banner inside dsh), `packages/kernel/src/trace/view.test.ts`, `apps/e2e/src/e2e/scale.e2e.ts` (clicking a shortened row in the shared workspace UI) |
-| DSH-9 | Live follow binds `ctx.sessions` without idle polling, streams real multi-step `session/prompt` turns and durable `session/rename` updates into the View with pinned auto-tail, catches up via worker `TraceViewAppend` deltas without reloading, and stale snapshots auto-reopen without mixing states | `dsh.smoke.ts`, `dsh-live.ts`, `mock-llm.ts`, `apps/dsh-plugin/src/client/follow.test.ts`, `source.test.ts`, `apps/dsh-plugin/test/worker-delta.test.ts`, `apps/dsh-plugin/src/host/sessions.test.ts`, `channel.test.ts`, `stale.test.ts`, `stale-races.test.ts`, `apps/web/src/embed/estela-workspace-follow.test.ts` |
-| DSH-10 | Default redaction replaces the home path and secrets; `ESTELA_REDACT=0` disables redaction | `dsh.smoke.ts`, `apps/dsh-plugin/src/host/lifecycle.test.ts` |
-| DSH-11 | Theme and language follow dsh (`ctx.theme` / `ctx.locale`) without writing `document.documentElement` | `dsh.smoke.ts`, `apps/dsh-plugin/src/client/appearance.test.ts`, `apps/e2e/src/e2e/embed.e2e.ts`, `apps/web/src/embed/estela-workspace.test.ts` |
+| DSH-7 | Large sessions load off dsh's event loop with virtualized rows while extra latency on dsh's own `POST /api/session/list` stays under 250 ms | `dsh.smoke.ts`, `apps/dsh-plugin/test/worker.test.ts`, `apps/e2e/src/e2e/embed.e2e.ts`, `apps/web/src/embed/estela-workspace.test.ts` |
+| DSH-8 | Views over the 12 MB budget shorten long strings and load full event text on selection | `dsh.smoke.ts` (25 MB generated dsh log via `seedLargeSession` in `apps/dsh-plugin/test/seed-session.mjs`: capped `<= 12 MB` `trace/view` response, full `trace/event` reload over `/estela`, and rendered `[data-testid="view-notice"]` banner inside dsh), `packages/kernel/src/trace/view.test.ts`, `apps/e2e/src/e2e/scale.e2e.ts` (clicking a shortened row in the shared workspace UI) |
+| DSH-9 | Live follow binds `ctx.sessions` without idle polling, streams real multi-step `session/prompt` turns and durable `session/rename` updates into the View with pinned auto-tail, catches up via worker `TraceViewAppend` deltas without reloading, and stale snapshots auto-reopen without mixing states | `dsh.smoke.ts`, `apps/dsh-plugin/src/client/client.test.ts`, `apps/dsh-plugin/src/host/host.test.ts`, `apps/dsh-plugin/test/worker.test.ts`, `apps/web/src/embed/estela-workspace.test.ts` |
+| DSH-10 | Default redaction replaces the home path and secrets; `ESTELA_REDACT=0` disables redaction | `dsh.smoke.ts`, `apps/dsh-plugin/src/host/host.test.ts` |
+| DSH-11 | Theme and language follow dsh (`ctx.theme` / `ctx.locale`) without writing `document.documentElement` | `dsh.smoke.ts`, `apps/dsh-plugin/src/client/client.test.ts`, `apps/e2e/src/e2e/embed.e2e.ts`, `apps/web/src/embed/estela-workspace.test.ts` |
 | DSH-12 | Removing `@rivus/dsh-estela` while `dsh web` runs removes the tab, returns 405 on `/estela`, leaves listening sockets unchanged, and cleans the profile's `package.json` and `node_modules` | `dsh.smoke.ts` |
-| DSH-13 | An incompatible `engines.dsh` tarball is refused with exit 1, and a pre-installed incompatible copy is disabled at startup without showing the tab | `dsh.smoke.ts`, `apps/dsh-plugin/src/package.test.ts` |
-| DSH-14 | `/estela` enforces dsh admission (401 without cookie, 403 on cross-origin) and refuses non-owner peers | `dsh.smoke.ts`, `apps/dsh-plugin/src/host/channel.test.ts` |
+| DSH-13 | An incompatible `engines.dsh` tarball is refused with exit 1, and a pre-installed incompatible copy is disabled at startup without showing the tab | `dsh.smoke.ts`, `apps/dsh-plugin/test/package-artifacts.test.ts` |
+| DSH-14 | `/estela` enforces dsh admission (401 without cookie, 403 on cross-origin) and refuses non-owner peers | `dsh.smoke.ts`, `apps/dsh-plugin/src/host/host.test.ts` |
 
 ## CLI smoke on the installed tarball
 
-`apps/e2e` (`@rivus/estela-e2e`, private) runs `pnpm pack` in `apps/cli`, installs the tarball into an empty temp directory, builds a synthetic `HOME` (also set as `USERPROFILE`, which Windows reads) from `fixtures/sessions/<agent>/conformance`, and puts a fake `open` / `xdg-open` first on `PATH` that records the URL instead of starting a browser. Windows has no such stand-in, because DevFrame opens the browser there through `cmd /c start`; the tests that check the opened URL pass `--no-open` on Windows and check the printed URL only. It covers `--help` (through `npx`), S2, S10, S17 and S18 (`mcp.smoke.ts`), S13 (Node.js 22 through `npx -y node@22`), S15, and S16 (in a pseudo-terminal through `node-pty`, pinned to `1.2.0-beta.18` because 1.1.0 ships no Linux prebuilds). It is not part of `pnpm test`, because it packs and installs. Setup first runs `pnpm --filter '@rivus/estela...' run build`, so the tarball never holds a stale bundle.
+`apps/e2e` (`@rivus/estela-e2e`, private) runs `pnpm pack` in `apps/cli`, installs the tarball into an empty temp directory, builds a synthetic `HOME` (also set as `USERPROFILE`, which Windows reads) from `fixtures/sessions/<agent>/conformance`, and puts a fake `open` / `xdg-open` first on `PATH` that records the URL instead of starting a browser. Windows has no such stand-in, because DevFrame opens the browser there through `cmd /c start`; the tests that check the opened URL pass `--no-open` on Windows and check the printed URL only. It covers `--help` (through `npx`), S2, S15, and S16 (`cli.smoke.ts`; S16 in a pseudo-terminal through `node-pty`, pinned to `1.2.0-beta.18` because 1.1.0 ships no Linux prebuilds), S17 through S19 (`mcp.smoke.ts`), and S13 (Node.js 22 through `npx -y node@22`). It is not part of `pnpm test`, because it packs and installs. Setup first runs `pnpm --filter '@rivus/estela...' run build`, so the tarball never holds a stale bundle.
 
 ```bash
 cd apps/e2e
 pnpm run test:smoke
 ```
 
-`TMPDIR` chooses where the temp directory goes. `ESTELA_SMOKE_KEEP=1` keeps it after the run. `ESTELA_SMOKE_NODE=<path to a node binary>` runs the installed CLI with that Node.js while the tests run on the workspace's. The install step needs the npm registry. The CLI runs with npm's update notifier, fund, and audit messages off, so its output is only its own. CI runs it in the `test` job on Linux with Node.js `^26.13.1`, and in the `platforms` job on Linux, macOS, and Windows with the CLI on Node.js 24 and 26.
+`TMPDIR` chooses where the temp directory goes. `ESTELA_SMOKE_KEEP=1` keeps it after the run. `ESTELA_SMOKE_NODE=<path to a node binary>` runs the installed CLI with that Node.js while the tests run on the workspace's. The install step needs the npm registry. The CLI runs with npm's update notifier, fund, and audit messages off, so its output is only its own.
 
 ## Browser end-to-end on the installed tarball
 
 `test:e2e` in `apps/e2e` is the Playwright suite for the browser scenarios, Chromium only, against the same installed tarball. Its global setup (`src/e2e/global-setup.ts`) builds `@rivus/estela`, packs and installs it, builds synthetic homes from the agent fixtures (one with all three agents and an unreadable Claude Code file, one without `~/.codex`), and adds the fake opener. Each test starts its own server with `--port 0`, a fresh cache, and its own working directory, and stops it afterwards. Every test fails on a console error or a page error.
 
-The test titles name the [scenarios](#acceptance-scenarios) they check, and each test file groups one area: the session browser, the workspace, appearance, the report, and scale.
+The test titles name the [scenarios](#acceptance-scenarios) they check, and each test file groups one area: the session browser and content search, the workspace, bottlenecks, session comparison, live follow, the report, the embed element, security, and scale.
 
 ```bash
 cd apps/e2e
@@ -185,18 +185,18 @@ ESTELA_E2E_CHANNEL=chrome pnpm run test:e2e   # use the installed Google Chrome 
 
 The [Find in session](../guide/workspace.md#find-in-session) cases cover jumps in the live workspace, an offline report and a Shadow DOM embed, plus an append during live follow. The 10,000-event case checks that dense matches share a bounded SVG path and that request bars, compactions and the range brush still work.
 
-S8 runs `scripts/generate-trace.mjs` and S12 runs `packages/server/test/support/large-session.ts` by path, both into the run's temp directory, and delete the output; nothing generated is committed. `ESTELA_E2E_S12_BYTES` changes the S12 size for a quick local try; the default, and the value CI uses, is 350 MiB (367,001,600 bytes). `ESTELA_E2E_KEEP=1` keeps the temp directory. With `CI` set, the suite also writes an HTML report to `apps/e2e/playwright-report/`, which the CI job uploads when a test fails. CI runs the suite in the `test` job on Node.js `^26.13.1` only.
+S8 runs `scripts/generate-trace.mjs` and S12 runs `packages/server/test/support/large-session.ts` by path, both into the run's temp directory, and delete the output; nothing generated is committed. `ESTELA_E2E_S12_BYTES` changes the S12 size for a quick local try; the default, and the value CI uses, is 350 MiB (367,001,600 bytes). `ESTELA_E2E_KEEP=1` keeps the temp directory. With `CI` set, the suite also writes an HTML report to `apps/e2e/playwright-report/`, which the CI job uploads when a test fails.
 
 ## dsh plugin smoke test
 
-`apps/dsh-plugin/test/dsh.smoke.ts` packs `@rivus/dsh-estela`, installs the pinned `@deepseek-ai/dsh` release (`DSH_VERSION` in `apps/dsh-plugin/src/contract/channel.ts`) into a temporary npm prefix, runs `dsh web` on loopback with an isolated `DSH_HOME`, fake `HOME` (no external model key, no access to `~/.dsh`), and a local loopback mock Anthropic Messages SSE server (`apps/dsh-plugin/test/mock-llm.ts`) for DSH-9's live streaming prompt turn, seeds sessions from `fixtures/sessions/dsh/conformance/plain` (`apps/dsh-plugin/test/seed-session.mjs`) and a 25 MB synthetic v4 zstd session (`apps/dsh-plugin/test/seed-large-session.mjs`), and drives the browser with Playwright through DSH-1, DSH-2, DSH-3, DSH-6, DSH-7, DSH-8, DSH-9, DSH-10, DSH-11, DSH-12, DSH-13, and DSH-14. It is not part of `pnpm test`.
+`apps/dsh-plugin/test/dsh.smoke.ts` packs `@rivus/dsh-estela`, installs the pinned `@deepseek-ai/dsh` release (`DSH_VERSION` in `apps/dsh-plugin/src/contract/channel.ts`) into a temporary npm prefix, runs `dsh web` on loopback with an isolated `DSH_HOME`, fake `HOME` (no external model key, no access to `~/.dsh`), and a local loopback mock Anthropic Messages SSE server (`startMockAnthropicServer` in `apps/dsh-plugin/test/dsh-harness.ts`) for DSH-9's live streaming prompt turn. `apps/dsh-plugin/test/seed-session.mjs` seeds a v4 zstd session (`seedSession`) and a 25 MB one (`seedLargeSession`). It drives the browser with Playwright through DSH-1, DSH-2, DSH-3, DSH-6, DSH-7, DSH-8, DSH-9, DSH-10, DSH-11, DSH-12, DSH-13, and DSH-14. It is not part of `pnpm test`.
 
 ```bash
 cd apps/dsh-plugin
 pnpm run test:smoke
 ```
 
-`ESTELA_DSH_VERSION` overrides the installed dsh version (for example `ESTELA_DSH_VERSION=latest`). `ESTELA_E2E_CHANNEL=chrome` uses an installed Google Chrome locally instead of Playwright's downloaded Chromium. `ESTELA_SMOKE_KEEP=1` keeps the temporary directory after the run. In CI, the `dsh-plugin` job runs on `ubuntu-latest` with Node.js `^26.13.1` against the pinned dsh version on pull requests, and runs weekly on `schedule` (and on `workflow_dispatch`) against dsh's `latest` tag. When a weekly `latest` run turns red, check which step failed first; once you confirm a newer dsh release broke compatibility (rather than a dependency, Chromium, or runner failure), update `apps/dsh-plugin`, keep `DSH_VERSION` and `engines.dsh` aligned (`apps/dsh-plugin/src/package.test.ts` pins the lower bound), and ship a new plugin release (narrowing `engines.dsh` is a minor release while on 0.x).
+`ESTELA_DSH_VERSION` overrides the installed dsh version (for example `ESTELA_DSH_VERSION=latest`). `ESTELA_E2E_CHANNEL=chrome` uses an installed Google Chrome locally instead of Playwright's downloaded Chromium. `ESTELA_SMOKE_KEEP=1` keeps the temporary directory after the run. The weekly `schedule` run (and `workflow_dispatch`) uses dsh's `latest` tag. When it turns red, check which step failed first; once you confirm a newer dsh release broke compatibility (rather than a dependency, Chromium, or runner failure), update `apps/dsh-plugin`, keep `DSH_VERSION` and `engines.dsh` aligned (`apps/dsh-plugin/test/package-artifacts.test.ts` pins the lower bound), and ship a new plugin release (narrowing `engines.dsh` is a minor release while on 0.x).
 
 ## Check in a real browser
 

@@ -47,8 +47,6 @@
     "@rivus/agent-kit": "catalog:",
     "@rivus/estela-core": "workspace:*",
     "@rivus/estela-kernel": "workspace:*",
-    "@rivus/estela-runtime-node": "workspace:*",
-    "@rivus/estela-schema": "workspace:*",
     "@rivus/estela-server": "workspace:*",
     "@rivus/estela-web": "workspace:*",
     "@types/node": "catalog:",

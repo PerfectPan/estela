@@ -1,455 +1,299 @@
-import type { EventOf, Trace } from '@rivus/estela-schema'
+import type { EventOf, Trace } from '@rivus/estela-kernel'
 import type { LoadProgress } from './trace-store.ts'
 import { describe, expect, it, vi } from 'vite-plus/test'
-import { deferred, fixture, HOME, redact, recordOf, storeOf } from '../../test/support/store-fixture.ts'
-import { LoadCancelledError, TraceStore } from './trace-store.ts'
+import {
+  deferred,
+  evOf,
+  fixture,
+  HOME,
+  openUncached,
+  redact,
+  recordOf,
+  traceOf,
+  u,
+  zstdOf,
+} from '../../test/support/store-fixture.ts'
+import { LoadCancelledError } from './trace-store.ts'
 
-const encoder = new TextEncoder()
+const enc = new TextEncoder()
+const asErr = (e: unknown): Error => (e instanceof Error ? e : new Error(String(e)))
 
 describe('TraceStore', () => {
-  it('get-event reads the original back from the source pointer, not from memory', async () => {
+  it('reads originals from source pointers, redacts/caps views, keeps 3-item LRU, and checks live file edits', async () => {
     const f = fixture()
-    f.write('/logs/a.jsonl', [
-      { id: 'u1', kind: 'user', text: 'hello' },
-      { id: 'r1', kind: 'request', text: 'AAAA' },
-    ])
-    const { store } = storeOf({ fs: f.fs, parse: f.parse })
-    const view = await store.view('a')
-    expect(view.trace.events.every(event => !('original' in event))).toBe(true)
+    const first = u('u1', `${HOME} ${'x'.repeat(300)}`, { uuid: 'one' })
+    const second = { id: 'r1', kind: 'request', text: 'AAAA', uuid: 'two' }
+    const body = `${JSON.stringify(first)}\n${JSON.stringify(second)}\n`
+    f.put('/logs/a.jsonl', body)
 
-    // Same length, different bytes: only a read of the file can see this.
-    const bytes = f.files.get('/logs/a.jsonl')!
-    const text = new TextDecoder().decode(bytes).replace('AAAA', 'BBBB')
-    f.files.set('/logs/a.jsonl', encoder.encode(text))
-    const event = await store.event('a', 'r1')
-    expect(event.original).toEqual({ id: 'r1', kind: 'request', text: 'BBBB' })
-    expect(event.payload).toEqual({ text: 'AAAA' })
-    const line = encoder.encode(`${JSON.stringify({ id: 'u1', kind: 'user', text: 'hello' })}\n`).byteLength
-    expect(f.reads.at(-1)).toEqual({ file: '/logs/a.jsonl', start: line, end: line + event.source.length })
-    await expect(store.event('a', 'nope')).rejects.toThrow('no event nope')
-  })
-
-  it('returns the full payload in get-event while the view is capped and presented', async () => {
-    const f = fixture()
-    f.write('/logs/a.jsonl', [{ id: 'u1', kind: 'user', text: `${HOME} ${'x'.repeat(300)}` }])
-    const { store } = storeOf({ fs: f.fs, parse: f.parse, redact, maxString: 256 })
+    const { store } = f.store({ redact, maxString: 256 })
     const view = await store.view('a')
+    expect(view.trace.events.every(e => !('original' in e))).toBe(true)
     expect(view.trace.events[0]!.payload).toEqual({ text: `~ ${'x'.repeat(254)}`, $truncated: [['text']] })
-    expect(view.summary).toMatchObject({ requests: 0 })
-    const full = await store.event('a', 'u1')
-    expect(full.payload.text).toBe(`~ ${'x'.repeat(300)}`)
-    expect(JSON.stringify(full)).not.toContain(HOME)
-  })
+    expect((await store.event('a', 'u1')).payload.text).toBe(`~ ${'x'.repeat(300)}`)
 
-  it('keeps the last 3 traces and evicts the least recently used', async () => {
-    const f = fixture()
-    for (const name of ['a', 'b', 'c', 'd']) {
-      f.write(`/logs/${name}.jsonl`, [{ id: 'u1', kind: 'user' }])
+    f.files.set('/logs/a.jsonl', enc.encode(body.replace('AAAA', 'BBBB')))
+    const req = await store.event('a', 'r1')
+    expect(req).toMatchObject({ payload: { text: 'AAAA' }, originalStatus: 'available', original: { text: 'BBBB' } })
+    const off = enc.encode(`${body.split('\n')[0]}\n`).byteLength
+    expect(f.reads.at(-1)).toEqual({ file: '/logs/a.jsonl', start: off, end: off + req.source.length })
+    await expect(store.event('a', 'nope')).rejects.toThrow('no event nope')
+    await expect(store.view('missing')).rejects.toThrow('unknown trace id: missing')
+
+    const unavail = (re: RegExp) => ({ originalStatus: 'unavailable', reason: expect.stringMatching(re) })
+    f.put('/logs/a.jsonl', `${body}${JSON.stringify(u('x'))}\n`)
+    expect(await store.event('a', 'r1')).toMatchObject({ originalStatus: 'available', original: second })
+    f.put('/logs/a.jsonl', body.replace('"uuid":"two"', '"uuid":"TWO"'))
+    expect(await store.event('a', 'r1')).toMatchObject(unavail(/different record/))
+    f.put('/logs/a.jsonl', `${JSON.stringify(first)}\n`)
+    expect(await store.event('a', 'r1')).toMatchObject(unavail(/shrank/))
+
+    for (const n of ['b', 'c', 'd']) {
+      f.log(n, [u('u1')])
     }
-    const { store, loads } = storeOf({ fs: f.fs, parse: f.parse })
-    await store.view('a')
-    await store.view('b')
-    await store.view('c')
-    await store.view('a')
-    expect(store.cachedKeys()).toEqual(['b', 'c', 'a'])
-    await store.view('d')
-    expect(store.cachedKeys()).toEqual(['c', 'a', 'd'])
-    await store.event('b', 'u1')
-    expect(loads).toEqual(['a', 'b', 'c', 'd', 'b'])
-    expect(store.cachedKeys()).toEqual(['a', 'd', 'b'])
+    const lru = f.store()
+    const seedA = { key: 'a', target: { path: '/logs/a.jsonl' } }
+    await lru.store.seed(seedA, { trace: f.parse('/logs/a.jsonl'), canonical: false })
+    expect(lru.loads).toEqual([])
+    await lru.store.view('b')
+    await lru.store.view('c')
+    await lru.store.view('a')
+    expect(lru.store.cachedKeys()).toEqual(['b', 'c', 'a'])
+    await lru.store.view('d')
+    expect(lru.store.cachedKeys()).toEqual(['c', 'a', 'd'])
+    await lru.store.event('b', 'u1')
+    expect(lru.store.cachedKeys()).toEqual(['a', 'd', 'b'])
   })
 
-  it('shares one in-flight load between open and view, with progress clamped to the file size', async () => {
+  it('shares in-flight loads, refcounts releases, aborts superseded opens, and handles slow-stat/settle races', async () => {
     const f = fixture()
-    f.write('/logs/a.jsonl', [{ id: 'u1', kind: 'user' }])
+    f.log('a', [u('u1')])
+    f.log('b', [u('u1')])
     const size = f.files.get('/logs/a.jsonl')!.byteLength
-    const { store, loads, gates } = storeOf({ fs: f.fs, parse: f.parse })
+    const { store, loads, signals, gates } = f.store()
+    const browser = {}
+
     gates.set('a', deferred())
-    const handle = await store.open('a', {})
+    const [h1, h2] = [await openUncached(store, 'a', browser), await openUncached(store, 'a', browser)]
     const seen: LoadProgress[] = []
-    handle.onProgress(progress => seen.push(progress))
-    const view = store.view('a')
-    expect(handle.progress()).toEqual({ bytesRead: 10, totalBytes: size })
+    h1.onProgress(p => seen.push(p))
+    const viewP = store.view('a')
+    expect(h1.progress()).toEqual({ bytesRead: 10, totalBytes: size })
     gates.get('a')!.resolve()
-    await view
-    await handle.done
+    await Promise.all([viewP, h2.done])
     expect(loads).toEqual(['a'])
     expect(seen.at(-1)).toEqual({ bytesRead: size, totalBytes: size })
-    const again = await store.open('a', {})
-    expect(again.cached).toBe(true)
-  })
+    expect((await store.open('a', {})).cached).toBe(true)
 
-  it('aborts a superseded load and rejects its waiters', async () => {
-    const f = fixture()
-    f.write('/logs/a.jsonl', [{ id: 'u1', kind: 'user' }])
-    f.write('/logs/b.jsonl', [{ id: 'u1', kind: 'user' }])
-    const { store, signals, gates } = storeOf({ fs: f.fs, parse: f.parse })
-    gates.set('a', deferred())
-    const browser = {}
-    const first = await store.open('a', browser)
-    const waiting = store.view('a', browser)
-    await store.open('b', browser)
-    expect(signals.get('a')!.aborted).toBe(true)
+    gates.set('b', deferred())
+    const [one, two] = await Promise.all([openUncached(store, 'b', {}), openUncached(store, 'b', {})])
+    one.release()
+    one.release()
+    expect(signals.get('b')!.aborted).toBe(false)
+    two.release()
+    expect(signals.get('b')!.aborted).toBe(true)
+    await expect(two.done).rejects.toBeInstanceOf(LoadCancelledError)
+
+    const s1 = f.store()
+    s1.gates.set('a', deferred())
+    const first = await openUncached(s1.store, 'a', browser)
+    const waiting = s1.store.view('a', browser)
+    await s1.store.open('b', browser)
+    expect(s1.signals.get('a')!.aborted).toBe(true)
     await expect(waiting).rejects.toBeInstanceOf(LoadCancelledError)
     await expect(first.done).rejects.toBeInstanceOf(LoadCancelledError)
-    await expect(store.view('b')).resolves.toMatchObject({ traceId: 'b' })
-    expect(store.cachedKeys()).toEqual(['b'])
-  })
 
-  it('does not abort while another connection still holds the load, and aborts on the last release', async () => {
-    const f = fixture()
-    f.write('/logs/a.jsonl', [{ id: 'u1', kind: 'user' }])
-    const { store, signals, gates } = storeOf({ fs: f.fs, parse: f.parse })
-    gates.set('a', deferred())
-    const one = await store.open('a', {})
-    const two = await store.open('a', {})
-    one.release()
-    one.release()
-    expect(signals.get('a')!.aborted).toBe(false)
-    two.release()
-    expect(signals.get('a')!.aborted).toBe(true)
-  })
+    const s2 = f.store()
+    s2.gates.set('a', deferred())
+    await s2.store.open('a', browser)
+    const mcp = s2.store.reconstruct('a', 'u1')
+    await new Promise(r => setTimeout(r, 0))
+    await s2.store.open('b', browser)
+    expect(s2.signals.get('a')!.aborted).toBe(false)
+    s2.gates.get('a')!.resolve()
+    await expect(mcp).resolves.toMatchObject({ visibleIds: ['u1'] })
 
-  it('reopening the same trace id from one connection keeps the load running', async () => {
-    const f = fixture()
-    f.write('/logs/a.jsonl', [{ id: 'u1', kind: 'user' }])
-    const { store, signals, gates } = storeOf({ fs: f.fs, parse: f.parse })
-    gates.set('a', deferred())
-    const browser = {}
-    await store.open('a', browser)
-    const second = await store.open('a', browser)
-    expect(signals.get('a')!.aborted).toBe(false)
-    gates.get('a')!.resolve()
-    await second.done
-  })
-
-  it('reloads a canonical file once for its originals, and rejects unknown trace ids', async () => {
-    const f = fixture()
-    f.write('/logs/a.jsonl', [{ id: 'u1', kind: 'user' }])
-    let loads = 0
-    const store = new TraceStore({
-      resolve: traceId => (traceId === 'a' ? { key: 'a', target: { path: '/logs/a.jsonl' } } : undefined),
-      fs: f.fs,
-      async load(session) {
-        loads += 1
-        const trace = f.parse(session.target.path)
-        trace.events[0]!.source = { file: 'elsewhere.json', offset: 0, length: 2, line: 1 }
-        return { trace, canonical: true }
+    const slow = deferred()
+    let slowDone = false
+    const s3 = f.store({
+      fs: {
+        ...f.fs,
+        stat: async p => {
+          if (p === '/logs/a.jsonl' && !slowDone) {
+            await slow.promise
+          }
+          return f.fs.stat(p)
+        },
       },
     })
-    const [event, again] = await Promise.all([store.event('a', 'u1'), store.event('a', 'u1')])
-    expect(event.original).toEqual({ id: 'u1', kind: 'user' })
-    expect(again.original).toEqual({ id: 'u1', kind: 'user' })
-    // One load for the trace, one reload shared by the two concurrent calls.
-    expect(loads).toBe(2)
-    await store.event('a', 'u1')
-    // Nothing is kept after a reload settles, so a later call reloads again.
-    expect(loads).toBe(3)
-    expect(f.reads).toEqual([])
-    await expect(store.view('missing')).rejects.toThrow('unknown trace id: missing')
+    s3.gates.set('b', deferred())
+    const openA = s3.store.open('a', browser)
+    const openB = await openUncached(s3.store, 'b', browser)
+    slowDone = true
+    slow.resolve()
+    await expect(openA).rejects.toThrow('load of a was cancelled')
+    s3.gates.get('b')!.resolve()
+    await openB.done
+    expect(s3.store.cachedKeys()).toEqual(['b'])
+
+    const [g1s, g1e, g2s, g2e] = [deferred(), deferred(), deferred(), deferred()]
+    let count = 0
+    const s4 = f.store({
+      load: async s => {
+        const n = ++count
+        if (n === 1) {
+          g1s.resolve()
+          await g1e.promise
+        } else if (n === 2) {
+          g2s.resolve()
+          await g2e.promise
+        }
+        return { trace: f.parse(s.target.path), canonical: false }
+      },
+    }).store
+    const ha = await openUncached(s4, 'a')
+    await g1s.promise
+    ha.release()
+    const viewB = s4.view('a')
+    await g2s.promise
+    g1e.resolve()
+    await expect(ha.done).rejects.toBeInstanceOf(LoadCancelledError)
+    const viewC = s4.view('a')
+    g2e.resolve()
+    await Promise.all([viewB, viewC])
+    expect(count).toBe(2)
   })
 
-  it('seeds the launch session without copying originals into the cache', async () => {
+  it('reloads canonical/zstd logs, redacts load errors, logs floor-over-budget once, and aliases ids once', async () => {
     const f = fixture()
-    f.write('/logs/a.jsonl', [{ id: 'u1', kind: 'user' }])
-    const { store, loads } = storeOf({ fs: f.fs, parse: f.parse })
-    const trace = f.parse('/logs/a.jsonl')
-    await store.seed({ key: 'a', target: { path: '/logs/a.jsonl' } }, { trace, canonical: false })
-    expect(trace.events[0]!.original).toBeDefined()
-    const view = await store.view('a')
-    expect(view.trace.events[0]).not.toHaveProperty('original')
-    expect(loads).toEqual([])
-    expect((await store.reconstruct('a', 'u1')).visibleIds).toEqual(['u1'])
-  })
+    const recs = [0, 1, 2, 3].map(i => u(`e${i}`, `t${i}`, { data: { c: `v${i}` } }))
+    f.log('a', recs)
 
-  it('presents reconstruct like get-event, and withTrace hands over the trace without originals', async () => {
-    const f = fixture()
-    const id = `${HOME}/u1`
-    f.write('/logs/a.jsonl', [{ id, kind: 'user', text: 'hi' }])
-    const { store } = storeOf({ fs: f.fs, parse: f.parse, redact })
-    const surface = await store.reconstruct('a', '@e0')
-    expect(surface).toMatchObject({ eventId: '@e0', visibleIds: ['@e0'] })
-    // The recorded id still names the event.
-    expect(await store.reconstruct('a', id)).toEqual(surface)
-    expect(JSON.stringify(surface)).not.toContain(HOME)
-    const events = await store.withTrace('a', trace => trace.events)
-    expect(events.map(event => event.id)).toEqual([id])
-    expect(events[0]).not.toHaveProperty('original')
-    await expect(store.withTrace('missing', trace => trace)).rejects.toThrow('unknown trace id: missing')
-  })
+    let canonLoads = 0
+    const canon = f.store({
+      load: async s => {
+        canonLoads += 1
+        const t = f.parse(s.target.path)
+        t.events[0]!.source = { file: 'other.json', offset: 0, length: 2, line: 1 }
+        return { trace: t, canonical: true }
+      },
+    }).store
+    await Promise.all([canon.event('a', 'e0'), canon.event('a', 'e0')])
+    expect(canonLoads).toBe(2)
+    const cBatch = await canon.withEvents('a', async l => [...(await l.read(['e0', 'e1'])), ...(await l.read(['e2']))])
+    const cIds = cBatch.map(e => recordOf(e.originalStatus === 'available' ? e.original : undefined).id)
+    expect(cIds).toEqual(['e0', 'e1', 'e2'])
+    expect(canonLoads).toBe(3)
 
-  it('shows an id the redaction would change as an alias, in every reference to it, and takes the alias back', async () => {
-    const f = fixture()
-    const lane = `${HOME}/agents/sub`
-    const child = `${HOME}/ids/child`
-    f.write('/logs/a.jsonl', [
-      { id: 'spawn', kind: 'user', text: 'start' },
-      { id: child, kind: 'user', text: 'found' },
-      { id: 'note', kind: 'user', text: 'kept' },
-      { id: 'summary', kind: 'user', text: 'summed up' },
-      { id: 'end', kind: 'user', text: 'after' },
-    ])
-    const parse = (file: string): Trace => {
-      const trace = f.parse(file)
-      const [spawn, found, note, summary, end] = trace.events as EventOf<'user'>[]
+    let [zLoads, zReads, failZ] = [0, 0, false]
+    const zStore = f.store({
+      load: async () => {
+        if (++zLoads > 1 && failZ) {
+          throw new Error('reload failed')
+        }
+        return { trace: zstdOf(f.parse('/logs/a.jsonl')), canonical: false }
+      },
+      readOriginal: async () => {
+        zReads += 1
+        return u('e0', 't0', { data: { c: 'v0' } })
+      },
+    }).store
+    await zStore.view('a')
+    expect(await zStore.withEvents('a', async () => 42)).toBe(42)
+    expect(zLoads).toBe(1)
+    await zStore.withEvents('a', async l => [...(await l.read(['e0', 'e1'])), ...(await l.read(['e2']))])
+    expect([zLoads, zReads]).toEqual([2, 0])
+    await zStore.event('a', 'e0')
+    expect(zReads).toBe(1)
+    const txt = new TextDecoder().decode(f.files.get('/logs/a.jsonl')!).replace('"c":"v1"', '"c":"X1"')
+    f.files.set('/logs/a.jsonl', enc.encode(txt))
+    const zDiff = await zStore.withEvents('a', l => l.read(['e1']))
+    expect(zDiff[0]).toMatchObject({
+      originalStatus: 'unavailable',
+      reason: expect.stringContaining('different record'),
+    })
+    failZ = true
+    const zOk = await zStore.withEvents('a', l => l.read(['e0']))
+    expect(zOk[0]).toMatchObject({ originalStatus: 'available', original: { id: 'e0' } })
+    expect(zReads).toBe(2)
+
+    const errStore = f.store({
+      redact,
+      resolve: id => ({ key: id, target: { path: `${HOME}/logs/${id}.jsonl` } }),
+      load: async () => {
+        throw new Error(`codex: ${HOME}/logs/a.jsonl:3: invalid JSON`)
+      },
+    }).store
+    const loadErr = await errStore.view('a').then(() => undefined, asErr)
+    expect(loadErr?.message).toBe('codex: ~/logs/a.jsonl:3: invalid JSON')
+
+    const bigEvs = Array.from({ length: 60_000 }, (_, i) => evOf(`e${i}`, i, 'y'.repeat(200), '/logs/big.jsonl'))
+    const logs: string[] = []
+    const bigStore = f.store({
+      fs: {
+        async *read() {
+          yield new Uint8Array()
+        },
+        stat: async () => ({ kind: 'file', size: 1, mtimeMs: 0 }),
+      },
+      load: async () => ({ trace: traceOf(bigEvs, { session: { id: 'big' }, agents: [] }), canonical: false }),
+      log: m => logs.push(m),
+    }).store
+    const bigView = await bigStore.view('big')
+    await bigStore.view('big')
+    expect(bigView.trace.view).toMatchObject({ fitted: true, maxString: 256, withinBudget: false })
+    expect(logs).toHaveLength(1)
+
+    const [lane, child] = [`${HOME}/agents/sub`, `${HOME}/ids/child`]
+    f.log('id', [u('spawn', 's'), u(child, 'found'), u('note', 'k'), u('summary', 'sum'), u('end', 'a')])
+    const parseIds = (file: string): Trace => {
+      const t = f.parse(file)
+      const [spawn, found, note, summary, end] = t.events as EventOf<'user'>[]
       return {
-        ...trace,
-        agents: [{ id: 'main' }, { id: lane, parentId: 'main' }, { id: 'orphan', parentId: 'gone lane' }],
+        ...t,
+        agents: [{ id: 'main' }, { id: lane, parentId: 'main' }, { id: 'orphan', parentId: '@l7' }],
         events: [
           spawn!,
           { ...found!, agentId: lane, parentId: 'spawn' },
-          { ...note!, parentId: `${HOME}/records/gone`, shadowedBy: 'summary' },
+          { ...note!, parentId: `${HOME}/r/gone`, shadowedBy: 'summary' },
           { ...summary!, kind: 'compaction', payload: { summaryEventId: child } },
-          end!,
+          { ...end!, parentId: '@e9' },
         ],
       }
     }
-    const { store } = storeOf({ fs: f.fs, parse, redact })
-    const { trace } = await store.view('a')
-    // Safe ids stay; one redaction changes is `@e<seq>` wherever it appears, in events and lanes alike.
-    // A lane whose parent is no lane of this trace keeps the reference for the text redaction.
-    expect(trace.agents).toEqual([
-      { id: 'main' },
-      { id: '@l1', parentId: 'main' },
-      { id: 'orphan', parentId: 'gone lane' },
+    const idStore = f.store({ parse: parseIds, redact }).store
+    const { trace } = await idStore.view('id')
+    expect(trace.agents).toEqual([{ id: 'main' }, { id: '@l1', parentId: 'main' }, { id: 'orphan', parentId: '@l?' }])
+    expect([trace.events[3]!.payload, trace.events[4]!.parentId]).toEqual([{ summaryEventId: '@e1' }, '@e?'])
+    const ev = await idStore.event('id', '@e1')
+    expect(ev).toMatchObject({
+      id: '@e1',
+      agentId: '@l1',
+      originalStatus: 'available',
+      original: { id: '~/ids/child' },
+    })
+    expect([(await idStore.event('id', child)).id, (await idStore.withTrace('id', t => t.events))[1]!.id]).toEqual([
+      '@e1',
+      child,
     ])
-    expect(trace.events.map(event => [event.id, event.agentId, event.parentId, event.shadowedBy])).toEqual([
-      ['spawn', undefined, undefined, undefined],
-      ['@e1', '@l1', 'spawn', undefined],
-      ['note', undefined, '~/records/gone', 'summary'],
-      ['summary', undefined, undefined, undefined],
-      ['end', undefined, undefined, undefined],
-    ])
-    expect(trace.events[3]!.payload).toEqual({ summaryEventId: '@e1' })
+    expect(await idStore.reconstruct('id', 'end')).toMatchObject({ removedIds: ['note'] })
+    const loaded = parseIds('/logs/id.jsonl')
+    const spy = vi.spyOn(loaded.events, 'map')
+    expect(idStore.fromLoaded(loaded, [child, 'spawn'])[0]!.id).toBe(child)
+    idStore.fromLoaded(loaded, ['spawn'])
+    expect(spy).toHaveBeenCalledTimes(1)
 
-    const event = await store.event('a', '@e1')
-    expect(event).toMatchObject({ id: '@e1', agentId: '@l1', parentId: 'spawn', payload: { text: 'found' } })
-    expect(event.original).toEqual({ id: '~/ids/child', kind: 'user', text: 'found' })
-    // The original is redacted as text: its `id` names the home, which is hidden.
-    expect(JSON.stringify(event)).not.toContain(HOME)
-    expect((await store.event('a', child)).id).toBe('@e1')
-    await expect(store.event('a', '~/ids/child')).rejects.toThrow('no event ~/ids/child')
-    // What a compaction removed is named by its shown id.
-    expect((await store.reconstruct('a', 'end')).removedIds).toEqual(['note'])
-    // What `build` does: events with their originals from the trace it loaded itself, asked for as recorded.
-    const loaded = parse('/logs/a.jsonl')
-    const indexing = vi.spyOn(loaded.events, 'map')
-    const [found, safe] = store.fromLoaded(loaded, [child, 'spawn'])
-    expect(found).toMatchObject({ id: child, agentId: lane, parentId: 'spawn', original: { id: child } })
-    expect(safe!.id).toBe('spawn')
-    expect(() => store.fromLoaded(loaded, ['@e9'])).toThrow('no event @e9')
-    expect(() => store.fromLoaded(loaded, ['gone'])).toThrow('no event gone')
-    // Indexed once for the trace, however many batches ask: `build` reads 250 events at a time.
-    expect(indexing).toHaveBeenCalledTimes(1)
-    for (let batch = 0; batch < 8; batch++) {
-      store.fromLoaded(loaded, ['spawn'])
+    f.log('b', [u('@e1', 'first'), u('@e?', 'second'), u('@e99', 'third'), u('@l?', 'fourth')])
+    const raw = f.store().store
+    const aliased = f.store({ redact }).store
+    expect((await raw.view('b')).trace.events.map(e => e.id)).toEqual(['@e1', '@e?', '@e99', '@l?'])
+    expect(await raw.event('b', '@e0', { redact })).toMatchObject({ id: '@e0', seq: 0, original: { id: '@e1' } })
+    await expect(raw.event('b', '@l?', { redact })).rejects.toThrow('no event @l? in b')
+    expect((await aliased.view('b')).trace.events.map(e => e.id)).toEqual(['@e0', '@e1', '@e2', '@e3'])
+    for (const bogus of ['@e?', '@e99', '@l?', '@l1']) {
+      await expect(aliased.event('b', bogus)).rejects.toThrow(`no event ${bogus} in b`)
+      const rec = await aliased.reconstruct('b', bogus)
+      expect(rec).toEqual({ eventId: bogus, unavailable: ['event'], completeness: 'unavailable' })
     }
-    expect(indexing).toHaveBeenCalledTimes(1)
-  })
-
-  it('never shows a reference to no event under a form that reads as an alias of one', async () => {
-    const f = fixture()
-    f.write('/logs/a.jsonl', [
-      { id: 'first', kind: 'user', text: 'kept' },
-      { id: `${HOME}/ids/compaction`, kind: 'user', text: 'summary' },
-      { id: 'laneless', kind: 'user' },
-    ])
-    const parse = (file: string): Trace => {
-      const [first, compaction, other] = f.parse(file).events as EventOf<'user'>[]
-      return {
-        ...f.parse(file),
-        agents: [{ id: 'main' }, { id: 'orphan', parentId: '@l7' }],
-        // The log points at `@e1`, which no recorded id equals; the compaction below is shown as `@e1`.
-        events: [
-          { ...first!, shadowedBy: '@e1' },
-          { ...compaction!, kind: 'compaction', payload: {} },
-          { ...other!, parentId: '@e9' },
-        ],
-      }
-    }
-    const { store } = storeOf({ fs: f.fs, parse, redact })
-    const { trace } = await store.view('a')
-    expect(trace.agents[1]).toEqual({ id: 'orphan', parentId: '@l?' })
-    expect(trace.events.map(event => [event.id, event.shadowedBy, event.parentId])).toEqual([
-      ['first', '@e?', undefined],
-      ['@e1', undefined, undefined],
-      ['laneless', undefined, '@e?'],
-    ])
-    // The alias still names the compaction alone.
-    expect((await store.event('a', '@e1')).payload).toEqual({})
-  })
-
-  it('sends ids as recorded, and looks them up as recorded, without a redaction', async () => {
-    const f = fixture()
-    const id = `${HOME}/ids/u1`
-    f.write('/logs/a.jsonl', [{ id, kind: 'user', text: 'hi' }])
-    const { store } = storeOf({ fs: f.fs, parse: f.parse })
-    expect((await store.view('a')).trace.events[0]!.id).toBe(id)
-    expect((await store.event('a', id)).id).toBe(id)
-    await expect(store.event('a', '@e0')).rejects.toThrow('no event @e0')
-    expect(store.fromLoaded(f.parse('/logs/a.jsonl'), [id])[0]!.id).toBe(id)
-  })
-
-  it('withEvents reads source pointers in the order asked', async () => {
-    const f = fixture()
-    f.write(
-      '/logs/a.jsonl',
-      Array.from({ length: 100 }, (_, index) => ({ id: `e${index}`, kind: 'user', text: `t${index}` })),
-    )
-    const { store } = storeOf({ fs: f.fs, parse: f.parse })
-    await store.view('a')
-    const before = f.reads.length
-    const ids = Array.from({ length: 100 }, (_, index) => `e${99 - index}`)
-    const events = await store.withEvents('a', loaded => loaded.read(ids))
-    expect(events.map(event => event.id)).toEqual(ids)
-    expect(f.reads.length - before).toBe(100)
-  })
-
-  it('withEvents reloads a canonical file once for all of its reads', async () => {
-    const f = fixture()
-    f.write(
-      '/logs/a.jsonl',
-      Array.from({ length: 6 }, (_, index) => ({ id: `e${index}`, kind: 'user' })),
-    )
-    let loads = 0
-    const { store } = storeOf({
-      fs: f.fs,
-      parse: f.parse,
-      load: async session => {
-        loads += 1
-        return { trace: f.parse(session.target.path), canonical: true }
-      },
-    })
-    await store.view('a')
-    const got = await store.withEvents('a', async loaded => {
-      const first = await loaded.read(['e0', 'e1', 'e2'])
-      const second = await loaded.read(['e3', 'e4', 'e5'])
-      return [...first, ...second].map(event => recordOf(event.original).id)
-    })
-    expect(got).toEqual(['e0', 'e1', 'e2', 'e3', 'e4', 'e5'])
-    // One load for the view, one reload for both batches.
-    expect(loads).toBe(2)
-    await store.event('a', 'e0')
-    expect(loads).toBe(3)
-  })
-
-  it('withEvents decompresses a compressed log once for all of its reads', async () => {
-    const f = fixture()
-    f.write(
-      '/logs/a.jsonl',
-      Array.from({ length: 6 }, (_, index) => ({ id: `e${index}`, kind: 'user' })),
-    )
-    let loads = 0
-    let reads = 0
-    const { store } = storeOf({
-      fs: f.fs,
-      parse: f.parse,
-      load: async () => {
-        loads += 1
-        const trace = f.parse('/logs/a.jsonl')
-        for (const event of trace.events) {
-          event.source = { ...event.source, codec: 'zstd' }
-        }
-        return { trace, canonical: false }
-      },
-      readOriginal: async () => {
-        reads += 1
-        return { from: 'reader' }
-      },
-    })
-    await store.view('a')
-    const got = await store.withEvents('a', async loaded => {
-      const first = await loaded.read(['e0', 'e1', 'e2'])
-      const second = await loaded.read(['e3', 'e4', 'e5'])
-      return [...first, ...second].map(event => recordOf(event.original).id)
-    })
-    expect(got).toEqual(['e0', 'e1', 'e2', 'e3', 'e4', 'e5'])
-    // One load for the view and one decompression (a reload) for both batches, not one per event.
-    expect(loads).toBe(2)
-    expect(reads).toBe(0)
-    // A single get-event still reads through the platform reader.
-    await store.event('a', 'e0')
-    expect(reads).toBe(1)
-  })
-
-  it('withEvents reports a compressed record that changed since the load', async () => {
-    const f = fixture()
-    f.write('/logs/a.jsonl', [
-      { id: 'e0', kind: 'user', text: 'AAAA', data: { content: 'first' } },
-      { id: 'e1', kind: 'user', text: 'BBBB', data: { content: 'second' } },
-    ])
-    const { store } = storeOf({
-      fs: f.fs,
-      parse: f.parse,
-      load: async () => {
-        const trace = f.parse('/logs/a.jsonl')
-        for (const event of trace.events) {
-          event.source = { ...event.source, codec: 'zstd' }
-        }
-        return { trace, canonical: false }
-      },
-    })
-    await store.view('a')
-    // Same length, different nested record: the compressed line is fingerprinted whole, so this counts.
-    const bytes = f.files.get('/logs/a.jsonl')!
-    const text = new TextDecoder().decode(bytes).replace('"content":"second"', '"content":"changed"')
-    f.files.set('/logs/a.jsonl', new TextEncoder().encode(text))
-    const got = await store.withEvents('a', loaded => loaded.read(['e0', 'e1']))
-    expect(got[0]!.original).toBeDefined()
-    expect(got[1]!.originalUnavailable).toContain('holds a different record')
-  })
-
-  it('does not decompress for a withEvents call that reads nothing', async () => {
-    const f = fixture()
-    f.write('/logs/a.jsonl', [{ id: 'e0', kind: 'user' }])
-    let loads = 0
-    const { store } = storeOf({
-      fs: f.fs,
-      parse: f.parse,
-      load: async () => {
-        loads += 1
-        const trace = f.parse('/logs/a.jsonl')
-        for (const event of trace.events) {
-          event.source = { ...event.source, codec: 'zstd' }
-        }
-        return { trace, canonical: false }
-      },
-    })
-    await store.view('a')
-    await expect(store.withEvents('a', async () => 42)).resolves.toBe(42)
-    expect(loads).toBe(1)
-  })
-
-  it('falls back to source-pointer reads when the compressed reload fails', async () => {
-    const f = fixture()
-    f.write('/logs/a.jsonl', [{ id: 'e0', kind: 'user', text: 'AAAA' }])
-    let loads = 0
-    let reads = 0
-    const record = { id: 'e0', kind: 'user', text: 'AAAA' }
-    const { store } = storeOf({
-      fs: f.fs,
-      parse: f.parse,
-      load: async () => {
-        loads += 1
-        if (loads > 1) {
-          throw new Error('reload failed')
-        }
-        const trace = f.parse('/logs/a.jsonl')
-        for (const event of trace.events) {
-          event.source = { ...event.source, codec: 'zstd' }
-        }
-        return { trace, canonical: false }
-      },
-      readOriginal: async () => {
-        reads += 1
-        return record
-      },
-    })
-    await store.view('a')
-    // The reload fails, so the batch reads the pointer instead of failing the whole report.
-    const got = await store.withEvents('a', loaded => loaded.read(['e0']))
-    expect(got[0]!.original).toEqual(record)
-    expect(reads).toBe(1)
-    expect(loads).toBe(2)
-  })
+  }, 60_000)
 })

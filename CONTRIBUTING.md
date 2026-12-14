@@ -30,14 +30,14 @@ node scripts/lint-scripts.mjs
 pnpm lint
 pnpm test
 pnpm typecheck
-pnpm --filter @rivus/estela-schema run duplicates
-pnpm --filter @rivus/estela-schema run knip
-pnpm --filter @rivus/estela-schema run knip:production
+pnpm --filter @rivus/estela-kernel run duplicates
+pnpm --filter @rivus/estela-kernel run knip
+pnpm --filter @rivus/estela-kernel run knip:production
 pnpm build
 cd apps/cli && pnpm run dev
 ```
 
-The toolchain is Vite+ (`vp`): every workspace package lints with `vp lint` and tests with `vp test`, `apps/cli` builds with `vp pack` and `apps/web` with `vp build`, each from the package's one `vite.config.ts`. `tsc` stays the type check. The lint and format settings are the `lint` and `fmt` blocks of the root `vite.config.ts`; `vp lint` and `vp fmt` use the nearest config with such a block, and package configs have none.
+The toolchain is Vite+ (`vp`): every workspace package lints with `vp lint` and tests with `vp test`, `apps/cli` and `apps/dsh-plugin` build with `vp pack`, `apps/web` and `apps/site` with `vp build`, each from the package's one `vite.config.ts`. `tsc` stays the type check. The lint and format settings are the `lint` and `fmt` blocks of the root `vite.config.ts`; `vp lint` and `vp fmt` use the nearest config with such a block, and package configs have none.
 
 `node scripts/format.mjs` formats the JS and TS files under `apps/`, `packages/`, and `scripts/`, and the root `vite.config.ts`, with `vp fmt`; `--check` writes nothing and fails on an unformatted file. It needs `pnpm install` first, because it runs the vite-plus that `apps/cli` owns. Markdown, JSON, and fixtures are not formatted. oxlint's `curly: all` requires a braced block for every `if`, `else`, `for`, `while`, and `do` body. `node scripts/lint-scripts.mjs` lints the root `scripts/` and `vite.config.ts`, which no workspace package's lint covers, with the same settings. The CI `test` job and the pre-commit hook run the format check and the scripts lint.
 
@@ -157,13 +157,13 @@ The repository publishes two independent packages: `@rivus/estela` (the CLI, bun
 Session readers live in [`@rivus/agent-kit`](https://github.com/PerfectPan/agent-kit) and are bundled into both `@rivus/estela` and `@rivus/dsh-estela` (`packages/server/src/sessions/load.ts` uses `loadTranscript`'s default readers, so `@rivus/dsh-estela` bundles all default readers too and a change to any reader can change its tarball). Two paths keep Estela current with the kit:
 
 - **Routine kit upgrades**: Renovate places `@rivus/agent-kit` in its own group and exempts `@rivus/*` from its seven-day release-age wait, so a new kit release opens a dedicated PR on the next Monday run (or a maintainer can open the bump PR directly). Before merging a kit upgrade PR, verify:
-  1. If any `TranscriptEvent` payload type changed, update `packages/schema/src/types.ts` and `packages/schema/src/payloads.test.ts` in the same PR.
-  2. If a reader gained capabilities, changed fixtures, or a new agent was added, copy the updated conformance fixtures into `fixtures/sessions/<agent>/conformance/`, update `packages/server/test/support/conformance-suites.ts` (and `packages/server/test/conformance.test.ts` for unknown-generation fixtures), and update [`docs/guide/supported-agents.md`](docs/guide/supported-agents.md) (plus `.zh-CN.md`). See [`docs/development/adding-an-agent.md`](docs/development/adding-an-agent.md) for adding a new agent.
+  1. If any `TranscriptEvent` payload type changed, update `packages/kernel/src/schema/types.ts` and `packages/kernel/src/schema/payloads.test.ts` in the same PR.
+  2. If a reader gained capabilities, changed fixtures, or a new agent was added, copy the updated conformance fixtures into `fixtures/sessions/<agent>/conformance/`, add each session to the `FIXTURES` table in `packages/server/test/estela-server.test.ts` (it checks the catalog's summary of every listed session against the kernel), and update [`docs/guide/supported-agents.md`](docs/guide/supported-agents.md) (plus `.zh-CN.md`). See [`docs/development/adding-an-agent.md`](docs/development/adding-an-agent.md) for adding a new agent.
   3. Add a changeset for each published package whose shipped output changes (`@rivus/estela`, `@rivus/dsh-estela`, or both, per [Release Intent](#release-intent): `patch` for reader fixes or format updates, `minor` for new agents or new capabilities) and pass all PR gates (`pnpm test`, `pnpm typecheck`, `pnpm build`, `node scripts/check-budgets.mjs`).
 - **Urgent patch-release path when an agent changes its log format**: readers fail loud with `UnknownFormatGeneration` rather than guessing, so an upstream format change blocks reading new sessions of that agent until an updated reader ships. Do not wait for Monday's Renovate run:
   1. Update the reader and its conformance fixtures in [`PerfectPan/agent-kit`](https://github.com/PerfectPan/agent-kit) and publish the new `@rivus/agent-kit` release.
   2. In Estela, bump `@rivus/agent-kit` in `pnpm-workspace.yaml` and run `pnpm install`. Because `@rivus/agent-kit` is listed in `minimumReleaseAgeExclude` in `pnpm-workspace.yaml`, the new release installs immediately after npm publication without waiting 24 hours.
-  3. Copy the updated conformance fixtures, update the tested versions (agent versions the kit's source or README says the reader was verified or captured on, plus any log-format version recorded in the fixtures) and capabilities in `docs/guide/supported-agents.md` (and `.zh-CN.md`), and add a `patch` changeset for each published package whose shipped output changes (per [Release Intent](#release-intent), including `@rivus/dsh-estela` whenever its bundled readers or shared kit code change).
+  3. Copy the updated conformance fixtures (adding a new session to `FIXTURES` in `packages/server/test/estela-server.test.ts`), update the tested versions (agent versions the kit's source or README says the reader was verified or captured on, plus any log-format version recorded in the fixtures) and capabilities in `docs/guide/supported-agents.md` (and `.zh-CN.md`), and add a `patch` changeset for each published package whose shipped output changes (per [Release Intent](#release-intent), including `@rivus/dsh-estela` whenever its bundled readers or shared kit code change).
   4. Merge the PR once CI passes. On push to `main`, `.github/workflows/publish.yml` opens or updates the draft `chore(release): version packages` PR; mark it Ready and merge it once CI passes to publish the patch release to npm.
 
 ### Publishing to npm
@@ -211,27 +211,27 @@ The project is licensed under GPL-3.0-only (`LICENSE`). Distributing the softwar
 - Keep unit tests beside the source file they test (`foo.test.ts` beside `foo.ts`). Put integration tests (crossing modules, running built artifacts, or crossing external boundaries such as the filesystem, HTTP, or SQLite) in the package's `test/` directory, with shared test helpers under `test/support/` and fixtures under `test/fixtures/`.
 - Files under `fixtures/` keep the agent log's names when those names are not kebab-case (`system_prompt.txt`, `tool_definitions.json`).
 - Names fixed by convention or a platform keep their form: `README.md`, `README.zh-CN.md`, `LICENSE`, `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, `SECURITY.md`, `SKILL.md` (an agent skill), `.github/ISSUE_TEMPLATE/`, `.github/pull_request_template.md`, and `.gitlab/merge_request_templates/`.
-- A code file (`.ts`, `.tsx`, `.js`, `.mjs`, `.cjs`, `.css`, and their variants) under `apps/`, `packages/`, or `scripts/` has at most 500 lines, tests included. Fixtures and documentation have no line limit. A file near the limit splits along a responsibility, not at an arbitrary line.
+- A production code file (`.ts`, `.tsx`, `.js`, `.mjs`, `.cjs`, `.css`, and their variants) under `apps/`, `packages/`, or `scripts/` has at most 500 lines; test files, fixtures, and documentation have no line limit. A file near the limit splits along a responsibility, not at an arbitrary line.
 
 `node scripts/check-conventions.mjs` checks every tracked file. CI and the pre-commit hook run it.
 
-The shared lint config adds three file rules: kebab-case names, at most 1000 lines, and one component per `.tsx` file (`react/no-multi-comp`, tests excluded). `check-conventions.mjs` stays, because its names and 500-line limit are stricter. A component used by one parent still gets its own file next to that parent. `apps/web/src/components/icons.tsx` and `apps/site/src/components/icons.tsx` are exempt in the root `vite.config.ts`: each is one family of stroke icons on a shared `Icon` base.
+The shared lint config adds kebab-case and file-size rules; `check-conventions.mjs` enforces the stricter kebab-case rules and 500-line production cap. `apps/web/src/**/*.tsx` and `apps/site/src/**/*.tsx` allow colocated private helper components (`react/no-multi-comp: 'off'` in the root `vite.config.ts`) within the 500-line ceiling.
 
 ## Repository Architecture
 
-- `packages/schema`, `packages/kernel`, and `packages/core` are domain rules and cross-host session state. They must not import DevFrame or UI.
-- Session reading is the external `@rivus/agent-kit`; `packages/server` reads sessions through it at runtime, and `apps/cli` imports only its `redact` and `node` entries at runtime, and the kernel only the import-free `@rivus/agent-kit/cost` and `@rivus/agent-kit/cost/prices` (see the rule in `AGENTS.md`). Other packages may use its types with `import type`.
-- `@rivus/estela-server` (`packages/server`) composes the server (`createEstelaServer` returns the DevFrame definition whose `setup` builds and binds the services, and `./core` exports the DevFrame-free `createEstelaCore`). `@rivus/estela` (`apps/cli`) and `@rivus/dsh-estela` (`apps/dsh-plugin`) are the published packages; each bundles the private workspace packages it depends on. The Solid SPA and embeddable workspace element live in `@rivus/estela-web` (`apps/web`).
-- Fixtures live in `fixtures/` (`fixtures/sessions/<agent>/` for the session logs the conformance suites read).
+- `packages/kernel` and `packages/core` are pure domain rules and cross-host session state. They must not import `node:*`, DevFrame, or UI.
+- Session reading is the external `@rivus/agent-kit`; `packages/server` reads sessions through it at runtime, `apps/cli` imports only its `redact` and `node` entries at runtime, and `packages/kernel` imports only the import-free `@rivus/agent-kit/cost` and `@rivus/agent-kit/cost/prices` (see `AGENTS.md`). Other packages may use its types with `import type`.
+- `@rivus/estela-server` (`packages/server`) owns the Node runtime, SQLite index (`src/index/`), session catalog (`src/catalog/`), DevFrame RPC (`src/rpc/`), report packing (`src/report/`), and MCP agent tools (`src/agent-tools/`); `./core` exports the DevFrame-free and `node:sqlite`-free `createEstelaCore`. `@rivus/estela` (`apps/cli`) and `@rivus/dsh-estela` (`apps/dsh-plugin`) are the published packages; each bundles the private workspace packages it depends on. The Solid SPA and embeddable workspace element live in `@rivus/estela-web` (`apps/web`).
+- Fixtures live in `fixtures/` (`fixtures/sessions/<agent>/` for the session logs the tests read).
 - Shared lint, format, and `tsconfig` rules come from `@perfectpan/lint-config` (the `PerfectPan/lint-config` repository); see its README. The `lint` and `fmt` blocks of the root `vite.config.ts` spread its `vite-plus` export and `tsconfig.base.json` extends its tsconfig; both keep only this repository's rules. Change a shared default upstream, not here.
 - `node scripts/check-layers.mjs` checks each workspace package's `@rivus/*` dependencies against the "May depend on" column of the [Layers table in `AGENTS.md`](AGENTS.md#layers). CI and the pre-commit hook run it.
 
 ## Runtime checks
 
-`schema`, `kernel`, `core`, and `rpc` must not import `node:*` outside tests, and `core` must also stay free of `devframe`. Two checks enforce the rule, and the CI test job runs both:
+`kernel` and `core` must not import `node:*` or `devframe` outside tests. Two checks enforce the rule, and the CI test job runs both:
 
-1. oxlint `no-restricted-imports` on `node:*` (and `devframe` in `core`) in the root `vite.config.ts` (test files are excluded).
-2. `node scripts/check-browser-bundle.mjs` bundles `kernel` and `core` with vite-plus's tsdown for platform `browser` with zero external imports allowed, and bundles `rpc` allowing only `devframe` external imports.
+1. oxlint `no-restricted-imports` on `node:*` and `devframe` in the root `vite.config.ts` (test files are excluded).
+2. `node scripts/check-browser-bundle.mjs` bundles `kernel` and `core` with vite-plus's tsdown for platform `browser` with zero external imports allowed.
 
 See [`docs/architecture/overview.md`](docs/architecture/overview.md).
 
@@ -271,13 +271,13 @@ A `vite-plus` upgrade also moves the catalog's `vite` entry (the vite-plus-core 
 `apps/web`'s `rolldown` devDependency to that core's `bundledVersions.rolldown`; the CLI build fails while the
 `rolldown` pin differs.
 
-The `test` job also runs `pnpm --filter @rivus/estela-schema run duplicates`: jscpd with lint-config's gate profile,
+The `test` job also runs `pnpm --filter @rivus/estela-kernel run duplicates`: jscpd with lint-config's gate profile,
 where any reported clone fails the run (the threshold is 0). The scan roots and ignores live in the script in
-`packages/schema/package.json`: it skips `*.test.ts` unit tests but scans the e2e and smoke specs.
-`pnpm --filter @rivus/estela-schema run duplicates:audit` writes a broader report, which also covers test files and
+`packages/kernel/package.json`: it skips `*.test.ts` unit tests but scans the e2e and smoke specs.
+`pnpm --filter @rivus/estela-kernel run duplicates:audit` writes a broader report, which also covers test files and
 near-identical code, to the git-ignored `tmp/duplicates-audit/` and fails nothing.
 
-It then runs `pnpm --filter @rivus/estela-schema run knip` and `run knip:production`: Knip with lint-config's shared
+It then runs `pnpm --filter @rivus/estela-kernel run knip` and `run knip:production`: Knip with lint-config's shared
 policy, where any issue Knip reports fails the run, such as an unused file, export, type, or dependency, an unlisted
 dependency, an unresolved import, or a configuration or tag hint. The default analysis counts a use in a test; the
 production analysis follows only production entries, so a file or export that only tests reach fails it. Neither checks

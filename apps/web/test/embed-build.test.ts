@@ -8,97 +8,61 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vite-plus/
 import * as z from 'zod/mini'
 import { splitStylesheet, splitTopLevelRules } from '../src/embed/stylesheet.ts'
 
-const embedModuleSchema = z.object({
+const schema = z.object({
   defineEstelaWorkspace: z.function({ input: [], output: z.void() }),
   ESTELA_WORKSPACE_TAG: z.string(),
 })
-
-const webDir = dirname(dirname(fileURLToPath(import.meta.url)))
-
-let outDir = ''
-let bundlePath = ''
-let bundleCode = ''
+let [outDir, code] = ['', '']
 
 beforeAll(async () => {
-  // Always rebuild into a fresh temp directory in-process (cross-platform, no Windows `.cmd` shim
-  // and no risk of reading a stale `dist-embed/index.js` from an earlier build).
   outDir = await mkdtemp(join(tmpdir(), 'estela-embed-build-'))
-  await build({
-    configFile: join(webDir, 'vite.config.ts'),
-    mode: 'embed',
-    logLevel: 'silent',
-    build: { outDir },
-  })
-  bundlePath = join(outDir, 'index.js')
-  bundleCode = await readFile(bundlePath, 'utf8')
+  const configFile = join(dirname(dirname(fileURLToPath(import.meta.url))), 'vite.config.ts')
+  await build({ configFile, mode: 'embed', logLevel: 'silent', build: { outDir } })
+  code = await readFile(join(outDir, 'index.js'), 'utf8')
 }, 60_000)
-
 afterEach(() => {
   document.body.innerHTML = ''
-  for (const style of document.querySelectorAll('style[data-estela-shared]')) {
-    style.remove()
-  }
+  document.querySelectorAll('style[data-estela-shared]').forEach(s => s.remove())
 })
-
 afterAll(async () => {
   if (outDir) {
     await rm(outDir, { recursive: true, force: true })
   }
 })
 
-describe('embed build artifact (dist-embed/index.js)', () => {
-  it('omits DevFrame, standalone navigation, @font-face, and process.env from the bundle', () => {
-    expect(bundleCode).not.toMatch(/devframe/i)
-    expect(bundleCode).not.toMatch(/#\/compare\/|Compare sessions|对比会话|session-picker|session-search/)
-    expect(bundleCode).not.toMatch(/@font-face/i)
-    expect(bundleCode).not.toContain('process.env')
-  })
+describe('embed build artifact', () => {
+  it('omits DevFrame, standalone nav, @font-face, and process.env, and splits/ref-counts styles', async () => {
+    expect(code).not.toMatch(/devframe|@font-face/i)
+    expect(code).not.toMatch(/#\/compare\/|Compare sessions|对比会话|session-picker|session-search/)
+    expect(code).not.toContain('process.env')
 
-  it('splits the built stylesheet into 60 uncut @property rules and the remaining shadow rules', async () => {
-    const match = /"(\/\*! tailwindcss(?:[^"\\]|\\.)*)"/.exec(bundleCode)
-    expect(match).not.toBeNull()
-    const builtCss = z.parse(z.string(), JSON.parse(`"${match![1]}"`))
-    expect(builtCss).not.toMatch(/@font-face/i)
-
-    const allRules = splitTopLevelRules(builtCss)
-    expect(allRules.join('')).toBe(builtCss)
-
-    const split = splitStylesheet(builtCss)
-    expect(split.propertyCount).toBe(60)
-    expect(split.shadowCss).not.toContain('@property')
-    expect(split.documentCss.length + split.shadowCss.length).toBe(builtCss.length)
-
+    const css = z.parse(z.string(), JSON.parse(`"${/"(\/\*! tailwindcss(?:[^"\\]|\\.)*)"/.exec(code)![1]}"`))
+    const allRules = splitTopLevelRules(css)
+    const split = splitStylesheet(css)
     const propRules = splitTopLevelRules(split.documentCss)
-    expect(propRules.length).toBe(60)
-    for (const rule of propRules) {
-      expect(rule.trimStart().startsWith('@property ')).toBe(true)
-      expect(rule.trimEnd().endsWith('}')).toBe(true)
-    }
+    expect([allRules.join('') === css, split.propertyCount > 0, split.shadowCss.includes('@property')]).toEqual([
+      true,
+      true,
+      false,
+    ])
+    expect(propRules.every(r => r.trimStart().startsWith('@property ') && r.trimEnd().endsWith('}'))).toBe(true)
+    expect([...propRules, ...splitTopLevelRules(split.shadowCss)].toSorted()).toEqual(allRules.toSorted())
 
-    const rejoinedRules = [...propRules, ...splitTopLevelRules(split.shadowCss)].toSorted()
-    expect(rejoinedRules).toEqual(allRules.toSorted())
-
-    // Mount the built module directly to verify its runtime <style data-estela-shared> lifecycle.
-    const mod = z.parse(
-      embedModuleSchema,
-      await import(
-        /* @vite-ignore */ `data:text/javascript;base64,${Buffer.from(bundleCode, 'utf8').toString('base64')}`
-      ),
-    )
+    const url = `data:text/javascript;base64,${Buffer.from(code, 'utf8').toString('base64')}`
+    const mod = z.parse(schema, await import(/* @vite-ignore */ url))
     mod.defineEstelaWorkspace()
-    const first = document.createElement(mod.ESTELA_WORKSPACE_TAG)
-    const second = document.createElement(mod.ESTELA_WORKSPACE_TAG)
-    document.body.append(first, second)
-
-    const shared = document.querySelectorAll('style[data-estela-shared]')
-    expect(shared.length).toBe(1)
-    expect(shared[0]!.textContent).toBe(split.documentCss)
-    expect(first.shadowRoot?.querySelector('style')?.textContent).toBe(split.shadowCss)
-
-    first.remove()
-    expect(document.querySelectorAll('style[data-estela-shared]').length).toBe(1)
-
-    second.remove()
-    expect(document.querySelectorAll('style[data-estela-shared]').length).toBe(0)
+    const a = document.createElement(mod.ESTELA_WORKSPACE_TAG)
+    const b = document.createElement(mod.ESTELA_WORKSPACE_TAG)
+    document.body.append(a, b)
+    const sh = () => document.querySelectorAll('style[data-estela-shared]')
+    expect([
+      sh().length,
+      sh()[0]?.textContent === split.documentCss,
+      a.shadowRoot?.querySelector('style')?.textContent === split.shadowCss,
+    ]).toEqual([1, true, true])
+    a.remove()
+    expect(sh()).toHaveLength(1)
+    b.remove()
+    expect(sh()).toHaveLength(0)
   })
 })

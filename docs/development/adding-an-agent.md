@@ -36,33 +36,28 @@ Once the new `@rivus/agent-kit` version is published to npm, adopt it in Estela 
 ### Bump the kit dependency
 
 1. Update `'@rivus/agent-kit'` in `pnpm-workspace.yaml` and run `pnpm install` to refresh `pnpm-lock.yaml`. Because `@rivus/agent-kit` is in `minimumReleaseAgeExclude`, it installs right after npm publication.
-2. If the kit release changed any `TranscriptEvent` payload shape or added a field Estela reads, update `packages/schema/src/types.ts` and `packages/schema/src/payloads.test.ts` in the same PR.
+2. If the kit release changed any `TranscriptEvent` payload shape or added a field Estela reads, update `packages/kernel/src/schema/types.ts` and `packages/kernel/src/schema/payloads.test.ts` in the same PR.
 
 ### Wire server adapter metadata
 
 `packages/server/src/sessions/adapters.ts` automatically loads every built-in kit provider that exports `.sessions` into `builtinAdapters`. Check two maps in that file:
 
 - `PRODUCT_NAMES`: add an entry if the kit adapter's `displayName` is its raw id rather than its product name (for example `opencode: 'OpenCode'`).
-- `DATABASE_AGENTS` (`keepsSessionsInDatabase`): add the agent id if it stores all sessions as rows of one SQLite database and its `lastActiveAt` moves with every write to that session — the catalog puts the session id in the trace id and keys each row by its own `lastActiveAt` rather than the shared database stamp, so a write to one session leaves the others' cached summaries alone. `packages/server/test/conformance.test.ts` verifies that `keepsSessionsInDatabase(agent)` matches whether the adapter's events carry `source.sqlite`.
+- `DATABASE_AGENTS` (`keepsSessionsInDatabase`): add the agent id if it stores all sessions as rows of one SQLite database and its `lastActiveAt` moves with every write to that session — the catalog puts the session id in the trace id and keys each row by its own `lastActiveAt` rather than the shared database stamp, so a write to one session leaves the others' cached summaries alone. `packages/server/test/catalog.test.ts` checks, for OpenCode, ZCode, and DimCode, that a write to one session leaves the other sessions' cached summaries alone.
 
-### Copy conformance fixtures and register the suite
+### Copy conformance fixtures and add them to the parity test
 
-1. Copy the kit reader's conformance fixtures into `fixtures/sessions/<agent>/conformance/` (keeping the agent's native filenames). If the reader rejects an unknown format generation, add a fixture under `fixtures/sessions/<agent>/unknown-generation/` as well.
-2. Register the agent in `packages/server/test/support/conformance-suites.ts` (and unknown-generation cases in `packages/server/test/conformance.test.ts`):
-   - Add a `ConformanceSession[]` list naming each fixture path, `records` count, `capabilities`, optional `files` (for sidecar subagent logs), and `sessionId` / `recordKeys` (for SQLite databases or compressed logs).
-   - Add `[agent, sessions]` to `SUITES`. The test `covers every built-in adapter` fails until every built-in adapter appears in `SUITES`.
-   - Add an entry to `DISCOVERY_ROOTS` if discovery starts below the conformance folder, and add an entry to `OVERSIZED` when testing oversized-file rejection.
-   - Add the unknown-generation fixture to `unknown generations fail loud on the repo fixtures` in `packages/server/test/conformance.test.ts` when present.
+1. Copy the kit reader's conformance fixtures into `fixtures/sessions/<agent>/conformance/` (keeping the agent's native filenames). If the reader rejects an unknown format generation, add a fixture under `fixtures/sessions/<agent>/unknown-generation/` as well; `apps/e2e/src/fixture-home.ts` copies the Claude Code one into the synthetic home for S4.
+2. Add the agent's sessions to the `FIXTURES` table in `packages/server/test/estela-server.test.ts`: one entry per session naming the fixture path and, for a database, the file and the session id. The test loads each session and checks that the catalog's summary equals the kernel's `fold` and `priceTrace`; update its pinned session count.
 
 ### Add web UI and site metadata
 
 | Surface | Files | What to add |
 |---|---|---|
-| Web display name | `apps/web/src/lib/agent-names.ts` | `AGENT_NAMES[<id>]`: English product name (never translated). |
-| Web agent chip | `apps/web/src/components/agent-mark.tsx` | `LETTER[<id>]`: 1–2 letter mark. |
+| Web display name and mark | `apps/web/src/components/common.tsx` | `AGENTS[<id>]`: English product name (never translated) and 1–2 letter mark. |
 | Web theme colors | `apps/web/src/styles.css` | `--agent-<id>` in both the dark (`:root, html[data-theme="dark"]`) and light (`html[data-theme="light"]`) token blocks. |
-| Site agent list | `apps/site/src/content/agents.ts` | Entry with `id`, `name`, `paths`, and `home` override variable. |
-| Site agent grid | `apps/site/src/landing/agents-grid.tsx` | Revisit the footnote `<li>` column spans (`sm:col-span-2 lg:col-span-4`), which assume twelve agents fill whole rows at every breakpoint. |
+| Site agent list | `apps/site/src/content/agents.ts` | Entry with `id`, `name`, `paths`, and `home` override variables. |
+| Site agent grid | `apps/site/src/landing/sections.tsx` | Revisit the footnote `<li>` column spans (`sm:col-span-2 lg:col-span-2`), which fill the remainder of the fifth row for eighteen agents. |
 | Site theme colors | `apps/site/src/styles.css` | `--agent-<id>` in both the light (`:root`) and dark (`.dark`) token blocks. |
 | Site agent count copy | `apps/site/src/i18n/dictionary.en.ts`, `apps/site/src/i18n/dictionary.zh-CN.ts` | Update the supported-agent count if the landing copy names it. |
 
@@ -91,9 +86,9 @@ node scripts/lint-scripts.mjs
 pnpm lint
 pnpm typecheck
 pnpm test
-pnpm --filter @rivus/estela-schema run duplicates
-pnpm --filter @rivus/estela-schema run knip
-pnpm --filter @rivus/estela-schema run knip:production
+pnpm --filter @rivus/estela-kernel run duplicates
+pnpm --filter @rivus/estela-kernel run knip
+pnpm --filter @rivus/estela-kernel run knip:production
 pnpm build
 node scripts/check-budgets.mjs
 ```

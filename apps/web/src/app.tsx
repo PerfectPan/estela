@@ -1,37 +1,76 @@
 import type { ReportTrace } from '@rivus/estela-core'
-import { Match, Switch } from 'solid-js'
+import { Match, Show, Switch } from 'solid-js'
 import { SessionBrowser } from '@/browser/session-browser.tsx'
 import { Comparison } from '@/comparison/screen.tsx'
-import { AppShell } from '@/shell/app-shell.tsx'
-import { useRouter } from '@/shell/router.ts'
+import { CompareButton } from '@/comparison/session-picker.tsx'
+import { connectionLost, connectSession } from '@/shell/client.ts'
+import { ExportReport } from '@/shell/export-report.tsx'
+import { isCatalogId, useRouter } from '@/shell/router.ts'
+import { TopBar } from '@/shell/top-bar.tsx'
 import { Workspace } from '@/workspace/workspace.tsx'
-import './comparison/styles.css'
 
-/** A static report ignores navigation entirely, including a pasted comparison link. */
 export function App(props: { report?: ReportTrace }) {
   if (props.report) {
-    return <Workspace traceId="" report={props.report} />
+    return (
+      <Workspace
+        mode="report"
+        report={props.report}
+        topBar={(crumbs, onJump) => <TopBar crumbs={crumbs()} report onJump={onJump} />}
+      />
+    )
   }
   const { route, openSession } = useRouter()
-  const workspace = () => {
-    const current = route()
-    return current.name === 'workspace' ? current : undefined
+  const ws = () => {
+    const r = route()
+    return r.name === 'workspace' ? r : undefined
   }
-  const comparison = () => {
-    const current = route()
-    return current.name === 'compare' ? current.ids : undefined
+  const cmp = () => {
+    const r = route()
+    return r.name === 'compare' ? r.ids : undefined
   }
   const browser = () => {
-    const current = route()
-    return current.name === 'browser' ? current : undefined
+    const r = route()
+    return r.name === 'browser' ? r : undefined
   }
   return (
     <Switch>
-      <Match when={workspace()} keyed>
-        {current => <AppShell traceId={current.traceId} hit={current.hit} />}
+      <Match when={ws()} keyed>
+        {cur => (
+          <Workspace
+            mode="standalone"
+            traceId={cur.traceId}
+            hit={cur.hit}
+            connect={() => connectSession('live')}
+            lost={connectionLost}
+            topBar={(crumbs, onJump, ready) => (
+              <TopBar
+                crumbs={crumbs()}
+                onJump={onJump}
+                actions={
+                  <Show when={ready()}>
+                    <Show when={isCatalogId(cur.traceId)}>
+                      <CompareButton traceId={cur.traceId} />
+                    </Show>
+                    <ExportReport traceId={cur.traceId} />
+                  </Show>
+                }
+              />
+            )}
+          />
+        )}
       </Match>
-      <Match when={comparison()}>{ids => <Comparison ids={ids()} />}</Match>
-      <Match when={browser()}>{current => <SessionBrowser onOpen={openSession} problem={current().problem} />}</Match>
+      <Match when={cmp()}>{ids => <Comparison ids={ids()} />}</Match>
+      <Match when={browser()}>
+        {cur => (
+          <SessionBrowser
+            onOpen={openSession}
+            problem={cur().problem}
+            previewAction={(row, catalog) => (
+              <CompareButton traceId={row.traceId} catalog={catalog} disabled={row.state === 'failed'} />
+            )}
+          />
+        )}
+      </Match>
     </Switch>
   )
 }

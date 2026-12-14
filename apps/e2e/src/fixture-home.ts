@@ -1,161 +1,126 @@
 import { cp, mkdir, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 
-// Synthetic sessions only: copied from the agents' fixture folders, or written here.
-export interface FixtureHome {
-  home: string
-  claudePlain: string
-  /** With `browser`: a Claude Code session with three requests, a compaction, and two after it (S5, S7). */
-  claudeRising: string
-  /** With `browser`: the same session under the home directory, naming it in every form a log does (S9). */
-  claudeHomeCwd: string
-  /** With `browser`: the rising session with prompt snapshots in the order Claude Code writes them (S7). */
-  claudeSnapshot: string
-  /** Sessions per agent. */
-  counts: Record<'claude-code' | 'codex' | 'grok', number>
-}
-
-export interface FixtureOptions {
-  /** Leave out `~/.codex` (S3). */
-  codex?: boolean
-  /** The browser suite's extra sessions: an unknown record type, an unknown generation (S4), and the three generated ones. */
-  browser?: boolean
-}
+export type FixtureHome = Awaited<ReturnType<typeof buildFixtureHome>>
 
 const CLAUDE = ['plain', 'compaction', 'subagent']
 const CODEX = ['plain', 'compaction', 'token-count']
 const GROK = ['plain', 'compaction']
+const READ_INPUT = { type: 'object', properties: { file_path: { type: 'string' } } }
+const READ_TOOL = {
+  name: 'Read',
+  description: 'Read a file',
+  schema: { name: 'Read', description: 'Read a file', input_schema: READ_INPUT },
+}
+const copy = (from: string, to: string) => cp(from, to, { recursive: true })
 
-function line(record: Record<string, unknown>): string {
-  return `${JSON.stringify({ sessionId: 's-rising', version: '2.0.0', ...record })}\n`
+export const claudeRecord = (record: Record<string, unknown>, base?: Record<string, unknown>): string =>
+  `${JSON.stringify({ sessionId: 's-rising', version: '2.0.0', ...base, ...record })}\n`
+
+export const claudeUser = (uuid: string, content: unknown, extra?: Record<string, unknown>): string =>
+  claudeRecord({ type: 'user', uuid, message: { role: 'user', content }, ...extra })
+
+type AsstOpts = {
+  id?: string
+  model?: string
+  requestId?: string
+  stop?: string
+  usage?: Record<string, number>
+  extra?: Record<string, unknown>
 }
 
-/**
- * Prompt snapshots in the shape and order Claude Code writes them: one with the system prompt
- * before the first prompt, and one with the system prompt and the tool list after the first request.
- */
-function snapshot(uuid: string, timestamp: string, withTools: boolean): string {
-  const tools = [
-    {
-      name: 'Read',
-      description: 'Read a file',
-      schema: {
-        name: 'Read',
-        description: 'Read a file',
-        input_schema: { type: 'object', properties: { file_path: { type: 'string' } } },
-      },
-    },
-  ]
-  return line({
-    type: 'attachment',
-    uuid,
-    timestamp,
-    attachment: {
-      type: 'prompt_snapshot',
-      systemPrompt: ['You are a test agent.'],
-      ...(withTools ? { tools, cliPrefix: 'Test CLI prefix.' } : {}),
-    },
-  })
+export const claudeAssistant = (uuid: string, content: unknown, opts: AsstOpts = {}): string => {
+  const { id = `msg-${uuid}`, model = 'claude-test', requestId, stop = 'end_turn', usage, extra } = opts
+  const message = { role: 'assistant', model, id, stop_reason: stop, ...(usage ? { usage } : {}), content }
+  return claudeRecord({ type: 'assistant', uuid, ...(requestId ? { requestId } : {}), ...extra, message })
 }
 
-/**
- * A Claude Code session whose input tokens rise over three requests, drop after an automatic
- * compaction (pre 3,500, post 400), and rise again. `prompts` are extra user prompts at the end.
- * With `snapshots`, prompt snapshots record the system prompt before the first request and the tool list after it.
- */
+export function claudeCompaction(
+  [boundary, summary, head, tail]: [string, string, string, string],
+  [preTokens, postTokens]: [number, number],
+  summaryText: string,
+  [ts0, ts1]: [string, string],
+  base?: Record<string, unknown>,
+): string {
+  const preservedSegment = { headUuid: head, anchorUuid: head, tailUuid: tail }
+  const compactMetadata = { trigger: 'auto', preTokens, postTokens, durationMs: 50, preservedSegment }
+  const b = claudeRecord(
+    { type: 'system', subtype: 'compact_boundary', uuid: boundary, timestamp: ts0, compactMetadata },
+    base,
+  )
+  const s = { ...base, parentUuid: boundary, timestamp: ts1, isCompactSummary: true, isVisibleInTranscriptOnly: true }
+  return b + claudeUser(summary, summaryText, s)
+}
+
+const RISING: [number, string, number][] = [
+  [1, 'Start the task', 1000],
+  [2, 'Keep going', 2000],
+  [3, 'Keep this one', 3000],
+  [4, 'After the compaction', 600],
+  [5, 'One more', 900],
+]
+
 function risingSession(cwd: string, prompts: string[] = [], snapshots = false): string {
   let clock = 0
   const at = () => new Date(Date.UTC(2026, 0, 1) + 1000 * clock++).toISOString()
-  const user = (uuid: string, content: string) =>
-    line({ type: 'user', uuid, timestamp: at(), cwd, message: { role: 'user', content } })
-  const reply = (n: number, input: number) =>
-    line({
-      type: 'assistant',
-      uuid: `r-a${n}`,
-      timestamp: at(),
-      cwd,
-      requestId: `req-r${n}`,
-      message: {
-        role: 'assistant',
-        model: 'claude-test',
-        id: `msg-r${n}`,
-        stop_reason: 'end_turn',
-        usage: { input_tokens: input, output_tokens: 10 },
-        content: [{ type: 'text', text: `Reply ${n}` }],
-      },
-    })
-  return [
-    ...(snapshots ? [snapshot('r-s1', at(), false)] : []),
-    user('r-u1', 'Start the task'),
-    reply(1, 1000),
-    ...(snapshots ? [snapshot('r-s2', at(), true)] : []),
-    user('r-u2', 'Keep going'),
-    reply(2, 2000),
-    user('r-u3', 'Keep this one'),
-    reply(3, 3000),
-    line({
-      type: 'system',
-      subtype: 'compact_boundary',
-      uuid: 'r-b1',
-      timestamp: at(),
-      compactMetadata: {
-        trigger: 'auto',
-        preTokens: 3500,
-        postTokens: 400,
-        durationMs: 50,
-        preservedSegment: { headUuid: 'r-u3', anchorUuid: 'r-u3', tailUuid: 'r-a3' },
-      },
-    }),
-    line({
-      type: 'user',
-      uuid: 'r-sum',
-      parentUuid: 'r-b1',
-      timestamp: at(),
-      isCompactSummary: true,
-      isVisibleInTranscriptOnly: true,
-      message: { role: 'user', content: 'Summary of the earlier conversation.' },
-    }),
-    user('r-u4', 'After the compaction'),
-    reply(4, 600),
-    user('r-u5', 'One more'),
-    reply(5, 900),
-    ...prompts.map((text, index) => user(`r-x${index}`, text)),
-  ].join('')
+  const out: string[] = []
+  for (const [n, text, input_tokens] of RISING) {
+    if (snapshots && n <= 2) {
+      const tools = n === 2 ? { tools: [READ_TOOL], cliPrefix: 'Test CLI prefix.' } : {}
+      const attachment = { type: 'prompt_snapshot', systemPrompt: ['You are a test agent.'], ...tools }
+      out.push(claudeRecord({ type: 'attachment', uuid: `r-s${n}`, timestamp: at(), attachment }))
+    }
+    if (n === 4) {
+      const comp = claudeCompaction(
+        ['r-b1', 'r-sum', 'r-u3', 'r-a3'],
+        [3500, 400],
+        'Summary of the earlier conversation.',
+        [at(), at()],
+        { cwd },
+      )
+      out.push(comp)
+    }
+    out.push(claudeUser(`r-u${n}`, text, { timestamp: at(), cwd }))
+    const opts = { requestId: `req-r${n}`, usage: { input_tokens, output_tokens: 10 }, extra: { timestamp: at(), cwd } }
+    out.push(claudeAssistant(`r-a${n}`, [{ type: 'text', text: `Reply ${n}` }], opts))
+  }
+  for (const [i, text] of prompts.entries()) {
+    out.push(claudeUser(`r-x${i}`, text, { timestamp: at(), cwd }))
+  }
+  return out.join('')
 }
 
-/** Builds `home` with Claude Code, Codex, and Grok sessions in their default locations. */
-export async function buildFixtureHome(home: string, repo: string, options: FixtureOptions = {}): Promise<FixtureHome> {
+async function writeSession(path: string, content: string) {
+  await mkdir(dirname(path), { recursive: true })
+  await writeFile(path, content)
+}
+
+export async function buildFixtureHome(home: string, repo: string, opts: { codex?: boolean; browser?: boolean } = {}) {
   const fixtures = (agent: string) => join(repo, 'fixtures/sessions', agent, 'conformance')
-  const unknownGeneration = (agent: string) => join(repo, 'fixtures/sessions', agent, 'unknown-generation')
   const projects = join(home, '.claude/projects')
-  const claude = options.browser ? [...CLAUDE, 'unknown-type'] : CLAUDE
+  const claude = opts.browser ? [...CLAUDE, 'unknown-type'] : CLAUDE
   for (const name of claude) {
-    await cp(join(fixtures('claude-code'), name), join(projects, `app-${name}`), { recursive: true })
+    await copy(join(fixtures('claude-code'), name), join(projects, `app-${name}`))
   }
-  const claudeRising = join(projects, 'app-rising/session.jsonl')
-  // Claude Code names a project folder after its cwd with every other character as `-`.
+  const [claudeRising, claudeSnapshot] = [
+    join(projects, 'app-rising/session.jsonl'),
+    join(projects, 'app-snapshot/session.jsonl'),
+  ]
   const homeCwd = `${home}/work/app`
   const claudeHomeCwd = join(projects, homeCwd.replaceAll(/[^A-Za-z0-9]/g, '-'), 'session.jsonl')
-  const claudeSnapshot = join(projects, 'app-snapshot/session.jsonl')
-  if (options.browser) {
-    // S4: records of a format generation the adapter does not know.
-    await cp(unknownGeneration('claude-code'), join(projects, 'app-unknown-generation'), { recursive: true })
-    await mkdir(join(claudeRising, '..'), { recursive: true })
-    await writeFile(claudeRising, risingSession('/work/app'))
-    await mkdir(join(claudeSnapshot, '..'), { recursive: true })
-    await writeFile(claudeSnapshot, risingSession('/work/app', [], true))
-    await mkdir(join(claudeHomeCwd, '..'), { recursive: true })
-    await writeFile(
-      claudeHomeCwd,
-      risingSession(homeCwd, [
-        `diff --git a${homeCwd}/src/a.ts b${homeCwd}/src/a.ts`,
-        `Read ${homeCwd.slice(1)}/notes.md, relative to /`,
-        `{"cwd":"${homeCwd.replaceAll('/', '\\/')}"}`,
-        `open ${homeCwd.replaceAll('/', '%2F')} and ${homeCwd.toUpperCase()}`,
-      ]),
-    )
+  if (opts.browser) {
+    await copy(join(repo, 'fixtures/sessions/claude-code/unknown-generation'), join(projects, 'app-unknown-generation'))
+    await writeSession(claudeRising, risingSession('/work/app'))
+    await writeSession(claudeSnapshot, risingSession('/work/app', [], true))
+    const forms = [
+      `diff --git a${homeCwd}/src/a.ts b${homeCwd}/src/a.ts`,
+      `Read ${homeCwd.slice(1)}/notes.md, relative to /`,
+      `{"cwd":"${homeCwd.replaceAll('/', '\\/')}"}`,
+      `open ${homeCwd.replaceAll('/', '%2F')} and ${homeCwd.toUpperCase()}`,
+    ]
+    await writeSession(claudeHomeCwd, risingSession(homeCwd, forms))
   }
-  if (options.codex !== false) {
+  if (opts.codex !== false) {
     const codex = join(home, '.codex/sessions/2026/01/01')
     await mkdir(codex, { recursive: true })
     for (const name of CODEX) {
@@ -163,18 +128,14 @@ export async function buildFixtureHome(home: string, repo: string, options: Fixt
     }
   }
   for (const name of GROK) {
-    await cp(join(fixtures('grok'), name), join(home, '.grok/sessions/work-app', name), { recursive: true })
+    await copy(join(fixtures('grok'), name), join(home, '.grok/sessions/work-app', name))
   }
-  return {
-    home,
-    claudePlain: join(projects, 'app-plain/session.jsonl'),
-    claudeRising,
-    claudeHomeCwd,
-    claudeSnapshot,
-    counts: {
-      'claude-code': claude.length + (options.browser ? 4 : 0),
-      codex: options.codex === false ? 0 : CODEX.length,
-      grok: GROK.length,
-    },
+  const claudeCount = claude.length + (opts.browser ? 4 : 0)
+  const counts: Record<'claude-code' | 'codex' | 'grok', number> = {
+    'claude-code': claudeCount,
+    codex: opts.codex === false ? 0 : CODEX.length,
+    grok: GROK.length,
   }
+  const claudePlain = join(projects, 'app-plain/session.jsonl')
+  return { home, claudePlain, claudeRising, claudeHomeCwd, claudeSnapshot, counts }
 }
