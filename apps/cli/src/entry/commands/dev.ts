@@ -159,7 +159,11 @@ export async function runDev(input: DevInput, packageVersion: string): Promise<v
     }
     const indexing = startSessionIndex()
     try {
-      await catalog.start(agents => void (!catalog.startedFromIndex && indexing.tick(agents)))
+      await catalog.start(agents => {
+        if (!catalog.startedFromIndex) {
+          indexing.tick(agents)
+        }
+      })
       if (catalog.startedFromIndex) {
         sayIndexFromCache((await catalog.listSessions()).agents.map(a => ({ name: a.displayName, count: a.count })))
       } else {

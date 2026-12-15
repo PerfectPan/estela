@@ -58,7 +58,11 @@ async function terminateChild(child: ChildProcess): Promise<void> {
   if (child.exitCode === null && child.signalCode === null) {
     await new Promise<void>(resolve => {
       const alive = () => child.exitCode === null && child.signalCode === null
-      const killT = setTimeout(() => void (alive() && child.kill('SIGKILL')), 5_000)
+      const killT = setTimeout(() => {
+        if (alive()) {
+          child.kill('SIGKILL')
+        }
+      }, 5_000)
       let hardT: ReturnType<typeof setTimeout> | undefined
       const done = () => (clearTimeout(killT), clearTimeout(hardT), resolve())
       hardT = setTimeout(() => (child.off('exit', done), done()), 12_000)
@@ -98,7 +102,11 @@ async function execCmd(
   const timer = setTimeout(() => {
     state.timedOut = true
     child.kill('SIGTERM')
-    killTimer = setTimeout(() => void (child.exitCode === null && child.kill('SIGKILL')), 5_000)
+    killTimer = setTimeout(() => {
+      if (child.exitCode === null) {
+        child.kill('SIGKILL')
+      }
+    }, 5_000)
   }, timeout)
   try {
     const exitCode = await new Promise<number>((resolve, reject) => {

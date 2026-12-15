@@ -44,7 +44,11 @@ const openIdOf = (res: H.HttpResponse) => z.parse(openVal, parseOk(res)).traceId
 const cookieOf = async (ctx: BrowserContext) => (await ctx.cookies()).map(c => `${c.name}=${c.value}`).join('; ')
 const collectErrors = (page: Page) => {
   const errs: string[] = []
-  page.on('console', m => void (m.type() === 'error' && errs.push(m.text())))
+  page.on('console', m => {
+    if (m.type() === 'error') {
+      errs.push(m.text())
+    }
+  })
   page.on('pageerror', e => errs.push(e.message))
   return errs
 }

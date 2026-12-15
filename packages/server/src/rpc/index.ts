@@ -93,7 +93,7 @@ type ServerFunctions = ReturnType<typeof createServerFunctions>
 type _ServerMatchesProtocol =
   RpcDefinitionsToFunctionsWithNamespace<typeof NAMESPACE, ServerFunctions> extends EstelaRpcFunctions ? true : never
 const _protocolCheck: _ServerMatchesProtocol = true
-void _protocolCheck
+void Boolean(_protocolCheck)
 
 declare module 'devframe' {
   interface DevframeRpcServerFunctions extends EstelaRpcFunctions {}
