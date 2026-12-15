@@ -1,151 +1,100 @@
-import type { CostTotal, RequestCost, UnpricedReason } from '@rivus/estela-kernel'
-import { UNPRICED_REASONS } from '@rivus/estela-kernel'
-import { locale, translate as t } from '@/i18n/locale.ts'
-import { formatNumber, formatPercent, formatUsd } from './format.ts'
+import type { SessionRowCost } from '@rivus/estela-core'
+import { UNPRICED_REASONS, type CostTotal, type RequestCost, type UnpricedReason } from '@rivus/estela-kernel'
+import { dash, num, percent, usd } from '@/i18n/locale-format.ts'
+import { translate as t } from '@/i18n/locale.ts'
 
-/** Model ids named in a "no price" reason before the rest are counted. */
-const NAMED_MODELS = 2
+const NAMED = 2
+const SHARE_KEYS = ['input', 'cacheRead', 'cacheWrite', 'output'] as const
+const shareLine = (k: (typeof SHARE_KEYS)[number], v: number) =>
+  t('cost.share', { label: t(`cost.${k}`), value: usd(v) })
+const partialShort = (amount: number, unpriced: number) =>
+  unpriced > 0 ? t('cost.partialShort', { value: usd(amount), count: num(unpriced) }) : usd(amount)
 
-/** `LiteLLM 2026-11-02 · ff3983c` from the kit's `<date>+<commit>+<digest>`; another shape is shown as it is. */
 export function priceVersionText(version: string): string {
   const [date, commit] = version.split('+')
-  if (!date || !commit) {
-    return version
-  }
-  return t('cost.version', { date, commit: commit.slice(0, 7) })
+  return date && commit ? t('cost.version', { date, commit: commit.slice(0, 7) }) : version
 }
-
-/** The tooltip that says what the number is and which table priced it. */
-export function costBasisText(version: string): string {
-  return t('cost.basis', { version: priceVersionText(version) })
-}
+export const costBasisText = (version: string) => t('cost.basis', { version: priceVersionText(version) })
 
 function reasonText(reason: UnpricedReason, models: readonly string[]): string {
   if (reason !== 'no-price') {
     return t(`cost.reasons.${reason}`)
   }
-  const named = models.slice(0, NAMED_MODELS).join(', ')
+  const named = models.slice(0, NAMED).join(', ')
   const list =
-    models.length > NAMED_MODELS
-      ? t('cost.moreModels', { models: named, count: formatNumber(models.length - NAMED_MODELS, locale()) })
-      : named
+    models.length > NAMED ? t('cost.moreModels', { models: named, count: num(models.length - NAMED) }) : named
   return t('cost.reasons.no-price', { models: list })
 }
 
-/** Why requests are unpriced: one reason as it is, several with their counts. */
 function unpricedText(total: CostTotal): string {
-  const present = UNPRICED_REASONS.filter(reason => total.unpriced[reason] > 0)
-  if (present.length === 1) {
-    return reasonText(present[0]!, total.unpricedModels)
-  }
-  return present
-    .map(reason =>
-      t('cost.reasonCount', {
-        count: formatNumber(total.unpriced[reason], locale()),
-        reason: reasonText(reason, total.unpricedModels),
-      }),
-    )
-    .join(t('inspector.listSeparator'))
+  const present = UNPRICED_REASONS.filter(r => total.unpriced[r] > 0)
+  return present.length === 1
+    ? reasonText(present[0]!, total.unpricedModels)
+    : present
+        .map(r => t('cost.reasonCount', { count: num(total.unpriced[r]), reason: reasonText(r, total.unpricedModels) }))
+        .join(t('inspector.listSeparator'))
 }
 
-export interface CostHeadline {
-  /** The amount, "unavailable", or the dash when there are no requests. */
-  value: string
-  /** Partial: how many requests are unpriced; unavailable: why. */
-  note?: string
-  unavailable: boolean
-}
+export type CostHeadline =
+  | { readonly kind: 'empty'; readonly value: string }
+  | { readonly kind: 'unavailable'; readonly value: string; readonly note: string }
+  | { readonly kind: 'priced'; readonly value: string; readonly note?: string }
 
-/** The session header's cost: a sum that says when it is partial, or "unavailable" with the reason. */
 export function costHeadline(total: CostTotal): CostHeadline {
   if (total.requests === 0) {
-    return { value: t('common.dash'), unavailable: false }
+    return { kind: 'empty', value: dash() }
   }
-  if (total.usd === undefined) {
-    return { value: t('cost.unavailable'), note: unpricedText(total), unavailable: true }
+  if (total.status === 'none') {
+    return { kind: 'unavailable', value: t('cost.unavailable'), note: unpricedText(total) }
   }
-  const value = formatUsd(total.usd, locale())
-  if (total.priced < total.requests) {
-    const note = t('cost.partial', {
-      unpriced: formatNumber(total.requests - total.priced, locale()),
-      total: formatNumber(total.requests, locale()),
-    })
-    return { value, note, unavailable: false }
-  }
-  return { value, unavailable: false }
-}
-
-/** A turn's or lane's cost for a header: `$0.42`, `$0.42 · 2 unpriced`, or "cost unavailable"; empty without requests. */
-export function costShort(total: CostTotal): string {
-  if (total.requests === 0) {
-    return ''
-  }
-  if (total.usd === undefined) {
-    return t('cost.unavailableShort')
-  }
-  const value = formatUsd(total.usd, locale())
+  const value = usd(total.usd)
   return total.priced < total.requests
-    ? t('cost.partialShort', { value, count: formatNumber(total.requests - total.priced, locale()) })
-    : value
+    ? {
+        kind: 'priced',
+        value,
+        note: t('cost.partial', { unpriced: num(total.requests - total.priced), total: num(total.requests) }),
+      }
+    : { kind: 'priced', value }
 }
 
-/**
- * A session row's cost: `$0.42`, `$0.42 · 2 unpriced`, "cost unavailable" when no request is priced, or a dash
- * without requests or before the summary is done.
- */
-export function listCostText(row: { requests?: number; costUsd?: number; unpricedRequests?: number }): string {
-  if (row.unpricedRequests === undefined || !row.requests) {
-    return t('common.dash')
-  }
-  if (row.costUsd === undefined) {
-    return t('cost.unavailableShort')
-  }
-  const value = formatUsd(row.costUsd, locale())
-  return row.unpricedRequests > 0
-    ? t('cost.partialShort', { value, count: formatNumber(row.unpricedRequests, locale()) })
-    : value
-}
+export const costShort = (total: CostTotal) =>
+  total.requests === 0
+    ? ''
+    : total.status === 'none'
+      ? t('cost.unavailableShort')
+      : partialShort(total.usd, total.requests - total.priced)
 
-/** One request's cost in the inspector: the amount, or why there is none. */
-export function requestCostText(cost: RequestCost): string {
-  return cost.kind === 'priced'
-    ? formatUsd(cost.usd, locale())
-    : t('cost.requestUnavailable', { reason: reasonText(cost.reason, cost.models) })
-}
+export const listCostText = (requests: number | undefined, cost: SessionRowCost | undefined) =>
+  !requests || !cost
+    ? dash()
+    : cost.status === 'none'
+      ? t('cost.unavailableShort')
+      : partialShort(cost.usd, cost.unpricedRequests)
 
-/** The token-class shares of a priced request, and its cache hit rate when it records cache reads. */
+export const requestCostText = (cost: RequestCost) =>
+  cost.kind === 'priced'
+    ? usd(cost.usd)
+    : t('cost.requestUnavailable', { reason: reasonText(cost.reason, cost.reason === 'no-price' ? cost.models : []) })
+
 export function requestCostDetail(cost: RequestCost): string[] {
-  const out: string[] = []
-  if (cost.kind === 'priced' && cost.shares) {
-    const { input, cacheRead, cacheWrite, output } = cost.shares
-    const share = (key: 'input' | 'cacheRead' | 'cacheWrite' | 'output', value: number) =>
-      t('cost.share', { label: t(`cost.${key}`), value: formatUsd(value, locale()) })
-    out.push(share('input', input))
-    if (cost.tokens.cacheReadTokens !== undefined) {
-      out.push(share('cacheRead', cacheRead))
-    }
-    if (cost.tokens.cacheWriteTokens !== undefined) {
-      out.push(share('cacheWrite', cacheWrite))
-    }
-    out.push(share('output', output))
-  }
-  const { inputTokens, cacheReadTokens } = cost.tokens
-  if (inputTokens !== undefined && cacheReadTokens !== undefined && inputTokens > 0) {
-    out.push(t('cost.hitRate', { value: formatPercent(cacheReadTokens / inputTokens, locale()) }))
-  }
-  return out
+  const s = cost.kind === 'priced' ? cost.shares : undefined
+  const { inputTokens, cacheReadTokens, cacheWriteTokens } = cost.tokens
+  return [
+    ...(s
+      ? [
+          shareLine('input', s.input),
+          ...(cacheReadTokens !== undefined ? [shareLine('cacheRead', s.cacheRead)] : []),
+          ...(cacheWriteTokens !== undefined ? [shareLine('cacheWrite', s.cacheWrite)] : []),
+          shareLine('output', s.output),
+        ]
+      : []),
+    ...(inputTokens && cacheReadTokens !== undefined
+      ? [t('cost.hitRate', { value: percent(cacheReadTokens / inputTokens) })]
+      : []),
+  ]
 }
 
-/** Session-wide shares and hit rate, for the header tooltip. */
-export function totalCostDetail(total: CostTotal): string[] {
-  const out: string[] = []
-  if (total.shares) {
-    for (const key of ['input', 'cacheRead', 'cacheWrite', 'output'] as const) {
-      out.push(t('cost.share', { label: t(`cost.${key}`), value: formatUsd(total.shares[key], locale()) }))
-    }
-  }
-  if (total.cacheHitRate !== undefined) {
-    out.push(t('cost.hitRate', { value: formatPercent(total.cacheHitRate, locale()) }))
-  }
-  return out
-}
+export const totalCostDetail = (total: CostTotal): string[] => [
+  ...(total.status === 'priced' && total.shares ? SHARE_KEYS.map(k => shareLine(k, total.shares![k])) : []),
+  ...(total.cacheHitRate !== undefined ? [t('cost.hitRate', { value: percent(total.cacheHitRate) })] : []),
+]

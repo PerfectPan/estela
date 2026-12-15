@@ -10,7 +10,7 @@ if (message) {
   process.exit(1)
 }
 
-await import('@rivus/estela-runtime-node/sqlite-warning')
+await import('@rivus/estela-server/sqlite-warning')
 const { main } = typeof ESTELA_BUNDLE !== 'undefined' ? await import('./cli.mjs') : await import('./src/main.ts')
 main().catch(error => {
   const text = error instanceof Error ? (error.stack ?? error.message) : String(error)

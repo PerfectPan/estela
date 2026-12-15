@@ -1,39 +1,33 @@
-import type { LaneDraw, TimelineData } from './timeline-data.ts'
-import type { TimeRange } from '@/workspace/model/timeline-scale.ts'
-import type { WorkspaceState } from '../model/workspace-state.ts'
 import type { JSX } from 'solid-js'
-import { For, Show, createMemo, createSignal, onCleanup, onMount } from 'solid-js'
+import { createMemo, createSignal, For, onCleanup, onMount, Show } from 'solid-js'
+import { Btn, Icon } from '@/components/common.tsx'
+import { dur, num } from '@/i18n/locale-format.ts'
 import { translate as t } from '@/i18n/locale.ts'
-import { fitMeasured, measureText } from '@/workspace/timeline/measure-text.ts'
-import {
-  edgeTo,
-  inRange,
-  isFullRange,
-  makeScale,
-  normalizeRange,
-  stepEdge,
-  tsOf,
-  xOf,
-} from '@/workspace/model/timeline-scale.ts'
-import { CompactionLayer } from './timeline-compactions.tsx'
-import { axisTop, LAYOUT } from './timeline-layout.ts'
-import { MainLane } from './timeline-marks.tsx'
-import { TimelineAxis } from './timeline-axis.tsx'
-import { SubLane } from './sub-lane.tsx'
-import { TimelineHeader } from './timeline-header.tsx'
-import { BrushHandle, type Edge } from './brush-handle.tsx'
-import { SearchMarks } from './search-marks.tsx'
+import { elRef } from '@/lib/format.ts'
+import { Bottlenecks } from '../bottlenecks/panel.tsx'
+import * as tm from '../model/timeline-model.ts'
+import type { WorkspaceState } from '../model/workspace-state.ts'
+import { CompactionLayer, MainLane, SearchMarks, SubLane, TimelineAxis } from './timeline-marks.tsx'
 
-/** Lane labels are 12 px in the UI font, read from the mounted element so a shadow root ignores `document.body`. */
-function labelFont(element?: Element): string {
-  if (typeof document === 'undefined') {
-    return '12px sans-serif'
-  }
-  const target = element?.isConnected ? element : document.body
-  return `12px ${getComputedStyle(target).fontFamily}`
-}
+type Edge = 'from' | 'to'
+const L = tm.LAYOUT
+const S = {
+  legend:
+    'order-last m-0 flex w-full shrink-0 list-none flex-wrap items-center gap-x-4 p-0 text-[12px] text-muted-foreground @min-[1080px]:order-none @min-[1080px]:w-auto',
+  bnBtn:
+    'flex h-7 shrink-0 items-center gap-1.5 rounded-[7px] border border-input px-2.5 text-[12.5px] text-muted-foreground hover:bg-accent hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground',
+  // prettier-ignore
+  handle: {
+    y: L.handleY, width: '6', height: '18', rx: '3', fill: 'var(--muted)', stroke: 'var(--kind-request)',
+    'stroke-width': '1.2', class: 'cursor-ew-resize outline-none', tabindex: 0, role: 'slider', 'aria-orientation': 'horizontal',
+  } as const,
+} as const
 
-/** Pointer capture on `target` until the button is released or the pointer is lost. */
+const labelFont = (el?: Element) =>
+  typeof document === 'undefined'
+    ? '12px sans-serif'
+    : `12px ${getComputedStyle(el?.isConnected ? el : document.body).fontFamily}`
+
 function trackDrag(target: Element, event: PointerEvent, onMove: (move: Event) => void, onEnd: () => void): void {
   target.setPointerCapture(event.pointerId)
   const end = () => {
@@ -47,100 +41,55 @@ function trackDrag(target: Element, event: PointerEvent, onMove: (move: Event) =
   target.addEventListener('pointercancel', end)
 }
 
-/** A drag shorter than this is a click: it selects the nearest request, or clears the range. */
-const CLICK_PX = 3
-
-/**
- * SVG timeline: one lane for the main agent and one per subagent, drawn from kernel
- * projections. Dragging on the plot selects a range, which filters the ledger (S6); the two
- * handles are sliders that move with the arrow keys (Shift for 10 % steps, Home / End).
- */
-export function Timeline(props: {
-  data: TimelineData
-  bottlenecks: JSX.Element
-  search: WorkspaceState['search']
-  range?: TimeRange
-  onRange: (range: TimeRange | undefined) => void
-  count: number
-  selectedId?: string
-  onSelect: (eventId: string) => void
-  /** The request the selected one is compared with, drawn with a dashed ring. */
-  compareId?: string
-  /** Shift-click on a request: compare the selected request with it. */
-  onCompare: (eventId: string) => void
-}) {
-  let host: HTMLDivElement | undefined
-  let svg: SVGSVGElement | undefined
-  const [open, setOpen] = createSignal(false)
-  function onKey(event: KeyboardEvent): void {
-    if (open() && event.key === 'Escape' && !event.defaultPrevented && !event.isComposing) {
-      event.preventDefault()
-      event.stopPropagation()
-      setOpen(false)
-      if (event.currentTarget instanceof HTMLElement) {
-        event.currentTarget.querySelector<HTMLButtonElement>('[aria-controls="bottlenecks"]')?.focus()
-      }
-    }
-  }
+export function Timeline(props: { state: WorkspaceState; compareId?: string }) {
+  const s = props.state
+  const [host, svg] = [elRef<HTMLDivElement>(), elRef<SVGSVGElement>()]
+  const [panel, setPanel] = createSignal<'timeline' | 'bottlenecks'>('timeline')
+  const open = () => panel() === 'bottlenecks'
   const [width, setWidth] = createSignal(1440)
   const [fontSource, setFontSource] = createSignal<HTMLElement>()
   onMount(() => {
-    setFontSource(host)
-    const observer = new ResizeObserver(entries => setWidth(Math.max(480, Math.round(entries[0]!.contentRect.width))))
-    if (host) {
-      observer.observe(host)
+    setFontSource(host.el)
+    const obs = new ResizeObserver(entries => setWidth(Math.max(480, Math.round(entries[0]!.contentRect.width))))
+    if (host.el) {
+      obs.observe(host.el)
     }
-    onCleanup(() => observer.disconnect())
+    onCleanup(() => obs.disconnect())
   })
 
-  const measureLabel = (text: string): number => measureText(text, labelFont(fontSource()))
-
-  const subs = createMemo(() => props.data.subs.slice(0, LAYOUT.maxSubLanes))
-  /** The label column grows for long lane titles, up to `maxX0`; longer titles are cut with an ellipsis. */
+  const data = () => s.timeline()
+  const measureLabel = (text: string) => tm.measureText(text, labelFont(fontSource()))
+  const subs = createMemo(() => data().subs.slice(0, L.maxSubLanes))
   const plotStart = createMemo(() => {
     const widest = Math.max(
       measureLabel(t('timeline.mainAgent')),
-      ...subs().map(draw => measureLabel(draw.lane.title ?? draw.lane.id)),
+      ...subs().map(d => measureLabel(d.lane.title ?? d.lane.id)),
     )
-    return Math.min(LAYOUT.maxX0, Math.max(LAYOUT.x0, LAYOUT.labelX + widest + 16))
+    return Math.min(L.maxX0, Math.max(L.x0, L.labelX + widest + 16))
   })
-  const scale = createMemo(() => makeScale(props.data.start, props.data.end, plotStart(), width() - LAYOUT.right))
-  const extra = () => props.data.subs.length - subs().length
-  const bottom = createMemo(() => axisTop(subs().length, extra() > 0))
-  const axis = () => bottom() + (props.search.pattern() ? 18 : 0)
+  const scale = createMemo(() => tm.makeScale(data().start, data().end, plotStart(), width() - L.right))
+  const extra = () => data().subs.length - subs().length
+  const bottom = createMemo(() => tm.axisTop(subs().length, extra() > 0))
+  const axis = () => bottom() + (s.search.pattern() ? 18 : 0)
   const height = () => axis() + 22
-  const range = () => (isFullRange(props.range, scale()) ? undefined : props.range)
+  const range = () => (tm.isFullRange(s.range(), scale()) ? undefined : s.range())
   const edges = () => range() ?? { from: scale().start, to: scale().end }
   const compactions = createMemo(() =>
-    [props.data.main, ...props.data.subs].flatMap(draw => draw.compactions).toSorted((a, b) => a.ts - b.ts),
+    [data().main, ...data().subs].flatMap(d => d.compactions).toSorted((a, b) => a.ts - b.ts),
   )
+  const localX = (e: PointerEvent) => e.clientX - svg.el!.getBoundingClientRect().left
+  const localY = (e: PointerEvent) => e.clientY - svg.el!.getBoundingClientRect().top
+  const commit = (next: tm.TimeRange) => s.setRange(tm.isFullRange(next, scale()) ? undefined : next)
+  const elapsed = (ts: number) => ts - scale().start
+  const laneAt = (y: number) =>
+    subs().length === 0 || y < L.firstLane - L.laneStep / 2
+      ? data().main
+      : subs()[Math.round((y - L.firstLane) / L.laneStep)]
 
-  function localX(event: PointerEvent): number {
-    const box = svg!.getBoundingClientRect()
-    return event.clientX - box.left
-  }
-
-  function localY(event: PointerEvent): number {
-    const box = svg!.getBoundingClientRect()
-    return event.clientY - box.top
-  }
-
-  function commit(next: TimeRange): void {
-    props.onRange(isFullRange(next, scale()) ? undefined : next)
-  }
-
-  /** The lane drawn at `y`: the main lane above the subagent rows, else the row within half a lane step. */
-  function laneAt(y: number): LaneDraw | undefined {
-    if (subs().length === 0 || y < LAYOUT.firstLane - LAYOUT.laneStep / 2) {
-      return props.data.main
-    }
-    return subs()[Math.round((y - LAYOUT.firstLane) / LAYOUT.laneStep)]
-  }
-
-  function nearestRequest(lane: LaneDraw, x: number): string | undefined {
+  function nearestRequest(lane: tm.LaneDraw, x: number): string | undefined {
     let best: { id: string; gap: number } | undefined
     for (const bar of lane.bars) {
-      const gap = Math.abs(xOf(scale(), bar.ts) - x)
+      const gap = Math.abs(tm.xOf(scale(), bar.ts) - x)
       if (gap <= 4 && (!best || gap < best.gap)) {
         best = { id: bar.id, gap }
       }
@@ -148,136 +97,169 @@ export function Timeline(props: {
     return best?.id
   }
 
-  function onPlotDown(event: PointerEvent): void {
-    if (event.button !== 0) {
+  function onPlotDown(e: PointerEvent): void {
+    if (e.button !== 0 || !(e.currentTarget instanceof Element)) {
       return
     }
-    const target = event.currentTarget
-    if (!(target instanceof Element)) {
-      return
-    }
-    const startX = localX(event)
-    const lane = laneAt(localY(event))
-    const shift = event.shiftKey
-    const anchor = tsOf(scale(), startX)
+    const [startX, lane, shift, anchor] = [localX(e), laneAt(localY(e)), e.shiftKey, tm.tsOf(scale(), localX(e))]
     let moved = false
     trackDrag(
-      target,
-      event,
+      e.currentTarget,
+      e,
       move => {
-        if (!(move instanceof PointerEvent)) {
-          return
-        }
-        if (!moved && Math.abs(localX(move) - startX) < CLICK_PX) {
+        if (!(move instanceof PointerEvent) || (!moved && Math.abs(localX(move) - startX) < 3)) {
           return
         }
         moved = true
-        commit(normalizeRange(anchor, tsOf(scale(), localX(move)), scale().start, scale().end))
+        commit(tm.normalizeRange(anchor, tm.tsOf(scale(), localX(move)), scale().start, scale().end))
       },
       () => {
         if (moved) {
           return
         }
-        const id = lane ? nearestRequest(lane, startX) : undefined
-        // Compare stays on one lane: only from a selected request on the lane that was clicked.
-        const fromRequest = lane?.bars.some(bar => bar.id === props.selectedId) === true
-        if (id && shift && fromRequest && props.selectedId !== id) {
-          props.onCompare(id)
+        const [id, selId] = [lane ? nearestRequest(lane, startX) : undefined, s.selectedEventId()]
+        if (id && shift && lane?.bars.some(b => b.id === selId) && selId !== id) {
+          s.compareWith(id)
         } else if (id) {
-          props.onSelect(id)
-        }
-        // A click outside the selected range clears it; inside it keeps the range.
-        else if (!inRange(anchor, range())) {
-          props.onRange(undefined)
+          s.reveal(id)
+        } else if (!tm.inRange(anchor, range())) {
+          s.setRange(undefined)
         }
       },
     )
   }
 
-  function onHandleDown(edge: Edge, event: PointerEvent): void {
-    if (event.button !== 0) {
+  function onHandleDown(edge: Edge, e: PointerEvent): void {
+    if (e.button !== 0 || !(e.currentTarget instanceof SVGRectElement)) {
       return
     }
-    event.stopPropagation()
-    const target = event.currentTarget
-    if (!(target instanceof SVGRectElement)) {
-      return
-    }
-    target.focus()
+    e.stopPropagation()
+    e.currentTarget.focus()
     trackDrag(
-      target,
-      event,
+      e.currentTarget,
+      e,
       move => {
         if (!(move instanceof PointerEvent)) {
           return
         }
-        const at = tsOf(scale(), localX(move))
-        const current = edges()
+        const [at, cur] = [tm.tsOf(scale(), localX(move)), edges()]
         commit(
-          edge === 'from'
-            ? { from: Math.min(at, current.to), to: current.to }
-            : { from: current.from, to: Math.max(at, current.from) },
+          edge === 'from' ? { from: Math.min(at, cur.to), to: cur.to } : { from: cur.from, to: Math.max(at, cur.from) },
         )
       },
       () => {},
     )
   }
 
-  function onHandleKey(edge: Edge, event: KeyboardEvent): void {
-    const current = edges()
-    let next: TimeRange | undefined
-    if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') {
-      next = stepEdge(current, edge, -1, event.shiftKey, scale())
-    } else if (event.key === 'ArrowRight' || event.key === 'ArrowUp') {
-      next = stepEdge(current, edge, 1, event.shiftKey, scale())
-    } else if (event.key === 'Home') {
-      next = edgeTo(current, edge, 'start', scale())
-    } else if (event.key === 'End') {
-      next = edgeTo(current, edge, 'end', scale())
-    } else if (event.key === 'Escape') {
-      props.onRange(undefined)
-    } else {
+  function onHandleKey(edge: Edge, e: KeyboardEvent): void {
+    const cur = edges()
+    const next =
+      e.key === 'ArrowLeft' || e.key === 'ArrowDown'
+        ? tm.stepEdge(cur, edge, -1, e.shiftKey, scale())
+        : e.key === 'ArrowRight' || e.key === 'ArrowUp'
+          ? tm.stepEdge(cur, edge, 1, e.shiftKey, scale())
+          : e.key === 'Home'
+            ? tm.edgeTo(cur, edge, 'start', scale())
+            : e.key === 'End'
+              ? tm.edgeTo(cur, edge, 'end', scale())
+              : undefined
+    if (e.key === 'Escape') {
+      s.setRange(undefined)
+    } else if (!next) {
       return
     }
-    event.preventDefault()
+    e.preventDefault()
     if (next) {
       commit(next)
     }
   }
 
-  const elapsed = (ts: number) => ts - scale().start
-  const header = () => {
-    const current = range()
-    return current ? { from: elapsed(current.from), to: elapsed(current.to) } : undefined
+  const rangeText = () => {
+    const [count, r] = [num(s.eventCount()), range()]
+    return r
+      ? t('timeline.rangeSelected', {
+          from: dur(elapsed(r.from)),
+          to: dur(elapsed(r.to)),
+          count,
+        })
+      : t('timeline.rangeAll', { duration: dur(scale().end - scale().start), count })
   }
+  const legend = (mark: JSX.Element, label: string) => (
+    <li class="flex items-center gap-1.5 whitespace-nowrap">
+      <span class="flex items-center" aria-hidden="true">
+        {mark}
+      </span>
+      <span>{label}</span>
+    </li>
+  )
+  const onEsc = (e: KeyboardEvent) => {
+    if (open() && e.key === 'Escape' && !e.defaultPrevented && !e.isComposing) {
+      e.preventDefault()
+      e.stopPropagation()
+      setPanel('timeline')
+      if (e.currentTarget instanceof HTMLElement) {
+        e.currentTarget.querySelector<HTMLButtonElement>('[aria-controls="bottlenecks"]')?.focus()
+      }
+    }
+  }
+  const brushRect = () => {
+    const r = range()
+    return r && { x: tm.xOf(scale(), r.from), w: Math.max(0, tm.xOf(scale(), r.to) - tm.xOf(scale(), r.from)) }
+  }
+  const fit = (text: string, room: number) => tm.fitMeasured(text, room, measureLabel)
+  const moreY = () => L.firstLane + L.laneStep * subs().length + 4
+  const toggleBn = () => setPanel(p => (p === 'timeline' ? 'bottlenecks' : 'timeline'))
 
   return (
     <section
       class="@container flex shrink-0 flex-col border-b border-border bg-background"
       classList={{ 'max-h-[48%]': open() }}
       aria-label={t('timeline.title')}
-      on:keydown={onKey}
+      on:keydown={onEsc}
     >
-      <TimelineHeader
-        range={header()}
-        duration={scale().end - scale().start}
-        count={props.count}
-        onClear={() => props.onRange(undefined)}
-        open={open()}
-        onToggle={() => setOpen(value => !value)}
-      />
-      <Show when={open()}>{props.bottlenecks}</Show>
-      <div
-        hidden={open()}
-        ref={element => {
-          host = element
-        }}
-        class="w-full"
-      >
+      <div class="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 px-5 pt-2">
+        <div class="flex min-w-0 flex-1 items-center gap-2.5">
+          <h2 class="section-label m-0 text-muted-foreground">{t('timeline.title')}</h2>
+          <span
+            class="truncate font-mono text-[12px] text-muted-foreground"
+            aria-live="polite"
+            data-testid="timeline-range"
+          >
+            {rangeText()}
+          </span>
+          {range() && (
+            <Btn class="rounded px-1 text-[12px] text-link hover:underline" onClick={() => s.setRange(undefined)}>
+              {t('timeline.clear')}
+            </Btn>
+          )}
+        </div>
+        <ul hidden={open()} class={S.legend}>
+          {legend(<span class="size-2.5 rounded-[2px] bg-kind-request" />, t('timeline.legendRequest'))}
+          {legend(<span class="size-2.5 rounded-full bg-kind-user" />, t('timeline.legendPrompt'))}
+          {legend(<span class="size-2.5 rounded-[2px] bg-kind-tool" />, t('timeline.legendTool'))}
+          {legend(<span class="size-2.5 rounded-[2px] bg-kind-subagent" />, t('timeline.legendSubagent'))}
+          {legend(
+            <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+              <path d="M5 1 L9.5 9 H0.5 Z" fill="var(--destructive)" />
+            </svg>,
+            t('timeline.legendFailed'),
+          )}
+          {legend(
+            <span class="h-3 w-0 border-l-[1.5px] border-dashed border-foreground" />,
+            t('timeline.legendCompaction'),
+          )}
+        </ul>
+        <Btn class={S.bnBtn} aria-expanded={open()} aria-controls="bottlenecks" onClick={toggleBn}>
+          <Icon name="bars" size={14} strokeWidth="2" />
+          {t('bottlenecks.title')}
+        </Btn>
+      </div>
+      <Show when={open()}>
+        <Bottlenecks state={s} />
+      </Show>
+      <div hidden={open()} ref={host.set} class="w-full">
         <svg
-          ref={element => {
-            svg = element
-          }}
+          ref={svg.set}
           width={width()}
           height={height()}
           viewBox={`0 0 ${width()} ${height()}`}
@@ -285,50 +267,42 @@ export function Timeline(props: {
           role="group"
           aria-label={t('timeline.label')}
         >
-          <Show when={range()}>
-            {current => (
-              <rect
-                x={xOf(scale(), current().from)}
-                y="10"
-                width={Math.max(0, xOf(scale(), current().to) - xOf(scale(), current().from))}
-                height={bottom() - 12}
-                fill="var(--kind-request)"
-                fill-opacity="0.07"
-              />
-            )}
-          </Show>
+          {brushRect() && (
+            <rect
+              x={brushRect()!.x}
+              y="10"
+              width={brushRect()!.w}
+              height={bottom() - 12}
+              fill="var(--kind-request)"
+              fill-opacity="0.07"
+            />
+          )}
           <MainLane
-            draw={props.data.main}
+            draw={data().main}
             scale={scale()}
-            top={props.data.top}
-            selectedId={props.selectedId}
-            compareId={props.compareId}
+            top={data().top}
+            sel={s.selectedEventId()}
+            cmp={props.compareId}
           />
           <For each={subs()}>
-            {(draw, index) => (
+            {(draw, i) => (
               <SubLane
                 draw={draw}
-                index={index()}
+                index={i()}
                 scale={scale()}
-                selectedId={props.selectedId}
-                compareId={props.compareId}
-                fit={(text, room) => fitMeasured(text, room, measureLabel)}
+                sel={s.selectedEventId()}
+                cmp={props.compareId}
+                fit={fit}
               />
             )}
           </For>
-          <Show when={extra() > 0}>
-            <text
-              x={LAYOUT.labelX}
-              y={LAYOUT.firstLane + LAYOUT.laneStep * subs().length + 4}
-              class="font-sans"
-              font-size="12"
-              fill="var(--subtle-foreground)"
-            >
+          {extra() > 0 && (
+            <text x={L.labelX} y={moreY()} class="font-sans" font-size="12" fill="var(--subtle-foreground)">
               {t('timeline.moreLanes', { count: extra() })}
             </text>
-          </Show>
-          <Show when={props.search.pattern()}>
-            <SearchMarks search={props.search} scale={scale()} top={bottom()} />
+          )}
+          <Show when={s.search.pattern()}>
+            <SearchMarks search={s.search} scale={scale()} top={bottom()} />
           </Show>
           <TimelineAxis scale={scale()} top={axis()} />
           <rect
@@ -343,19 +317,37 @@ export function Timeline(props: {
           />
           <CompactionLayer marks={compactions()} scale={scale()} bottom={bottom() - 2} right={width() - 4} />
           <For each={['from', 'to'] as const}>
-            {edge => (
-              <BrushHandle
-                edge={edge}
-                x={xOf(scale(), edges()[edge])}
-                bottom={bottom() - 2}
-                active={range() !== undefined}
-                label={t(edge === 'from' ? 'timeline.rangeStart' : 'timeline.rangeEnd')}
-                valueNow={elapsed(edges()[edge])}
-                valueMax={scale().end - scale().start}
-                onPointerDown={event => onHandleDown(edge, event)}
-                onKeyDown={event => onHandleKey(edge, event)}
-              />
-            )}
+            {edge => {
+              const x = () => tm.xOf(scale(), edges()[edge])
+              const now = () => elapsed(edges()[edge])
+              return (
+                <g class="brush-handle" data-idle={range() !== undefined ? 'false' : 'true'}>
+                  {range() !== undefined && (
+                    <line
+                      x1={x()}
+                      y1="10"
+                      x2={x()}
+                      y2={bottom() - 2}
+                      stroke="var(--kind-request)"
+                      stroke-width="1"
+                      stroke-opacity="0.7"
+                    />
+                  )}
+                  <rect
+                    {...S.handle}
+                    x={x() - 3}
+                    aria-label={t(edge === 'from' ? 'timeline.rangeStart' : 'timeline.rangeEnd')}
+                    aria-valuemin={0}
+                    aria-valuemax={Math.round(scale().end - scale().start)}
+                    aria-valuenow={Math.round(now())}
+                    aria-valuetext={dur(now())}
+                    data-testid={`brush-${edge}`}
+                    onPointerDown={e => onHandleDown(edge, e)}
+                    onKeyDown={e => onHandleKey(edge, e)}
+                  />
+                </g>
+              )
+            }}
           </For>
         </svg>
       </div>

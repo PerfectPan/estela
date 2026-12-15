@@ -20,7 +20,7 @@ export type ChannelErrorCode = (typeof CHANNEL_ERROR_CODES)[number]
 const boundedId = z.string().check(
   z.minLength(1),
   z.maxLength(256),
-  z.refine(value => !/\p{Cc}/u.test(value), { error: 'must not contain control characters' }),
+  z.refine(v => !/\p{Cc}/u.test(v), { error: 'must not contain control characters' }),
 )
 
 export const reportExportPayloadSchema = z.object({

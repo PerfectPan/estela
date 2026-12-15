@@ -1,27 +1,15 @@
+import { homedir as homeDir } from 'node:os'
 import { stripVTControlCharacters } from 'node:util'
-import * as z from 'zod/mini'
-import { homeDir } from '@rivus/estela-runtime-node'
 import { errorMessage, oneLine, serverRedaction } from '@rivus/estela-server'
+import * as z from 'zod/mini'
 
 const SESSION_FIX = 'Pass a canonical Estela JSON file, or a session path a registered agent adapter accepts.'
-const REPORT_ISSUE_URL = 'https://github.com/PerfectPan/estela/issues/new/choose'
-/**
- * Session folders and files are shown with `~`, under the catalog's rule, whatever `ESTELA_REDACT` says. The rule
- * is made when an `index` failure is first shown, not when this module loads: commands that need no session
- * (`--help`, `--version`) must run on a system that cannot resolve a home directory, where getting one throws.
- */
+const UNKNOWN_FORMAT_FIX =
+  'Update Estela (npx @rivus/estela@latest), or report the agent name, version, and reason line at https://github.com/PerfectPan/estela/issues/new/choose.'
+
+/** Lazily initialized so `--help` and `--version` still work when `homedir()` throws. */
 let homeRedaction: ReturnType<typeof serverRedaction> | undefined
-
-function redactHome(text: string): string {
-  homeRedaction ??= serverRedaction(homeDir())
-  return homeRedaction.text(text)
-}
-
-const UNKNOWN_FORMAT_FIX = `Update Estela (npx @rivus/estela@latest), or report the agent name, version, and reason line at ${REPORT_ISSUE_URL}.`
-
-function isUnknownFormatGeneration(message: string): boolean {
-  return message.includes('unknown format generation')
-}
+const redactHome = (text: string): string => (homeRedaction ??= serverRedaction(homeDir())).text(text)
 
 const errorShapeSchema = z.object({
   code: z.optional(z.string()),
@@ -29,85 +17,61 @@ const errorShapeSchema = z.object({
   cause: z.optional(z.unknown()),
 })
 
-export function sanitizeInline(text: string): string {
-  return oneLine(stripVTControlCharacters(text))
-}
-
-function sanitizeLines(text: string): string {
-  return stripVTControlCharacters(text)
+export const sanitizeInline = (text: string): string => oneLine(stripVTControlCharacters(text))
+const sanitizeLines = (text: string): string =>
+  stripVTControlCharacters(text)
     .replace(/\p{Cf}+/gu, '')
     .split('\n')
-    .map(line => line.replace(/\p{Cc}+/gu, ' ').trimEnd())
+    .map(l => l.replace(/\p{Cc}+/gu, ' ').trimEnd())
     .join('\n')
-}
 
-function nestedErrnoCode(error: unknown): string | undefined {
+function errorChain(error: unknown): z.output<typeof errorShapeSchema>[] {
+  const chain: z.output<typeof errorShapeSchema>[] = []
   let current: unknown = error
   for (let depth = 0; depth < 3; depth += 1) {
     const parsed = errorShapeSchema.safeParse(current)
     if (!parsed.success) {
-      return undefined
+      break
     }
-    if (parsed.data.code && parsed.data.code !== 'DF0052') {
-      return parsed.data.code
-    }
+    chain.push(parsed.data)
     if (parsed.data.cause === undefined) {
-      return parsed.data.code
+      break
     }
     current = parsed.data.cause
   }
-  return undefined
+  return chain
 }
 
 /** True when `error` is a bind/listen failure (including DevFrame `DF0052`). */
-export function isListenFailure(error: unknown): boolean {
-  let current: unknown = error
-  for (let depth = 0; depth < 3; depth += 1) {
-    const parsed = errorShapeSchema.safeParse(current)
-    if (!parsed.success) {
-      return false
-    }
-    if (parsed.data.code === 'DF0052') {
-      return true
-    }
-    if (parsed.data.syscall === 'listen' || parsed.data.syscall === 'getaddrinfo') {
-      return true
-    }
-    if (parsed.data.cause === undefined) {
-      return false
-    }
-    current = parsed.data.cause
-  }
-  return false
-}
+export const isListenFailure = (error: unknown): boolean =>
+  errorChain(error).some(e => e.code === 'DF0052' || e.syscall === 'listen' || e.syscall === 'getaddrinfo')
 
-function listenMessage(host: string, port: number | undefined, cause: unknown): { cause: string; fix: string } {
-  const code = nestedErrnoCode(cause)
+function listenMessage(host: string, port: number | undefined, cause: unknown): [string, string] {
+  const code = errorChain(cause).find(e => e.code && e.code !== 'DF0052')?.code
   if (code === 'EADDRINUSE' && port !== undefined) {
-    return {
-      cause: `Port ${port} is already in use.`,
-      fix: `Stop the process using port ${port}, or pass --port with a free port (or omit --port).`,
-    }
+    return [
+      `Port ${port} is already in use.`,
+      `Stop the process using port ${port}, or pass --port with a free port (or omit --port).`,
+    ]
   }
   if (code === 'EACCES' && port !== undefined) {
-    return {
-      cause: `Permission denied listening on ${sanitizeInline(host)}:${port}.`,
-      fix: 'Choose a port above 1024, or omit --port.',
-    }
+    return [
+      `Permission denied listening on ${sanitizeInline(host)}:${port}.`,
+      'Choose a port above 1024, or omit --port.',
+    ]
   }
   if (code === 'EADDRNOTAVAIL' || code === 'ENOTFOUND') {
-    return {
-      cause: `Cannot listen on host ${sanitizeInline(host)}: ${sanitizeInline(errorMessage(cause))}.`,
-      fix: 'Pass a local address such as localhost or 127.0.0.1 with --host.',
-    }
+    return [
+      `Cannot listen on host ${sanitizeInline(host)}: ${sanitizeInline(errorMessage(cause))}.`,
+      'Pass a local address such as localhost or 127.0.0.1 with --host.',
+    ]
   }
-  return {
-    cause: `Could not start server: ${sanitizeInline(errorMessage(cause))}`,
-    fix: 'Check --host and --port, or omit --port to let Estela pick a free port.',
-  }
+  return [
+    `Could not start server: ${sanitizeInline(errorMessage(cause))}`,
+    'Check --host and --port, or omit --port to let Estela pick a free port.',
+  ]
 }
 
-/** Every way a command fails on purpose. Any other error is a bug and keeps its stack. */
 export type CliFailure =
   | { kind: 'usage'; detail: string }
   | { kind: 'session'; action: 'load' | 'build' | 'export'; label: string; cause: unknown }
@@ -117,10 +81,8 @@ export type CliFailure =
   | { kind: 'no-sessions' }
   | { kind: 'cancelled' }
 
-/** Thrown by a command for an expected failure; `app.ts` turns it into output and an exit code. */
 export class CliError extends Error {
   readonly failure: CliFailure
-
   constructor(failure: CliFailure) {
     super(`estela: ${failure.kind} failure`)
     this.name = 'CliError'
@@ -128,52 +90,40 @@ export class CliError extends Error {
   }
 }
 
-export interface FailureReport {
-  /** The cause and one line on how to fix it; absent when the terminal already said it. */
-  message?: { cause: string; fix: string }
-  exitCode: number
-}
+export type FailureReport =
+  | { kind: 'silent'; exitCode: number }
+  | { kind: 'message'; cause: string; fix: string; exitCode: number }
 
-/** What the terminal shows for each failure and the exit code. A kind without a case fails the type check. */
+const msg = (cause: string, fix: string): FailureReport => ({ kind: 'message', cause, fix, exitCode: 1 })
+
 export function failureReport(failure: CliFailure): FailureReport {
   switch (failure.kind) {
     case 'usage':
-      return { message: { cause: sanitizeLines(failure.detail), fix: 'Run estela --help for usage.' }, exitCode: 1 }
+      return msg(sanitizeLines(failure.detail), 'Run estela --help for usage.')
     case 'session': {
       const detail = sanitizeInline(errorMessage(failure.cause))
-      return {
-        message: {
-          cause: `Could not ${failure.action} ${sanitizeInline(failure.label)}: ${detail}`,
-          fix: isUnknownFormatGeneration(detail) ? UNKNOWN_FORMAT_FIX : SESSION_FIX,
-        },
-        exitCode: 1,
-      }
+      return msg(
+        `Could not ${failure.action} ${sanitizeInline(failure.label)}: ${detail}`,
+        detail.includes('unknown format generation') ? UNKNOWN_FORMAT_FIX : SESSION_FIX,
+      )
     }
     case 'output':
-      return {
-        message: {
-          cause: `Could not write ${failure.action} output: ${sanitizeInline(errorMessage(failure.cause))}`,
-          fix:
-            failure.action === 'build'
-              ? 'Pass an empty directory or an earlier Estela report directory with --out-dir.'
-              : 'Pass a different path with --out, or remove the blocking symlink.',
-        },
-        exitCode: 1,
-      }
+      return msg(
+        `Could not write ${failure.action} output: ${sanitizeInline(errorMessage(failure.cause))}`,
+        failure.action === 'build'
+          ? 'Pass an empty directory or an earlier Estela report directory with --out-dir.'
+          : 'Pass a different path with --out, or remove the blocking symlink.',
+      )
     case 'listen':
-      return { message: listenMessage(failure.host, failure.port, failure.cause), exitCode: 1 }
+      return msg(...listenMessage(failure.host, failure.port, failure.cause))
     case 'index':
-      return {
-        message: {
-          cause: `Could not index sessions: ${sanitizeInline(redactHome(errorMessage(failure.cause)))}`,
-          fix: 'Check the agent session directories, or pass --no-index.',
-        },
-        exitCode: 1,
-      }
+      return msg(
+        `Could not index sessions: ${sanitizeInline(redactHome(errorMessage(failure.cause)))}`,
+        'Check the agent session directories, or pass --no-index.',
+      )
     case 'no-sessions':
-      return { message: { cause: 'No sessions to pick.', fix: SESSION_FIX }, exitCode: 1 }
+      return msg('No sessions to pick.', SESSION_FIX)
     case 'cancelled':
-      // The picker printed its own cancel line.
-      return { exitCode: 1 }
+      return { kind: 'silent', exitCode: 1 }
   }
 }

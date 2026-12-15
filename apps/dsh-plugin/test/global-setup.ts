@@ -5,16 +5,9 @@ import { x } from 'tinyexec'
 
 const pluginDir = dirname(dirname(fileURLToPath(import.meta.url)))
 
-/**
- * Builds the plugin once before all tests with `NODE_ENV=production` so artifact tests never race
- * on `dist/` and always inspect a fresh production build.
- */
 export default async function setup(): Promise<void> {
   const proc = await x('pnpm', ['run', 'build'], {
-    nodeOptions: {
-      cwd: pluginDir,
-      env: { ...process.env, NODE_ENV: 'production' },
-    },
+    nodeOptions: { cwd: pluginDir, env: { ...process.env, NODE_ENV: 'production' } },
     nodePath: false,
     throwOnError: false,
   })

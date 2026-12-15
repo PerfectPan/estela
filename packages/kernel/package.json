@@ -9,19 +9,24 @@
   },
   "scripts": {
     "build": "tsc --noEmit",
+    "duplicates": "cd ../.. && jscpd --config packages/kernel/node_modules/@perfectpan/lint-config/jscpd.json packages apps --ignore '**/node_modules/**,**/dist/**,**/coverage/**,**/.vite/**,**/*.json,**/*.test.ts' --format 'typescript,tsx'",
+    "duplicates:audit": "cd ../.. && jscpd --config packages/kernel/node_modules/@perfectpan/lint-config/jscpd-audit.json packages apps --absolute --output tmp/duplicates-audit --ignore '**/node_modules/**,**/dist/**,**/coverage/**,**/.vite/**,**/*.json' --format 'typescript,tsx'",
+    "knip": "cd ../.. && knip",
+    "knip:production": "cd ../.. && knip --production",
     "lint": "vp lint src vite.config.ts 2>&1",
     "test": "vp test 2>&1",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@rivus/agent-kit": "catalog:",
-    "@rivus/estela-schema": "workspace:*",
     "es-toolkit": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {
     "@perfectpan/lint-config": "catalog:",
     "@types/node": "catalog:",
+    "jscpd": "5.4.3",
+    "knip": "6.48.0",
     "typescript": "catalog:",
     "vite-plus": "catalog:"
   },

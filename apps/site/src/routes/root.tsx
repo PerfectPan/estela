@@ -5,11 +5,9 @@ import stylesheet from '../styles.css?url'
 
 export const Route = createRootRoute({
   beforeLoad: async () => {
-    if (!import.meta.env.SSR) {
-      return
+    if (import.meta.env.SSR) {
+      await (await import('@/features/docs/write-search-index.ts')).writeSearchIndexes()
     }
-    const { writeSearchIndexes } = await import('@/features/docs/write-search-index.ts')
-    await writeSearchIndexes()
   },
   head: () => ({
     meta: [

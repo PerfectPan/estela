@@ -1,301 +1,86 @@
 import { readFile } from 'node:fs/promises'
-import { injectReportData, reportFilename, type LoadHandle, type ReportLocale } from '@rivus/estela-core'
 import type { EstelaCore } from '@rivus/estela-server/core'
 import * as z from 'zod/mini'
-import { channelInputs, type ChannelErrorCode, type ChannelResult } from '../contract/channel.ts'
-import type { HostPeer, RpcFailureResult, RpcHandler, RpcHandlerResult } from './rpc.ts'
+import { channelInputs } from '../contract/channel.ts'
+import { isUnavailableEventPayload } from '../contract/view-codec.ts'
+import { refusal, type HostPeer, type RpcFailureResult, type RpcHandler, type RpcHandlerResult } from './rpc.ts'
 import { FIXED_FAILURE_MESSAGE, STALE_MESSAGE, type IssuedSession, type SessionRegistry } from './sessions.ts'
-import type { HostTraceStore } from './worker/protocol.ts'
+import type { PluginStore } from './worker/protocol.ts'
 
 /** `true` in `dist/host.mjs` (`define` in `vite.config.ts`); undeclared when Node runs `src/` directly. */
 declare const ESTELA_DSH_BUNDLE: true
 
-const bundled = typeof ESTELA_DSH_BUNDLE !== 'undefined'
+const shellUrl = (): URL =>
+  new URL(
+    typeof ESTELA_DSH_BUNDLE !== 'undefined' ? './report-shell.html' : '../../dist/report-shell.html',
+    import.meta.url,
+  )
+const snapshotChangedSchema = z.object({ name: z.literal('SnapshotChangedError') })
+const loadCancelledSchema = z.object({ name: z.literal('LoadCancelledError') })
+const closedRefusal = (): RpcFailureResult => refusal('estela/closed', 'the plugin is closed')
+const failedRefusal = (): RpcFailureResult => refusal('estela/failed', FIXED_FAILURE_MESSAGE)
+const badReq = (): RpcFailureResult => refusal('estela/bad-request', 'invalid request payload')
 
-function defaultReportShellUrl(): URL {
-  return bundled
-    ? new URL('./report-shell.html', import.meta.url)
-    : new URL('../../dist/report-shell.html', import.meta.url)
-}
-
-interface ChannelHostDeps {
-  readonly core: Pick<EstelaCore, 'redact'> & {
-    readonly store: HostTraceStore
-    readonly report?: EstelaCore['report']
-  }
+/** Creates the `/estela` RPC channel handler and disposer. Never throws into dsh. */
+export function createChannelHost(deps: {
+  readonly store: PluginStore
+  readonly redact: EstelaCore['redact']
   readonly sessions: SessionRegistry
-  /** Optional override for loading the pre-baked report shell HTML template in tests. */
   readonly readReportShell?: () => Promise<string>
-}
-
-export interface ChannelHost {
-  readonly handler: RpcHandler
-  readonly dispose: () => void
-  /** Number of currently open TraceStore load holds; exposed for lifecycle tests. */
-  readonly activeHoldCount: () => number
-}
-
-const snapshotChangedErrorSchema = z.object({ name: z.literal('SnapshotChangedError') })
-const loadCancelledErrorSchema = z.object({ name: z.literal('LoadCancelledError') })
-
-function refusal(code: ChannelErrorCode, message: string): RpcFailureResult {
-  return { ok: false, error: { code, message, details: {} } }
-}
-
-function closedRefusal(): RpcFailureResult {
-  return refusal('estela/closed', 'the plugin is closed')
-}
-
-function isOwnerPeer(peer: HostPeer | undefined): boolean {
-  return peer?.principal?.kind === 'owner'
-}
-
-/** Reads `signal.aborted` without TypeScript narrowing a pre-await `false` across `await`. */
-function isAborted(signal: AbortSignal): boolean {
-  return signal.aborted
-}
-
-/**
- * Creates the `/estela` RPC channel handler and its disposer.
- * Never throws into dsh: every refusal and unexpected exception maps to `{ ok: false, error }`
- * with `details: {}`.
- */
-export function createChannelHost(deps: ChannelHostDeps): ChannelHost {
+}) {
   let disposed = false
   const disposeController = new AbortController()
-  const activeHolds = new Set<() => void>()
   let cachedShell: string | undefined
   let loadingShell: Promise<string> | undefined
-  const readShell = deps.readReportShell ?? (() => readFile(defaultReportShellUrl(), 'utf8'))
+  const readShell = deps.readReportShell ?? (() => readFile(shellUrl(), 'utf8'))
+  const isDisposed = (): boolean => disposed
+  const interrupted = (sig?: AbortSignal): RpcFailureResult | undefined =>
+    isDisposed() ? closedRefusal() : sig?.aborted ? failedRefusal() : undefined
 
-  async function loadReportShell(): Promise<string> {
-    if (cachedShell !== undefined) {
-      return cachedShell
-    }
-    if (!loadingShell) {
-      loadingShell = readShell()
-        .then(html => {
-          cachedShell = html
-          return html
-        })
-        .finally(() => {
-          loadingShell = undefined
-        })
-    }
-    return loadingShell
-  }
-
-  /** Reads `disposed` without TypeScript narrowing a pre-await `false` across `await`. */
-  function isDisposed(): boolean {
-    return disposed
-  }
+  const loadShell = (): Promise<string> =>
+    cachedShell !== undefined
+      ? Promise.resolve(cachedShell)
+      : (loadingShell ??= readShell()
+          .then(html => ((cachedShell = html), html))
+          .finally(() => void (loadingShell = undefined)))
 
   function storeFailure(error: unknown, traceId: string, signal?: AbortSignal): RpcFailureResult {
     if (isDisposed()) {
       return closedRefusal()
     }
-    if (z.safeParse(snapshotChangedErrorSchema, error).success) {
+    if (z.safeParse(snapshotChangedSchema, error).success) {
       deps.sessions.invalidate(traceId)
       return refusal('estela/stale', STALE_MESSAGE)
     }
-    if ((signal && isAborted(signal)) || z.safeParse(loadCancelledErrorSchema, error).success) {
-      return refusal('estela/failed', FIXED_FAILURE_MESSAGE)
+    if (signal?.aborted || z.safeParse(loadCancelledSchema, error).success) {
+      return failedRefusal()
     }
-    if (error instanceof Error && error.message.length > 0) {
-      return refusal('estela/failed', deps.core.redact(error.message))
-    }
-    return refusal('estela/failed', FIXED_FAILURE_MESSAGE)
+    return error instanceof Error && error.message
+      ? refusal('estela/failed', deps.redact(error.message))
+      : failedRefusal()
   }
 
-  async function handleOpen(
-    sessionId: string,
-    signal: AbortSignal,
-  ): Promise<RpcHandlerResult<ChannelResult<'session/open'>>> {
-    const callSignal = AbortSignal.any([signal, disposeController.signal])
-    const opened = await deps.sessions.open(sessionId, callSignal)
-    if (isDisposed()) {
-      return closedRefusal()
-    }
-    return opened.ok ? { ok: true, value: { traceId: opened.traceId } } : opened.result
-  }
-
-  async function withReadySession<T>(
+  async function withSession(
     traceId: string,
-    run: (session: IssuedSession) => Promise<RpcHandlerResult<T>>,
-  ): Promise<RpcHandlerResult<T>> {
+    signal: AbortSignal | undefined,
+    run: (session: IssuedSession) => Promise<RpcHandlerResult>,
+  ): Promise<RpcHandlerResult> {
     const ready = await deps.sessions.checkReady(traceId)
     if (!ready.ok) {
       return isDisposed() ? closedRefusal() : ready.result
     }
-    if (isDisposed()) {
-      return closedRefusal()
+    const stop = interrupted(signal)
+    if (stop) {
+      return stop
     }
     const unpin = deps.sessions.pin(traceId, ready.session)
     try {
-      return await run(ready.session)
+      return interrupted(signal) ?? (await run(ready.session))
+    } catch (error) {
+      return storeFailure(error, traceId, signal)
     } finally {
       unpin()
     }
-  }
-
-  async function handleTraceView(
-    traceId: string,
-    sinceTraceId: string | undefined,
-    signal: AbortSignal,
-  ): Promise<RpcHandlerResult<ChannelResult<'trace/view'>>> {
-    return withReadySession(traceId, async session => {
-      if (isAborted(signal)) {
-        return refusal('estela/failed', FIXED_FAILURE_MESSAGE)
-      }
-
-      let releaseHold: (() => void) | undefined
-      const onAbort = (): void => {
-        releaseHold?.()
-      }
-      signal.addEventListener('abort', onAbort, { once: true })
-
-      try {
-        const handle: LoadHandle =
-          sinceTraceId !== undefined && deps.core.store.openSince !== undefined
-            ? await deps.core.store.openSince(traceId, sinceTraceId)
-            : await deps.core.store.open(traceId)
-        let released = false
-        const release = (): void => {
-          if (released) {
-            return
-          }
-          released = true
-          activeHolds.delete(release)
-          handle.release()
-        }
-        releaseHold = release
-        activeHolds.add(release)
-
-        if (isDisposed()) {
-          release()
-          return closedRefusal()
-        }
-        if (isAborted(signal)) {
-          release()
-          return refusal('estela/failed', FIXED_FAILURE_MESSAGE)
-        }
-
-        await handle.done
-        if (isDisposed()) {
-          return closedRefusal()
-        }
-        if (isAborted(signal)) {
-          return refusal('estela/failed', FIXED_FAILURE_MESSAGE)
-        }
-        const view =
-          sinceTraceId !== undefined && deps.core.store.viewSince !== undefined
-            ? await deps.core.store.viewSince(traceId, sinceTraceId)
-            : await deps.core.store.view(traceId)
-        if (isDisposed()) {
-          return closedRefusal()
-        }
-        if (isAborted(signal)) {
-          return refusal('estela/failed', FIXED_FAILURE_MESSAGE)
-        }
-        const watchedTarget =
-          deps.core.store.watchedFiles === undefined && deps.core.store.watchedTarget
-            ? await deps.core.store.watchedTarget(traceId).catch(() => undefined)
-            : undefined
-        const files = deps.core.store.watchedFiles?.(traceId) ?? watchedTarget?.files
-        const unavailableLanes = deps.core.store.unavailableLanes?.(traceId) ?? watchedTarget?.unavailableLanes
-        deps.sessions.rememberSourceFiles(session, files, unavailableLanes)
-        return { ok: true, value: view }
-      } catch (error) {
-        return storeFailure(error, traceId, signal)
-      } finally {
-        signal.removeEventListener('abort', onAbort)
-        releaseHold?.()
-      }
-    })
-  }
-
-  async function handleTraceEvent(
-    traceId: string,
-    id: string,
-  ): Promise<RpcHandlerResult<ChannelResult<'trace/event'>>> {
-    return withReadySession(traceId, async session => {
-      try {
-        const event = await deps.core.store.event(traceId, id)
-        if (isDisposed()) {
-          return closedRefusal()
-        }
-        if (event.originalUnavailable !== undefined) {
-          const stale = await deps.sessions.checkUnavailableEvent(traceId, session)
-          if (stale) {
-            return isDisposed() ? closedRefusal() : stale
-          }
-        }
-        return { ok: true, value: event }
-      } catch (error) {
-        return storeFailure(error, traceId)
-      }
-    })
-  }
-
-  async function handleTraceReport(
-    traceId: string,
-    locale: ReportLocale | undefined,
-    signal: AbortSignal,
-  ): Promise<RpcHandlerResult<ChannelResult<'trace/report'>>> {
-    return withReadySession(traceId, async () => {
-      if (isAborted(signal)) {
-        return refusal('estela/failed', FIXED_FAILURE_MESSAGE)
-      }
-      let shell: string
-      try {
-        shell = await loadReportShell()
-      } catch {
-        if (isDisposed()) {
-          return closedRefusal()
-        }
-        return refusal('estela/failed', 'the report template could not be loaded')
-      }
-      if (isDisposed()) {
-        return closedRefusal()
-      }
-      if (isAborted(signal)) {
-        return refusal('estela/failed', FIXED_FAILURE_MESSAGE)
-      }
-      try {
-        if (deps.core.store.report) {
-          const exported = await deps.core.store.report(traceId, locale, shell)
-          if (isDisposed()) {
-            return closedRefusal()
-          }
-          if (isAborted(signal)) {
-            return refusal('estela/failed', FIXED_FAILURE_MESSAGE)
-          }
-          return { ok: true, value: exported }
-        }
-        if (!deps.core.report) {
-          return refusal('estela/failed', FIXED_FAILURE_MESSAGE)
-        }
-        const report = await deps.core.report(traceId, locale)
-        if (isDisposed()) {
-          return closedRefusal()
-        }
-        if (isAborted(signal)) {
-          return refusal('estela/failed', FIXED_FAILURE_MESSAGE)
-        }
-        return {
-          ok: true,
-          value: {
-            filename: reportFilename(report.trace.session.id),
-            html: injectReportData(shell, report),
-            truncated: report.truncated,
-            events: report.events.length,
-            total: report.total,
-          },
-        }
-      } catch (error) {
-        return storeFailure(error, traceId, signal)
-      }
-    })
   }
 
   async function dispatch(
@@ -304,92 +89,94 @@ export function createChannelHost(deps: ChannelHostDeps): ChannelHost {
     signal: AbortSignal,
     peer: HostPeer | undefined,
   ): Promise<RpcHandlerResult> {
-    if (isDisposed()) {
-      return closedRefusal()
+    if (isDisposed() || peer?.principal?.kind !== 'owner') {
+      return isDisposed() ? closedRefusal() : refusal('estela/forbidden', 'only the owner may read sessions')
     }
-    if (!isOwnerPeer(peer)) {
-      return refusal('estela/forbidden', 'only the owner may read sessions')
+    const merged = () => AbortSignal.any([signal, disposeController.signal])
+    const onTrace = <S extends z.ZodMiniType<{ traceId: string }>>(
+      schema: S,
+      sig: AbortSignal | undefined,
+      run: (data: z.output<S>, session: IssuedSession) => Promise<RpcHandlerResult>,
+    ): Promise<RpcHandlerResult> | RpcFailureResult => {
+      const p = z.safeParse(schema, payload)
+      return p.success ? withSession(p.data.traceId, sig, session => run(p.data, session)) : badReq()
     }
-
     switch (endpoint) {
       case 'session/open': {
-        const parsed = z.safeParse(channelInputs['session/open'], payload)
-        if (!parsed.success) {
-          return refusal('estela/bad-request', 'invalid request payload')
+        const p = z.safeParse(channelInputs['session/open'], payload)
+        if (!p.success) {
+          return badReq()
         }
-        return handleOpen(parsed.data.sessionId, signal)
+        const opened = await deps.sessions.open(p.data.sessionId, merged())
+        return isDisposed()
+          ? closedRefusal()
+          : opened.ok
+            ? { ok: true, value: { traceId: opened.traceId } }
+            : opened.result
       }
-      case 'trace/view': {
-        const parsed = z.safeParse(channelInputs['trace/view'], payload)
-        if (!parsed.success) {
-          return refusal('estela/bad-request', 'invalid request payload')
-        }
-        return handleTraceView(parsed.data.traceId, parsed.data.sinceTraceId, signal)
-      }
-      case 'trace/event': {
-        const parsed = z.safeParse(channelInputs['trace/event'], payload)
-        if (!parsed.success) {
-          return refusal('estela/bad-request', 'invalid request payload')
-        }
-        return handleTraceEvent(parsed.data.traceId, parsed.data.id)
-      }
-      case 'trace/report': {
-        const parsed = z.safeParse(channelInputs['trace/report'], payload)
-        if (!parsed.success) {
-          return refusal('estela/bad-request', 'invalid request payload')
-        }
-        return handleTraceReport(parsed.data.traceId, parsed.data.locale, signal)
-      }
+      case 'trace/view':
+        return onTrace(channelInputs['trace/view'], signal, async (data, session) => {
+          const opts = { ...(data.sinceTraceId ? { sinceTraceId: data.sinceTraceId } : {}), signal: merged() }
+          const loaded = await deps.store.loadView(data.traceId, opts)
+          const stop = interrupted(signal)
+          if (stop) {
+            return stop
+          }
+          deps.sessions.rememberSourceFiles(session, loaded.watchedFiles, loaded.unavailableLanes)
+          return { ok: true, value: loaded.value }
+        })
+      case 'trace/event':
+        return onTrace(channelInputs['trace/event'], undefined, async (data, session) => {
+          const ev = await deps.store.event(data.traceId, data.id)
+          if (isDisposed()) {
+            return closedRefusal()
+          }
+          const stale = isUnavailableEventPayload(ev)
+            ? await deps.sessions.checkUnavailableEvent(data.traceId, session)
+            : undefined
+          return stale ? (isDisposed() ? closedRefusal() : stale) : { ok: true, value: ev }
+        })
+      case 'trace/report':
+        return onTrace(channelInputs['trace/report'], signal, async data => {
+          const shell = await loadShell().catch(() => undefined)
+          if (shell === undefined) {
+            return isDisposed() ? closedRefusal() : refusal('estela/failed', 'the report template could not be loaded')
+          }
+          return interrupted(signal) ?? { ok: true, value: await deps.store.report(data.traceId, data.locale, shell) }
+        })
       default:
         return refusal('estela/bad-request', 'unknown endpoint')
     }
   }
 
   const handler: RpcHandler = async (endpoint, payload, signal, peer) => {
+    const sig = disposeController.signal
     let onDispose: (() => void) | undefined
-    const disposedPromise = new Promise<RpcHandlerResult>(resolve => {
-      if (disposeController.signal.aborted) {
-        resolve(closedRefusal())
-        return
-      }
-      onDispose = () => resolve(closedRefusal())
-      disposeController.signal.addEventListener('abort', onDispose, { once: true })
-    })
-
-    const work = (async (): Promise<RpcHandlerResult> => {
-      try {
-        return await dispatch(endpoint, payload, signal, peer)
-      } catch {
-        return isDisposed() ? closedRefusal() : refusal('estela/failed', FIXED_FAILURE_MESSAGE)
-      }
-    })()
-    work.catch(() => {})
-
+    const disposedP = sig.aborted
+      ? Promise.resolve(closedRefusal())
+      : new Promise<RpcHandlerResult>(
+          r => ((onDispose = () => r(closedRefusal())), sig.addEventListener('abort', onDispose, { once: true })),
+        )
+    const work = dispatch(endpoint, payload, signal, peer).catch((): RpcHandlerResult =>
+      isDisposed() ? closedRefusal() : failedRefusal(),
+    )
     try {
-      return await Promise.race([work, disposedPromise])
+      return await Promise.race([work, disposedP])
     } finally {
       if (onDispose) {
-        disposeController.signal.removeEventListener('abort', onDispose)
+        sig.removeEventListener('abort', onDispose)
       }
     }
-  }
-
-  function dispose(): void {
-    if (disposed) {
-      return
-    }
-    disposed = true
-    deps.sessions.close()
-    for (const release of activeHolds) {
-      release()
-    }
-    activeHolds.clear()
-    disposeController.abort()
   }
 
   return {
     handler,
-    dispose,
-    activeHoldCount: () => activeHolds.size,
+    dispose() {
+      if (!disposed) {
+        disposed = true
+        deps.sessions.close()
+        disposeController.abort()
+      }
+    },
   }
 }

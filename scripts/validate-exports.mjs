@@ -1,58 +1,32 @@
 #!/usr/bin/env node
-// Acceptance evidence for the ATIF export (scenarios A1 and A2 in docs/development/setup.md): export every
-// registered agent's fixture sessions with the CLI, then validate each output with
-// Harbor's ATIF validator. A manual gate, not part of `pnpm test`: it needs uv and
-// network access for the first `uv run` (Python 3.12 plus the `harbor` package).
-//
-//   node scripts/validate-exports.mjs
-//
-// Exits 1 and prints one line per failed export or validation.
+// Manual acceptance gate (A1/A2): exports fixture sessions to ATIF and validates via Harbor (`uv run`).
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import process from 'node:process'
+import { fileURLToPath } from 'node:url'
 
-const here = dirname(fileURLToPath(import.meta.url))
-const repo = join(here, '..')
-const cli = join(repo, 'apps/cli/bin.mjs')
-const fixtures = join(repo, 'fixtures/sessions')
-const UV_ARGS = [
-  'run',
-  '--python',
-  '3.12',
-  '--with',
-  'harbor',
-  '--quiet',
-  'python',
-  '-m',
-  'harbor.utils.trajectory_validator',
-]
+const repo = join(dirname(fileURLToPath(import.meta.url)), '..')
+const [cli, fixtures] = [join(repo, 'apps/cli/bin.mjs'), join(repo, 'fixtures/sessions')]
+const UV_ARGS = 'run --python 3.12 --with harbor --quiet python -m harbor.utils.trajectory_validator'.split(' ')
+const SESSION_NAME = /^(?:session(?:\.v4)?\.jsonl|session-.*|updates\.jsonl|rollout-.*|opencode\.db)$/
 
-/** Session entry files under one agent's conformance fixtures, relative to `fixtures/sessions`. */
 function sessionFiles(agentRoot, agent, base = '', out = []) {
   for (const name of readdirSync(join(agentRoot, base))) {
-    const path = join(base, name)
-    if (statSync(join(agentRoot, path)).isDirectory()) {
-      sessionFiles(agentRoot, agent, path, out)
-    } else if (
-      name === 'session.jsonl'
-      || name === 'session.v4.jsonl'
-      || name.startsWith('session-')
-      || name === 'updates.jsonl'
-      || name.startsWith('rollout-')
-      || name === 'opencode.db'
-    ) {
-      out.push(join(agent, path))
+    const rel = join(base, name)
+    if (statSync(join(agentRoot, rel)).isDirectory()) {
+      sessionFiles(agentRoot, agent, rel, out)
+    } else if (SESSION_NAME.test(name)) {
+      out.push(join(agent, rel))
     }
   }
   return out
 }
 
-const agents = readdirSync(fixtures).filter(name => !name.startsWith('.'))
-const sessions = agents.flatMap(agent => sessionFiles(join(fixtures, agent), agent))
-
+const sessions = readdirSync(fixtures)
+  .filter(n => !n.startsWith('.'))
+  .flatMap(a => sessionFiles(join(fixtures, a), a))
 const work = mkdtempSync(join(tmpdir(), 'at-validate-'))
 let failed = 0
 try {
@@ -64,15 +38,13 @@ try {
     } catch (error) {
       const expected = session.includes('/unknown-generation/')
         ? 'unknown format generation'
-        : ['grok', 'pi', 'dsh', 'gemini-cli'].some(agent => session.startsWith(agent + '/conformance/unknown-type/'))
+        : ['grok', 'pi', 'dsh', 'gemini-cli'].some(a => session.startsWith(`${a}/conformance/unknown-type/`))
           ? 'No events an ATIF step can come from'
           : undefined
-      const message = String(error.stderr ?? error.message).split('\n')[0]
-      const expectedFailure = expected !== undefined && message.includes(expected)
-      if (!expectedFailure) {
-        failed += 1
-      }
-      process.stdout.write(`${expectedFailure ? 'SKIP' : 'FAIL'}  ${session}: ${message}\n`)
+      const msg = String(error.stderr ?? error.message).split('\n')[0]
+      const ok = expected !== undefined && msg.includes(expected)
+      failed += ok ? 0 : 1
+      process.stdout.write(`${ok ? 'SKIP' : 'FAIL'}  ${session}: ${msg}\n`)
       continue
     }
     try {
@@ -83,9 +55,8 @@ try {
       process.stdout.write(`FAIL  ${session}\n${String(error.stdout ?? '')}${String(error.stderr ?? '')}\n`)
     }
   }
-  process.stdout.write(
-    `\n${failed === 0 ? 'All exports passed' : `${failed} export(s) failed`}: Harbor validator ${UV_ARGS.join(' ')}\n`,
-  )
+  const summary = failed === 0 ? 'All exports passed' : `${failed} export(s) failed`
+  process.stdout.write(`\n${summary}: Harbor validator ${UV_ARGS.join(' ')}\n`)
 } finally {
   rmSync(work, { recursive: true, force: true })
 }

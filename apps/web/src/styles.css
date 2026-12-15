@@ -1,5 +1,4 @@
 @import "tailwindcss";
-@import "tw-animate-css";
 /* Bundled fonts, no network (the report opens from file://). Only the weights the design uses. */
 @import "@fontsource/instrument-sans/latin-400.css";
 @import "@fontsource/instrument-sans/latin-500.css";

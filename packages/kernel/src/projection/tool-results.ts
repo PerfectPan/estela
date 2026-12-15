@@ -1,55 +1,45 @@
-import type { EventOf, Trace } from '@rivus/estela-schema'
+import type { EventOf, Trace } from '../schema/index.ts'
 import { laneOf, mainAgentId } from '../trace/lanes.ts'
 
 type Call = EventOf<'tool_call'>
 type Result = EventOf<'tool_result'>
+type Pending = { kind: 'single'; call: Call } | { kind: 'ambiguous'; count: number }
 
-interface Pending {
-  call: Call | undefined
-  count: number
-}
-
-/** Pair in log order, by lane and complete call id. Each event belongs to at most one pair. */
 export function pairToolResults(trace: Trace) {
-  const main = mainAgentId(trace)
-  const pending = new Map<string, Map<string, Pending>>()
-  const byCall = new Map<Call, Result>()
+  const [main, pending, byCall] = [mainAgentId(trace), new Map<string, Map<string, Pending>>(), new Map<Call, Result>()]
   const unpaired: Result[] = []
-  for (const event of trace.events) {
-    if (event.kind !== 'tool_call' && event.kind !== 'tool_result') {
+  for (const e of trace.events) {
+    if (e.kind !== 'tool_call' && e.kind !== 'tool_result') {
       continue
     }
-    const { callId, $truncated } = event.payload
-    if (!callId.trim() || $truncated?.some(path => path[0] === 'callId')) {
-      if (event.kind === 'tool_result') {
-        unpaired.push(event)
+    const { callId, $truncated } = e.payload
+    if (!callId.trim() || $truncated?.some(p => p[0] === 'callId')) {
+      if (e.kind === 'tool_result') {
+        unpaired.push(e)
       }
       continue
     }
-    const lane = laneOf(event, main)
+    const lane = laneOf(e, main)
     const calls = pending.get(lane) ?? new Map<string, Pending>()
     const open = calls.get(callId)
-    if (event.kind === 'tool_call') {
-      // Why: sequential reuse is safe. Overlapping calls with one id cannot be distinguished,
-      // so leave the whole overlapping group unmatched until all its results have passed.
-      if (open) {
-        open.call = undefined
-        open.count += 1
-      } else {
-        calls.set(callId, { call: event, count: 1 })
-        pending.set(lane, calls)
-      }
-    } else if (!open || event.payload.orphan) {
-      unpaired.push(event)
+    if (e.kind === 'tool_call') {
+      // Why: sequential reuse is safe; overlapping calls with one id stay unmatched until all pass.
+      const next: Pending = open
+        ? { kind: 'ambiguous', count: open.kind === 'single' ? 2 : open.count + 1 }
+        : { kind: 'single', call: e }
+      calls.set(callId, next)
+      pending.set(lane, calls)
+    } else if (!open || e.payload.orphan) {
+      unpaired.push(e)
+    } else if (open.kind === 'single') {
+      byCall.set(open.call, e)
+      calls.delete(callId)
     } else {
-      if (open.call) {
-        byCall.set(open.call, event)
-      } else {
-        unpaired.push(event)
-      }
-      open.count -= 1
-      if (!open.count) {
+      unpaired.push(e)
+      if (open.count <= 1) {
         calls.delete(callId)
+      } else {
+        open.count -= 1
       }
     }
   }

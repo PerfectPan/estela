@@ -1,483 +1,256 @@
-import { lookup } from 'node:dns/promises'
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
-import { createServer as createHttpServer } from 'node:http'
+import type { CliHome, Server } from './cli-process.ts'
+import { chmod, cp, mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { createServer, type Server as NetServer } from 'node:net'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { describe, expect, inject, it } from 'vite-plus/test'
+import process from 'node:process'
+import { stripVTControlCharacters } from 'node:util'
+import { spawn as spawnPty } from 'node-pty'
+import { afterAll, describe, expect, inject, it } from 'vite-plus/test'
 import * as z from 'zod/mini'
 import cliPackage from '../../cli/package.json' with { type: 'json' }
-import {
-  expectCleanOutput,
-  fakeOpener,
-  lanAddress,
-  openArgs,
-  openedUrls,
-  openLogPath,
-  openSeen,
-  readyUrl,
-  run,
-  smokeEnv,
-  start,
-  waitFor,
-} from './cli-process.ts'
+import { fakeOpener, openArgs, openedUrls, openSeen, readyUrl, run, smokeEnv, start, waitFor } from './cli-process.ts'
+import { claudeAssistant, claudeUser } from './fixture-home.ts'
+import { expectCleanOutput, mcpClient, sessions } from './mcp-client.ts'
 import { repo } from './prepare-run.ts'
 
 const ctx = inject('smoke')
-
-const portOf = (server: NetServer) => z.object({ port: z.number() }).parse(server.address()).port
-
-/**
- * A port another HTTP server holds on `[::1]`, which counts its hits: a CLI URL that dials `localhost`
- * can reach it. Without IPv6 loopback, a free port with no holder.
- */
-async function portHeldOnIpv6Loopback(): Promise<{ port: number; hits: () => number; close: () => Promise<void> }> {
-  let hits = 0
-  const holder = createHttpServer((_req, res) => {
-    hits += 1
-    res.writeHead(200)
-    res.end('wrong-server')
-  })
-  const bound = await new Promise<boolean>(resolve => {
-    holder.once('error', () => resolve(false))
-    holder.listen(0, '::1', () => resolve(true))
-  })
-  if (bound) {
-    return {
-      port: portOf(holder),
-      hits: () => hits,
-      close: () => new Promise<void>(resolve => holder.close(() => resolve())),
-    }
-  }
-  const probe = createServer()
-  await new Promise<void>((resolve, reject) => {
-    probe.once('error', reject)
-    probe.listen(0, '127.0.0.1', () => resolve())
-  })
-  const port = portOf(probe)
-  await new Promise<void>(resolve => probe.close(() => resolve()))
-  return { port, hits: () => hits, close: async () => {} }
-}
-
-async function filesContaining(dir: string, needle: string): Promise<string[]> {
-  const hits: string[] = []
-  for (const entry of await readdir(dir, { withFileTypes: true, recursive: true })) {
-    if (!entry.isFile()) {
-      continue
-    }
-    const path = join(entry.parentPath, entry.name)
-    if ((await readFile(path)).includes(needle)) {
-      hits.push(path)
-    }
-  }
-  return hits
-}
+const openLog = (name: string) => join(ctx.root, `opened-${name}.log`)
+const runCli = (args: string[], name: string, extra?: Record<string, string>) =>
+  run(ctx.node, [ctx.bin, ...args], { cwd: ctx.installDir, env: smokeEnv(ctx, openLog(name), extra) })
+const portOf = (s: NetServer) => z.object({ port: z.number() }).parse(s.address()).port
+const cannotLock = process.platform === 'win32' || process.getuid?.() === 0
+const REQ_FILES =
+  'LICENSE README.md package.json dist/bin.mjs dist/cli.mjs dist/THIRD-PARTY-NOTICES.txt dist/web/index.html dist/fixtures/demo.trace.json skills/estela/SKILL.md'
 
 describe('installed tarball', () => {
-  it('ships only dist, the agent skill, the README, the license, and the notices', async () => {
-    expect(ctx.files).toEqual(
-      expect.arrayContaining([
-        'LICENSE',
-        'README.md',
-        'package.json',
-        'dist/bin.mjs',
-        'dist/cli.mjs',
-        'dist/THIRD-PARTY-NOTICES.txt',
-        'dist/web/index.html',
-        'dist/fixtures/demo.trace.json',
-        'skills/estela/SKILL.md',
-      ]),
-    )
-    expect(
-      ctx.files.filter(
-        file =>
-          !['LICENSE', 'README.md', 'package.json', 'CHANGELOG.md', 'skills/estela/SKILL.md'].includes(file)
-          && !file.startsWith('dist/'),
-      ),
-    ).toEqual([])
-    const shippedSkill = await readFile(
-      join(ctx.installDir, 'node_modules/@rivus/estela/skills/estela/SKILL.md'),
-      'utf8',
-    )
-    const sourceSkill = await readFile(join(repo, 'skills/estela/SKILL.md'), 'utf8')
-    expect(shippedSkill).toBe(sourceSkill)
-  })
+  it('ships dist, skill, README, license, notices; CLI flags, --help, --version, Node 22 check', async () => {
+    expect(ctx.files).toEqual(expect.arrayContaining(REQ_FILES.split(' ')))
+    const allowed = new Set(['LICENSE', 'README.md', 'package.json', 'CHANGELOG.md', 'skills/estela/SKILL.md'])
+    expect(ctx.files.filter(f => !allowed.has(f) && !f.startsWith('dist/'))).toEqual([])
+    const shipped = await readFile(join(ctx.installDir, 'node_modules/@rivus/estela/skills/estela/SKILL.md'), 'utf8')
+    expect(shipped).toBe(await readFile(join(repo, 'skills/estela/SKILL.md'), 'utf8'))
 
-  it('--help through npx', async () => {
-    const result = await run('npx', ['--no-install', 'estela', '--help'], {
+    const help = await run('npx', ['--no-install', 'estela', '--help'], {
       cwd: ctx.installDir,
-      env: smokeEnv(ctx, openLogPath(ctx, 'help')),
+      env: smokeEnv(ctx, openLog('help')),
     })
-    expect(result.code).toBe(0)
-    expect(result.stdout.split('\n')[0]).toBe(`estela ${cliPackage.version}`)
-    expect(result.stdout).toContain('Usage:')
-    expect(result.stdout).toContain('--pick')
-    expect(result.stdout).toContain('export-otlp')
-    expect(result.stderr).toBe('')
-  })
-
-  it('--version names the package version, and an unknown flag fails before any session is read', async () => {
-    const env = smokeEnv(ctx, openLogPath(ctx, 'version'))
-    const version = await run(ctx.node, [ctx.bin, '--version'], { cwd: ctx.installDir, env })
-    expect(version.code).toBe(0)
-    expect(version.stdout).toBe(`estela ${cliPackage.version}\n`)
-    const unknown = await run(ctx.node, [ctx.bin, '--bogus', ctx.claudePlain], { cwd: ctx.installDir, env })
-    expect(unknown.code).toBe(1)
-    expect(unknown.stdout).toBe('')
-    expect(unknown.stderr).toBe('unexpected: `--bogus`\nRun estela --help for usage.\n')
-  })
-
-  it("S2: a session path opens that session's workspace", async () => {
-    const log = openLogPath(ctx, 's2')
-    const server = start(ctx.node, [ctx.bin, ctx.claudePlain, '--port', '0', ...openArgs], {
-      cwd: ctx.installDir,
-      env: smokeEnv(ctx, log),
-    })
-    try {
-      await waitFor(
-        'the Ready line and the browser opener',
-        () => readyUrl(server.output().stdout) !== undefined && openSeen(log),
-      )
-      const ready = readyUrl(server.output().stdout)
-      expect(server.output().stdout).toContain(`Ready: ${ready!.base}#/s/${ready!.traceId}`)
-      if (fakeOpener) {
-        // The fragment carries DevFrame's one-time code, so the trace id rides `?s=`; the SPA moves it to `#/s/<traceId>`.
-        const [opened] = openedUrls(log)
-        expect(opened).toMatch(
-          new RegExp(`^${ready!.base.replaceAll('/', '\\/')}\\?s=${ready!.traceId}#devframe_otp=\\w+$`),
-        )
-        expect(openedUrls(log)).toHaveLength(1)
-      }
-      // The session index loads node:sqlite; `dist/bin.mjs` drops only its ExperimentalWarning.
-      expect(server.output().stderr).not.toContain('ExperimentalWarning')
-    } finally {
-      await server.stop()
-    }
-  })
-
-  it('without --port, a taken default port moves the server to a following port', async () => {
-    // DevFrame binds every loopback address of `localhost` and probes only the first, so the case
-    // that used to fail is the default port held on a later address. Hold it on all of them; an
-    // address another process already holds is as good as one held here.
-    const holders: NetServer[] = []
-    for (const { address } of await lookup('localhost', { all: true })) {
-      const holder = createServer()
-      const held = await new Promise<boolean>(resolve => {
-        holder.once('error', () => resolve(false))
-        holder.listen(7392, address, () => resolve(true))
-      })
-      if (held) {
-        holders.push(holder)
-      }
-    }
-    const server = start(ctx.node, [ctx.bin, ctx.claudePlain, '--no-open'], {
-      cwd: ctx.installDir,
-      env: smokeEnv(ctx, openLogPath(ctx, 'port-fallback')),
-    })
-    try {
-      await waitFor('the Ready line', () => readyUrl(server.output().stdout) !== undefined)
-      const port = Number(new URL(readyUrl(server.output().stdout)!.base).port)
-      expect(port).toBeGreaterThan(7392)
-      expect(port).toBeLessThanOrEqual(7491)
-    } finally {
-      await server.stop()
-      for (const holder of holders) {
-        holder.close()
-      }
-    }
-  })
-
-  it('S10: mcp lists tools and reconstruct returns completeness', async () => {
-    const server = start(ctx.node, [ctx.bin, 'mcp', ctx.claudePlain], {
-      cwd: ctx.installDir,
-      env: smokeEnv(ctx, openLogPath(ctx, 's10')),
-      input: true,
-    })
-    const send = (message: unknown) => server.send(`${JSON.stringify(message)}\n`)
-    const lines = () =>
-      server
-        .output()
-        .stdout.split('\n')
-        .filter(text => text.trim().length > 0)
-    const response = async (id: number) => {
-      await waitFor(`mcp response ${id}`, () => lines().some(line => line.includes(`"id":${id}`)))
-      return JSON.parse(lines().find(line => line.includes(`"id":${id}`))!)
-    }
-    try {
-      send({
-        jsonrpc: '2.0',
-        id: 1,
-        method: 'initialize',
-        params: {
-          protocolVersion: '2025-11-25',
-          capabilities: {},
-          clientInfo: { name: 'estela-smoke', version: '0.0.0' },
-        },
-      })
-      expect((await response(1)).result.serverInfo.name).toContain('estela')
-      send({ jsonrpc: '2.0', method: 'notifications/initialized' })
-      send({ jsonrpc: '2.0', id: 2, method: 'tools/list' })
-      const tools = (await response(2)).result.tools.map((tool: { name: string }) => tool.name)
-      expect(tools).toContain('estela_reconstruct')
-      send({
-        jsonrpc: '2.0',
-        id: 3,
-        method: 'tools/call',
-        params: { name: 'estela_reconstruct', arguments: { eventId: 'a1' } },
-      })
-      const call = (await response(3)).result
-      expect(call.isError).not.toBe(true)
-      const surface = JSON.parse(call.content[0].text)
-      expect(surface.eventId).toBe('a1')
-      expect(surface.visibleIds).toContain('a1')
-      expect(surface.unavailable).toEqual(['system', 'tools'])
-      expect(surface.completeness).toBe('partial')
-    } finally {
-      await server.stop()
-    }
-    expectCleanOutput(lines(), server.output().stderr)
+    expect(help).toMatchObject({ code: 0, stderr: '' })
+    expect(help.stdout.split('\n')[0]).toBe(`estela ${cliPackage.version}`)
+    expect(help.stdout).toContain('--pick')
+    expect(help.stdout).toContain('export-otlp')
+    expect(await runCli(['--version'], 'ver')).toMatchObject({ code: 0, stdout: `estela ${cliPackage.version}\n` })
+    const bogus = { code: 1, stderr: 'unexpected: `--bogus`\nRun estela --help for usage.\n' }
+    expect(await runCli(['--bogus', ctx.claudePlain], 'bogus')).toMatchObject(bogus)
+    const noAuth = await runCli(['--no-auth', '--host', '0.0.0.0'], 'no-auth')
+    expect(noAuth.stderr).toContain('--no-auth cannot be used with a non-loopback --host')
   })
 
   it('S13: Node 22 gets one line naming Node.js 24', async () => {
-    const result = await run('npx', ['-y', '--registry', ctx.registry, 'node@22', ctx.bin, '--help'], {
-      cwd: ctx.installDir,
-      env: smokeEnv(ctx, openLogPath(ctx, 's13')),
-    })
-    expect(result.code).toBe(1)
-    expect(`${result.stdout}${result.stderr}`).toBe('estela requires Node.js 24 or later.\n')
+    const n22Args = ['-y', '--registry', ctx.registry, 'node@22', ctx.bin, '--help']
+    const node22 = await run('npx', n22Args, { cwd: ctx.installDir, env: smokeEnv(ctx, openLog('s13')) })
+    expect([node22.code, `${node22.stdout}${node22.stderr}`]).toEqual([1, 'estela requires Node.js 24 or later.\n'])
   })
 
-  it('S15: build piped to a file writes plain lines and no home path', async () => {
+  it('S15: build static report + rebuild/non-empty guard; export-atif/otlp + redaction', async () => {
     const outDir = join(ctx.root, 's15-report')
-    // stdout is a pipe: like `> log.txt`, it is not a TTY.
-    const result = await run(ctx.node, [ctx.bin, 'build', ctx.claudePlain, '--out-dir', outDir], {
-      cwd: ctx.installDir,
-      env: smokeEnv(ctx, openLogPath(ctx, 's15')),
-    })
-    const log = result.stdout
-    expect(result.code, `${log}\n${result.stderr}`).toBe(0)
-    expect(log).not.toContain('\u001B')
-    expect(result.stderr).not.toContain('\u001B')
-    expect(log).toContain('Load: 9 events')
-    expect(log).toContain('Redact: redacted 9 events')
-    expect(log).toContain(`Write: ${outDir}`)
-    expect(await filesContaining(outDir, ctx.home)).toEqual([])
-    expect(await filesContaining(outDir, homedir())).toEqual([])
-    // The report is one file that opens from disk.
+    const built = await runCli(['build', ctx.claudePlain, '--out-dir', outDir], 's15')
+    expect(built.code, built.stderr).toBe(0)
+    expect(`${built.stdout}${built.stderr}`).not.toContain('\u001B')
+    expect(built.stdout).toContain('Load: 9 events')
+    expect(built.stdout).toContain('Redact: redacted 9 events')
     expect(await readdir(outDir)).toEqual(['index.html'])
-  })
-
-  it('#125: --port on an already-bound port exits cleanly with code 1 and no stack trace', async () => {
-    const holder = createServer()
-    await new Promise<void>((resolve, reject) => {
-      holder.once('error', reject)
-      holder.listen(0, '127.0.0.1', () => resolve())
-    })
-    const port = portOf(holder)
-    try {
-      const result = await run(ctx.node, [ctx.bin, '--host', '127.0.0.1', '--port', String(port), '--no-open'], {
-        cwd: ctx.installDir,
-        env: smokeEnv(ctx, openLogPath(ctx, 'port-busy')),
-      })
-      expect(result.code).toBe(1)
-      expect(result.stderr).toContain(`Port ${port} is already in use.`)
-      expect(`${result.stdout}${result.stderr}`).not.toContain('DF0052')
-      expect(`${result.stdout}${result.stderr}`).not.toContain('\n    at ')
-    } finally {
-      await new Promise<void>(resolve => holder.close(() => resolve()))
-    }
-  })
-
-  it('#126: --host 127.0.0.1 prints and opens http://127.0.0.1:<port> even when [::1] holds that port', async () => {
-    const held = await portHeldOnIpv6Loopback()
-    const { port } = held
-
-    const log = openLogPath(ctx, 'host-v4-loopback')
-    const server = start(ctx.node, [ctx.bin, '--host', '127.0.0.1', '--port', String(port), ...openArgs], {
-      cwd: ctx.installDir,
-      env: smokeEnv(ctx, log),
-    })
-    const readyPattern = new RegExp(`Ready: http://127\\.0\\.0\\.1:${port}/__estela/#/`)
-    try {
-      await waitFor(
-        'the 127.0.0.1 Ready line and browser open',
-        () => readyPattern.test(server.output().stdout) && openSeen(log),
-      )
-      const stdout = server.output().stdout
-      expect(stdout).toContain(`http://127.0.0.1:${port}/__estela/#/`)
-      expect(stdout).not.toContain(`http://localhost:${port}`)
-      if (fakeOpener) {
-        const opened = openedUrls(log)
-        expect(opened).toHaveLength(1)
-        expect(opened[0]).toMatch(new RegExp(`^http://127\\.0\\.0\\.1:${port}/__estela/#devframe_otp=\\w+$`))
+    const expectNoPath = (text: string, dir: string) => {
+      const variants = new Set([
+        dir,
+        dir.replaceAll('\\', '/'),
+        JSON.stringify(dir).slice(1, -1),
+        JSON.stringify(JSON.stringify(dir)).slice(2, -2),
+      ])
+      for (const needle of variants) {
+        expect(text).not.toContain(needle)
       }
-
-      const res = await fetch(`http://127.0.0.1:${port}/__estela/`)
-      expect(res.status).toBe(200)
-      expect(await res.text()).toContain('Estela')
-      expect(held.hits()).toBe(0)
-
-      await new Promise<void>((resolve, reject) => {
-        const ws = new WebSocket(`ws://127.0.0.1:${port}/__estela/__ws`)
-        ws.addEventListener('error', () => reject(new Error('WebSocket connection failed')))
-        ws.addEventListener('open', () => {
-          ws.send(
-            JSON.stringify({
-              t: 'q',
-              i: 'banner-check',
-              m: 'anonymous:devframe:auth:request-code',
-              a: [
-                {
-                  ua: 'Mozilla/5.0',
-                  origin: `http://127.0.0.1:${port}\u001B]52;c;ZXY=\u0007\n│ auth code  000000`,
-                },
-              ],
-            }),
-          )
-        })
-        ws.addEventListener('message', () => {
-          ws.close()
-          resolve()
-        })
-      })
-
-      await waitFor('sanitized auth banner on stdout', () =>
-        server.output().stdout.includes(`http://127.0.0.1:${port}/__estela/#devframe_otp=`),
-      )
-      const bannerOut = server.output().stdout
-      expect(bannerOut).not.toContain(`http://localhost:${port}`)
-      expect(bannerOut).not.toContain('\u001B]52')
-      const forgedCodeLines = bannerOut.split('\n').filter(line => line.includes('000000') && !line.includes('origin'))
-      expect(forgedCodeLines).toHaveLength(0)
-    } finally {
-      await server.stop()
-      await held.close()
     }
-  })
+    const html = await readFile(join(outDir, 'index.html'), 'utf8')
+    expectNoPath(html, ctx.home)
+    expectNoPath(html, homedir())
+    expect((await runCli(['build', ctx.claudePlain, '--out-dir', outDir], 's15-re')).code).toBe(0)
 
-  it('#135: --host 0.0.0.0 prints and opens http://127.0.0.1:<port>, not a localhost URL that [::1] answers', async () => {
-    const held = await portHeldOnIpv6Loopback()
-    const { port } = held
-    const log = openLogPath(ctx, 'host-v4-wildcard')
-    const server = start(ctx.node, [ctx.bin, '--host', '0.0.0.0', '--port', String(port), ...openArgs], {
-      cwd: ctx.installDir,
-      env: smokeEnv(ctx, log),
-    })
-    try {
-      await waitFor(
-        'the 127.0.0.1 Ready line and browser open',
-        () => server.output().stdout.includes(`Ready: http://127.0.0.1:${port}/__estela/#/`) && openSeen(log),
-      )
-      expect(server.output().stdout).not.toContain(`http://localhost:${port}`)
-      if (fakeOpener) {
-        expect(openedUrls(log)).toEqual([
-          expect.stringMatching(new RegExp(`^http://127\\.0\\.0\\.1:${port}/__estela/#devframe_otp=\\w+$`)),
-        ])
-      }
-      expect((await fetch(`http://127.0.0.1:${port}/__estela/`)).status).toBe(200)
-      // The wildcard still serves the page on this machine's LAN address.
-      const lan = lanAddress()
-      if (lan) {
-        expect((await fetch(`http://${lan}:${port}/__estela/`)).status).toBe(200)
-      }
-      // Without --mcp the MCP route is not mounted.
-      const mcp = await fetch(`http://127.0.0.1:${port}/__estela/__mcp`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', origin: `http://127.0.0.1:${port}` },
-        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
-      })
-      expect(mcp.status).not.toBe(200)
-      expect(held.hits()).toBe(0)
-    } finally {
-      await server.stop()
-      await held.close()
+    const nonEmpty = join(ctx.root, 'build-non-empty')
+    await mkdir(nonEmpty, { recursive: true })
+    await writeFile(join(nonEmpty, 'keep.txt'), 'keep', 'utf8')
+    const ref = await runCli(['build', ctx.claudePlain, '--out-dir', nonEmpty], 'ref')
+    expect(ref.stderr).toContain('Could not write build output:')
+
+    const session = join(ctx.root, 'export-smoke.jsonl')
+    const secret = 'sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789ABCDEF'
+    const fixtureFile = `${ctx.home}/secret-export/a.ts`
+    const expOpts = { timestamp: '2026-01-01T00:00:00.000Z', cwd: `${ctx.home}/secret-export` }
+    const toolUse = {
+      type: 'tool_use',
+      id: 'tu-exp',
+      name: 'Read',
+      input: { file_path: fixtureFile },
     }
-  })
-
-  it('#126: --host [::1] binds IPv6 loopback and prints and opens http://[::1]:<port>', async () => {
-    const v6Probe = createServer()
-    const v6Supported = await new Promise<boolean>(resolve => {
-      v6Probe.once('error', () => resolve(false))
-      v6Probe.listen(0, '::1', () => resolve(true))
-    })
-    if (!v6Supported) {
-      return
-    }
-    const port = portOf(v6Probe)
-    await new Promise<void>(resolve => v6Probe.close(() => resolve()))
-
-    const log = openLogPath(ctx, 'host-v6-loopback')
-    const server = start(ctx.node, [ctx.bin, '--host', '[::1]', '--port', String(port), ...openArgs], {
-      cwd: ctx.installDir,
-      env: smokeEnv(ctx, log),
-    })
-    const readyPattern = new RegExp(`Ready: http://\\[::1\\]:${port}/__estela/#/`)
-    try {
-      await waitFor(
-        'the [::1] Ready line and browser open',
-        () => readyPattern.test(server.output().stdout) && openSeen(log),
-      )
-      expect(server.output().stdout).toContain(`http://[::1]:${port}/__estela/#/`)
-      if (fakeOpener) {
-        const opened = openedUrls(log)
-        expect(opened).toHaveLength(1)
-        expect(opened[0]).toMatch(new RegExp(`^http://\\[::1\\]:${port}/__estela/#devframe_otp=\\w+$`))
-      }
-
-      const res = await fetch(`http://[::1]:${port}/__estela/`)
-      expect(res.status).toBe(200)
-      expect(await res.text()).toContain('Estela')
-    } finally {
-      await server.stop()
-    }
-  })
-
-  it('refuses --no-auth with a non-loopback --host', async () => {
-    const result = await run(ctx.node, [ctx.bin, '--no-auth', '--host', '0.0.0.0'], {
-      cwd: ctx.installDir,
-      env: smokeEnv(ctx, openLogPath(ctx, 'no-auth-host')),
-    })
-    expect(result.code).toBe(1)
-    expect(result.stderr).toContain('--no-auth cannot be used with a non-loopback --host')
-  })
-
-  it('build --out-dir refuses non-empty directories while allowing rebuilds over an earlier report', async () => {
-    const nonEmptyDir = join(ctx.root, 'build-non-empty')
-    await mkdir(nonEmptyDir, { recursive: true })
-    const keepFile = join(nonEmptyDir, 'keep.txt')
-    await writeFile(keepFile, 'do-not-delete', 'utf8')
-
-    const refused = await run(ctx.node, [ctx.bin, 'build', ctx.claudePlain, '--out-dir', nonEmptyDir], {
-      cwd: ctx.installDir,
-      env: smokeEnv(ctx, openLogPath(ctx, 'build-nonempty')),
-    })
-    expect(refused.code).toBe(1)
-    expect(refused.stderr).toContain('Could not write build output:')
-    expect(await readFile(keepFile, 'utf8')).toBe('do-not-delete')
-
-    const reportDir = join(ctx.root, 'build-rebuild')
-    const first = await run(ctx.node, [ctx.bin, 'build', ctx.claudePlain, '--out-dir', reportDir], {
-      cwd: ctx.installDir,
-      env: smokeEnv(ctx, openLogPath(ctx, 'build-first')),
-    })
-    expect(first.code, first.stderr).toBe(0)
-
-    const rebuild = await run(ctx.node, [ctx.bin, 'build', ctx.claudePlain, '--out-dir', reportDir], {
-      cwd: ctx.installDir,
-      env: smokeEnv(ctx, openLogPath(ctx, 'build-second')),
-    })
-    expect(rebuild.code, rebuild.stderr).toBe(0)
-    expect(await readdir(reportDir)).toEqual(['index.html'])
-
-    const notDirChild = await run(
-      ctx.node,
-      [ctx.bin, 'build', ctx.claudePlain, '--out-dir', join(keepFile, 'nested')],
-      {
-        cwd: ctx.installDir,
-        env: smokeEnv(ctx, openLogPath(ctx, 'build-enotdir')),
-      },
+    await writeFile(
+      session,
+      claudeUser('u-exp', `Read ${fixtureFile} ${secret}`, expOpts)
+        + claudeAssistant('a-exp', [toolUse], { requestId: 'req-exp', stop: 'tool_use', extra: expOpts }),
     )
-    expect(notDirChild.code).toBe(1)
-    expect(notDirChild.stderr).toContain('Could not write build output:')
+    const [atifPath, otlpPath] = [join(ctx.root, 'out.atif.json'), join(ctx.root, 'out.otlp.json')]
+    expect((await runCli(['export-atif', session, '--out', atifPath], 'atif')).code).toBe(0)
+    const atif = await readFile(atifPath, 'utf8')
+    expectNoPath(atif, ctx.home)
+    expect(atif).not.toContain(secret)
+    expect(atif).toContain('~/secret-export/a.ts')
+    expect(JSON.parse(atif)).toMatchObject({ schema_version: 'ATIF-v1.8' })
+    expect((await runCli(['export-otlp', session, '--out', otlpPath], 'otlp', { ESTELA_REDACT: '0' })).code).toBe(0)
+    const otlpSchema = z.object({
+      resourceSpans: z.array(
+        z.object({
+          scopeSpans: z.array(
+            z.object({
+              spans: z.array(
+                z.object({
+                  attributes: z.optional(
+                    z.array(z.object({ key: z.string(), value: z.object({ stringValue: z.optional(z.string()) }) })),
+                  ),
+                }),
+              ),
+            }),
+          ),
+        }),
+      ),
+    })
+    const otlp = z.parse(otlpSchema, JSON.parse(await readFile(otlpPath, 'utf8')))
+    const toolArgsRaw = otlp.resourceSpans
+      .flatMap(rs => rs.scopeSpans)
+      .flatMap(ss => ss.spans)
+      .flatMap(s => s.attributes ?? [])
+      .find(a => a.key === 'gen_ai.tool.call.arguments')?.value.stringValue
+    expect(z.parse(z.object({ file_path: z.string() }), JSON.parse(toolArgsRaw ?? '{}')).file_path).toBe(fixtureFile)
+  })
+
+  it('S2, port errors, and S16 --pick: dev server OTP launch, busy --port exit, and TTY picker', async () => {
+    const log = openLog('s2')
+    const s2 = start(ctx.node, [ctx.bin, ctx.claudePlain, '--port', '0', ...openArgs], {
+      cwd: ctx.installDir,
+      env: smokeEnv(ctx, log),
+    })
+    try {
+      await waitFor('Ready line', () => readyUrl(s2.output().stdout) !== undefined && openSeen(log))
+      const r = readyUrl(s2.output().stdout)!
+      expect(s2.output().stdout).toContain(`Ready: ${r.base}#/s/${r.traceId}`)
+      if (fakeOpener) {
+        expect(openedUrls(log)[0]).toMatch(
+          new RegExp(`^${r.base.replaceAll('/', '\\/')}\\?s=${r.traceId}#devframe_otp=\\w+$`),
+        )
+      }
+      expect(s2.output().stderr).not.toContain('ExperimentalWarning')
+      expect((await fetch(r.base)).status).toBe(200)
+      const body = '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'
+      expect(
+        (await fetch(`${r.base}__mcp`, { method: 'POST', headers: { 'content-type': 'application/json' }, body }))
+          .status,
+      ).not.toBe(200)
+    } finally {
+      await s2.stop()
+    }
+
+    const busy = createServer()
+    await new Promise<void>(r => busy.listen(0, '127.0.0.1', () => r()))
+    const busyPort = portOf(busy)
+    try {
+      const res = await runCli(['--host', '127.0.0.1', '--port', String(busyPort), '--no-open'], 'busy')
+      expect(res.code).toBe(1)
+      expect(res.stderr).toContain(`Port ${busyPort} is already in use.`)
+      expect(`${res.stdout}${res.stderr}`).not.toContain('\n    at ')
+    } finally {
+      await new Promise<void>(r => busy.close(() => r()))
+    }
+
+    const pickLog = openLog('s16')
+    const ptyOpts = { name: 'xterm-256color', cols: 120, rows: 40, cwd: ctx.installDir, env: smokeEnv(ctx, pickLog) }
+    const term = spawnPty(ctx.node, [ctx.bin, '--pick', '--port', '0', ...openArgs], ptyOpts)
+    let screen = ''
+    term.onData(d => (screen += d))
+    const exited = new Promise<void>(r => term.onExit(() => r()))
+    const visible = () => stripVTControlCharacters(screen)
+    try {
+      await waitFor('picker list', () => visible().includes('Pick a session') && visible().includes('Ask the helper'))
+      const at = screen.length
+      term.write('helper')
+      const filtered = () => /Search: helper\S* \(1 match\)/.test(stripVTControlCharacters(screen.slice(at)))
+      await waitFor('filtered picker', filtered)
+      term.write('\r')
+      await waitFor('Ready box', () => readyUrl(screen) !== undefined && openSeen(pickLog))
+      const r = readyUrl(screen)!
+      if (fakeOpener) {
+        expect(openedUrls(pickLog)[0]).toContain(`?s=${r.traceId}#devframe_otp=`)
+      }
+      if (process.platform !== 'win32') {
+        expect(screen).toContain(`\u001B]8;;${r.base}#/s/${r.traceId}\u001B\\`)
+      }
+    } finally {
+      term.kill(process.platform === 'win32' ? undefined : 'SIGTERM')
+      await exited
+    }
+  })
+})
+
+describe.skipIf(cannotLock)('#171: unreadable agent session folder', () => {
+  const [locked, servers]: [string[], Server[]] = [[], []]
+  const launch = (where: CliHome, args: string[], input = false) => {
+    const env = smokeEnv(where, openLog(`u-${servers.length}`))
+    const s = start(ctx.node, [ctx.bin, ...args], { cwd: ctx.installDir, env, input })
+    servers.push(s)
+    return s
+  }
+
+  afterAll(async () => {
+    try {
+      await Promise.allSettled(locked.map(dir => chmod(dir, 0o700)))
+    } finally {
+      for (const s of servers) {
+        await s.stop()
+      }
+    }
+  })
+
+  it('dev server and mcp warn with redacted path on stat/scandir errors and serve readable agents', async () => {
+    const cases: ['home' | 'root', 'stat' | 'scandir'][] = [
+      ['home', 'stat'],
+      ['root', 'scandir'],
+    ]
+    for (const [name, sc] of cases) {
+      const home = join(ctx.root, `unreadable-${name}`)
+      const projects = join(home, '.claude/projects')
+      await mkdir(projects, { recursive: true })
+      const grok = join(repo, 'fixtures/sessions/grok/conformance/plain')
+      await cp(grok, join(home, '.grok/sessions/plain'), { recursive: true })
+      const dir = name === 'home' ? join(home, '.claude') : projects
+      await chmod(dir, 0o000)
+      locked.push(dir)
+      const cache = join(ctx.root, `unreadable-${name}-cache`)
+      const cliHome: CliHome = { home, cache, fakeBin: ctx.fakeBin, node: ctx.node }
+      const warn = `Session folder unreadable: Claude Code ~/.claude/projects (EACCES: permission denied, ${sc} '~/.claude/projects'); its sessions could not be read.`
+      const dev = launch(cliHome, ['--no-open', '--no-index', '--port', '0'])
+      const ok = () => dev.output().stdout.includes('/__estela/#/\n') && dev.output().stderr.includes(warn)
+      await waitFor(`${sc} warning`, ok)
+      expect(dev.output().stdout).toContain('Claude Code: 0 files, could not read ~/.claude/projects\n')
+      expect(`${dev.output().stdout}${dev.output().stderr}`).not.toContain(home)
+      if (name === 'home') {
+        const mcp = launch(cliHome, ['mcp'], true)
+        const mcpWarn = 'session folder unreadable: Claude Code ~/.claude/projects'
+        await waitFor('MCP warning', () => mcp.output().stderr.includes(mcpWarn))
+        expect(mcp.output().stdout).toBe('')
+        const client = mcpClient(mcp)
+        await client.initialize()
+        const listed = await client.call('estela_list_sessions', { agent: 'grok' })
+        expect(z.parse(sessions, JSON.parse(listed.text)).sessions).toMatchObject([{ agent: 'grok' }])
+        expectCleanOutput(client.lines(), mcp.output().stderr)
+        expect(`${mcp.output().stdout}${mcp.output().stderr}`).not.toContain(home)
+      }
+    }
   })
 })

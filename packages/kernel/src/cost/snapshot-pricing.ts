@@ -4,11 +4,7 @@ import { litellmPrices, litellmPricesVersion } from '@rivus/agent-kit/cost/price
 
 let snapshot: TracePricing | undefined
 
-/**
- * The kit's LiteLLM price snapshot as a `TracePricing`, built on first use so a bundle that never prices (rpc)
- * drops the table. Its version is `litellmPricesVersion`: `<date>+<commit>+<digest>`.
- */
+/** Built on first use so bundles that never price drop the LiteLLM table. */
 export function snapshotPricing(): TracePricing {
-  snapshot ??= { pricing: createPricing(litellmPrices), version: litellmPricesVersion }
-  return snapshot
+  return (snapshot ??= { pricing: createPricing(litellmPrices), version: litellmPricesVersion })
 }

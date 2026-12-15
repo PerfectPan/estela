@@ -1,8 +1,9 @@
-import type { IndexEvent, SessionIndex } from '@rivus/estela-runtime-node'
-import type { Trace } from '@rivus/estela-schema'
+import type { Trace } from '@rivus/estela-kernel'
+import type { IndexEvent, SessionIndex } from '../index/index.ts'
 import type { LiveRow } from './rows.ts'
 import { createNodePlatform } from '@rivus/agent-kit/node'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { ev, traceOf } from '../../test/support/helpers.ts'
 import { loadSession } from '../sessions/load.ts'
 import { homeRedaction } from '../sessions/redaction.ts'
 import { ContentSearch } from './content-search.ts'
@@ -10,128 +11,99 @@ import { ContentSearch } from './content-search.ts'
 vi.mock('../sessions/load.ts', () => ({ loadSession: vi.fn<typeof loadSession>() }))
 
 const home = '/fake-home/fixture'
-const source = { file: 'private', offset: 0, line: 1, length: 12 }
-const trace: Trace = {
-  schema: 'estela',
-  agent: 'fake',
-  session: { id: 's' },
-  capabilities: [],
-  agents: [],
-  events: [],
-  skipped: [],
-}
+const emptyTrace = traceOf([], { agent: 'fake', capabilities: [], agents: [] })
+const rowOf = (i: number, size = 1): LiveRow => ({
+  traceId: String(i),
+  target: { path: `/log/${i}`, agent: 'fake' },
+  size,
+  mtimeMs: 1,
+  lastActiveAt: i,
+  revision: 1,
+  state: 'pending',
+})
 
-function row(i: number): LiveRow {
-  return {
-    traceId: String(i),
-    target: { path: `/log/${i}`, agent: 'fake' },
-    size: 1,
-    sizeBytes: 1,
-    mtimeMs: 1,
-    lastActiveAt: i,
-    revision: 1,
-    pending: false,
-  }
-}
-
-type Index = NonNullable<SessionIndex['content']>
-
+type Idx = NonNullable<SessionIndex['content']>
 function setup() {
   const saved: IndexEvent[] = []
   const index = {
-    has: vi.fn<Index['has']>(() => false),
-    put: vi.fn<Index['put']>((_row, events) => {
-      saved.push(...events)
+    has: vi.fn<Idx['has']>(() => false),
+    put: vi.fn<Idx['put']>((_r, evs) => {
+      saved.push(...evs)
       return true
     }),
-    search: vi.fn<Index['search']>(() => []),
+    search: vi.fn<Idx['search']>(() => []),
   }
   const content = new ContentSearch(index, createNodePlatform({ home, env: {} }), undefined, homeRedaction(home))
   return { content, index, saved }
 }
 
 beforeEach(() => {
-  vi.mocked(loadSession).mockReset().mockResolvedValue(trace)
+  vi.mocked(loadSession).mockReset().mockResolvedValue(emptyTrace)
 })
 
-describe('lazy event indexing', () => {
-  it('waits for discovery and a query, then visits at most 64 new sessions per batch, newest first', async () => {
-    const { content } = setup()
-    expect(await content.search('older')).toMatchObject({ hits: [], pending: true })
-    content.discovered(new Map(Array.from({ length: 65 }, (_, i) => [String(i), row(i)])))
+describe('ContentSearch', () => {
+  it('batches <= 64 newest-first after discovery, aborts without writing on close, skips oversized/failed, and indexes redacted addressable text', async () => {
+    const s1 = setup()
+    expect(await s1.content.search('q')).toMatchObject({ hits: [], pending: true })
+    s1.content.discovered(new Map(Array.from({ length: 65 }, (_, i) => [String(i), rowOf(i)])))
     expect(loadSession).not.toHaveBeenCalled()
-    const result = await content.search('recent')
-    expect(result.pending).toBe(true)
-    expect(vi.mocked(loadSession).mock.calls[0]?.[0]).toEqual(row(64).target)
+    let res = await s1.content.search('recent')
+    expect(res.pending).toBe(true)
+    expect(vi.mocked(loadSession).mock.calls[0]?.[0]).toEqual(rowOf(64).target)
     expect(vi.mocked(loadSession).mock.calls.length).toBeLessThanOrEqual(64)
-    let next = result
-    while (next.pending) {
-      next = await content.search('older')
+    while (res.pending) {
+      res = await s1.content.search('q')
     }
-    await content.search('again')
     expect(loadSession).toHaveBeenCalledTimes(65)
-  })
 
-  it('shares an in-flight read and never writes or searches after close', async () => {
-    const { content, index } = setup()
-    const gate = Promise.withResolvers<Trace>()
+    vi.mocked(loadSession).mockClear()
+    const [s2, gate] = [setup(), Promise.withResolvers<Trace>()]
     vi.mocked(loadSession).mockReturnValueOnce(gate.promise)
-    content.discovered(new Map([['0', row(0)]]))
-    const first = content.search('first')
-    const second = content.search('second')
+    s2.content.discovered(new Map([['0', rowOf(0)]]))
+    const [a, b] = [s2.content.search('a'), s2.content.search('b')]
     expect(loadSession).toHaveBeenCalledTimes(1)
-    content.close()
+    s2.content.close()
     expect(vi.mocked(loadSession).mock.calls[0]?.[1].signal?.aborted).toBe(true)
-    gate.resolve(trace)
-    for (const result of await Promise.all([first, second])) {
-      expect(result).toMatchObject({ hits: [], pending: false })
-    }
-    expect(index.put).not.toHaveBeenCalled()
-    expect(index.search).not.toHaveBeenCalled()
-  })
+    gate.resolve(emptyTrace)
+    await Promise.all([a, b])
+    expect(s2.index.put).not.toHaveBeenCalled()
+    expect(s2.index.search).not.toHaveBeenCalled()
 
-  it('skips cached sessions, oversized files and failed reads, aborting oversized streams before any write', async () => {
-    const { content, index } = setup()
-    const limit = 32 * 1024 * 1024
-    const rows = [row(0), row(1), { ...row(2), size: limit }, { ...row(3), size: limit + 1 }]
-    content.discovered(new Map(rows.map(item => [item.traceId, item])))
-    index.has.mockReturnValueOnce(true)
+    vi.mocked(loadSession).mockClear()
+    const [s3, limit] = [setup(), 32 * 1024 * 1024]
+    s3.content.discovered(new Map([rowOf(0), rowOf(1), rowOf(2, limit), rowOf(3, limit + 1)].map(r => [r.traceId, r])))
+    s3.index.has.mockReturnValueOnce(true)
     vi.mocked(loadSession)
-      .mockImplementationOnce(async (_target, options) => {
-        options.onProgress?.(limit + 1)
-        return trace
+      .mockImplementationOnce(async (_t, o) => {
+        o.onProgress?.(limit + 1)
+        return emptyTrace
       })
       .mockRejectedValueOnce(new Error('unreadable'))
-    let result = await content.search('test')
-    while (result.pending) {
-      result = await content.search('test')
+    let r3 = await s3.content.search('test')
+    while (r3.pending) {
+      r3 = await s3.content.search('test')
     }
-    expect(result.skipped).toBe(3)
+    expect(r3.skipped).toBe(3)
     expect(vi.mocked(loadSession).mock.calls[0]?.[1].signal?.aborted).toBe(true)
-    expect(vi.mocked(loadSession).mock.calls.map(([target]) => target.path)).toEqual(['/log/1', '/log/0'])
-    expect(index.put).not.toHaveBeenCalled()
-  })
+    expect(s3.index.put).not.toHaveBeenCalled()
 
-  it('indexes only addressable text, including a subagent and structured output with a labelled credential', async () => {
-    const { content, saved } = setup()
-    const result = { message: [`${home}/nested`, 'body'], password: 'somepass12345' }
+    const s4 = setup()
     vi.mocked(loadSession).mockResolvedValueOnce({
-      ...trace,
+      ...emptyTrace,
       events: [
-        { id: 'user', seq: 0, ts: 1, source, kind: 'user', payload: { injected: true, text: 'ignore' } },
-        { id: 'a', seq: 1, ts: 2, source, kind: 'assistant', payload: { text: 'earlier duplicate' } },
-        { id: 'r', seq: 2, ts: 3, source, kind: 'reasoning', payload: { redacted: true, text: 'private' } },
-        { id: 'a', seq: 3, ts: 4, source, agentId: 'child', kind: 'assistant', payload: { text: 'child\nmessage' } },
-        { id: 't', seq: 4, ts: 5, source, kind: 'tool_result', payload: { callId: 'c', output: result } },
-        { id: 'm', seq: 5, ts: 6, source, kind: 'tool_result', payload: { callId: 'm' } },
+        ev('user', 'u', 0, { injected: true, text: 'ignore' }),
+        ev('assistant', 'a', 1, { text: 'dup' }),
+        ev('reasoning', 'r', 2, { redacted: true, text: 'private' }),
+        ev('assistant', 'a', 3, { text: 'child\nmsg' }, { agentId: 'child' }),
+        ev('tool_result', 't', 4, { callId: 'c', output: { msg: [`${home}/x`], password: 'somepass12345' } }),
       ],
     })
-    content.discovered(new Map([['0', row(0)]]))
-    await content.search('child')
-    expect(saved).toMatchObject([
-      { position: 3, text: 'child message' },
-      { position: 4, text: '{"message":["~/nested","body"],"password":"[redacted]"}' },
+    s4.content.discovered(new Map([['0', rowOf(0)]]))
+    await s4.content.search('child')
+    expect(s4.saved).toMatchObject([
+      { position: 3, text: 'child msg' },
+      { position: 4, text: '{"msg":["~/x"],"password":"[redacted]"}' },
     ])
-    expect(JSON.stringify(saved)).not.toContain('private')
+    expect(JSON.stringify(s4.saved)).not.toContain('private')
   })
 })

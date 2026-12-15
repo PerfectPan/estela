@@ -1,22 +1,17 @@
 import type {
   ContextSlot,
   ContextSlotName,
+  PromptSlot,
   ReconstructResult,
   Trace,
-  TraceEvent,
   TracePromptSnapshotPayload,
-} from '@rivus/estela-schema'
+} from '../schema/index.ts'
 import { z } from 'zod/mini'
-import { laneOf, mainAgentId } from '../trace/lanes.ts'
-import { promptSnapshot } from '../trace/prompt-snapshot.ts'
+import { laneOf, mainAgentId, promptSnapshot } from '../trace/lanes.ts'
+import { slotEventIds } from '../utils.ts'
 import { reconstruct } from './reconstruct.ts'
 
 type SlotStatus = ContextSlot['status']
-
-/**
- * One slot compared between two requests. `unavailable` when either side's log does not record
- * the slot: nothing is compared, so no event is listed as added or removed.
- */
 export type SlotDiff =
   | { name: ContextSlotName; change: 'unavailable'; before: SlotStatus; after: SlotStatus }
   | {
@@ -24,68 +19,43 @@ export type SlotDiff =
       change: 'compared'
       before: SlotStatus
       after: SlotStatus
-      /** In the slot after, not before; an event can arrive from another slot (a turn that ended moves to messages). */
       added: string[]
-      /** In the slot before, not after. */
       removed: string[]
       unchanged: string[]
     }
-
-/** The system prompt compared by content: the recorded text, or in a view trace the snapshot that holds it. */
 export type SystemDiff = { change: 'unavailable' } | { change: 'same' | 'changed' }
-
-/**
- * The tool list compared by content. On a change, the tool names that entered and left, or
- * `undefined` when a definition on either side carries no name to read.
- */
 export type ToolsDiff =
   | { change: 'unavailable' }
   | { change: 'same' }
-  | { change: 'changed'; added: string[] | undefined; removed: string[] | undefined }
-
-/** Recorded input tokens of each request; the delta only when both are recorded. */
-export interface TokenDiff {
-  before: number | undefined
-  after: number | undefined
-  delta: number | undefined
-}
-
-export interface ContextDiffResult {
+  | { change: 'changed'; names?: { added: string[]; removed: string[] } }
+export type TokenDiff =
+  | { status: 'both'; before: number; after: number; delta: number }
+  | { status: 'incomplete'; before?: number; after?: number }
+export type ContextDiffResult = {
   status: 'compared'
   lane: string
-  /** The earlier of the two events in trace order, whatever order they were passed in. */
   beforeId: string
   afterId: string
-  /** Compaction events on the lane after `beforeId`, up to and including `afterId`. */
   compactionIds: string[]
-  /** Events in a slot after that were in no slot before. */
   entered: string[]
-  /** Events in a slot before that are in no slot after. */
   left: string[]
-  /**
-   * Events a compaction between the two hid (`shadowedBy`): removed at `afterId` and not at
-   * `beforeId`. It includes hidden events that were in no slot at `beforeId`: records outside the slots
-   * (requests, prompt snapshots, hooks), and events that came after `beforeId`; `left` is the part that was.
-   */
   compacted: string[]
   slots: SlotDiff[]
   system: SystemDiff
   tools: ToolsDiff
-  /** From `request.inputTokens` only; never estimated, never split per slot. */
   inputTokens: TokenDiff
 }
-
 export type ContextDiffRejection =
   | { status: 'rejected'; reason: 'event-not-found'; missing: string[] }
-  /** Each lane is its own model conversation, so their event sets have nothing to diff. */
   | { status: 'rejected'; reason: 'different-lanes'; lanes: [string, string] }
-
 export type ContextDiff = ContextDiffResult | ContextDiffRejection
 
-/** The two tool definition shapes the kit's adapters record: `{ name }` and `{ function: { name } }`. */
 const toolNameSchema = z.union([z.object({ name: z.string() }), z.object({ function: z.object({ name: z.string() }) })])
 
-function toolNames(tools: readonly unknown[]): string[] | undefined {
+function toolNames(tools: readonly unknown[] | undefined): string[] | undefined {
+  if (!tools) {
+    return undefined
+  }
   const names: string[] = []
   for (const tool of tools) {
     const parsed = toolNameSchema.safeParse(tool)
@@ -97,180 +67,139 @@ function toolNames(tools: readonly unknown[]): string[] | undefined {
   return names
 }
 
-function slotOf(result: ReconstructResult, name: ContextSlotName): ContextSlot {
-  return result.slots?.find(item => item.name === name) ?? { name, status: 'unavailable', eventIds: [] }
-}
+type Avail = Extract<ReconstructResult, { completeness: 'full' | 'partial' }>
+type Snap = TracePromptSnapshotPayload
+type Held = { id: string; snapshot?: Snap }
+// Known-union narrowing: `reconstruct` always returns all 5 slots in order when available.
+const slotOf = <N extends ContextSlotName>(r: Avail, n: N) =>
+  r.slots.find(i => i.name === n) as Extract<ContextSlot, { name: N }>
 
 function compareSlot(before: ContextSlot, after: ContextSlot): SlotDiff {
   if (before.status === 'unavailable' || after.status === 'unavailable') {
     return { name: before.name, change: 'unavailable', before: before.status, after: after.status }
   }
-  const was = new Set(before.eventIds)
-  const now = new Set(after.eventIds)
+  const [bIds, aIds] = [slotEventIds(before), slotEventIds(after)]
+  const [was, now] = [new Set(bIds), new Set(aIds)]
+  const [added, removed, unchanged] = [
+    aIds.filter(i => !was.has(i)),
+    bIds.filter(i => !now.has(i)),
+    aIds.filter(i => was.has(i)),
+  ]
   return {
     name: before.name,
     change: 'compared',
     before: before.status,
     after: after.status,
-    added: after.eventIds.filter(id => !was.has(id)),
-    removed: before.eventIds.filter(id => !now.has(id)),
-    unchanged: after.eventIds.filter(id => was.has(id)),
+    added,
+    removed,
+    unchanged,
   }
 }
 
-/**
- * The snapshot holding a field's content: a view trace replaces a repeated value with a
- * reference to the first snapshot that has it (`systemPromptSameAs` / `toolsSameAs`), compared
- * on the full value before any cap, so two different holders in a view always differ.
- */
-function holder(
-  byId: ReadonlyMap<string, TraceEvent>,
-  id: string,
-  sameAs: (snapshot: TracePromptSnapshotPayload) => string | undefined,
-): { id: string; snapshot: TracePromptSnapshotPayload | undefined } {
-  const own = byId.get(id)
-  const ownSnapshot = own ? promptSnapshot(own) : undefined
-  const ref = ownSnapshot ? sameAs(ownSnapshot) : undefined
-  if (ref === undefined) {
-    return { id, snapshot: ownSnapshot }
-  }
-  const target = byId.get(ref)
-  return { id: ref, snapshot: target ? promptSnapshot(target) : undefined }
-}
+const isTrunc = (s: Snap | undefined, f: string) => s?.$truncated?.some(p => p[0] === f) ?? false
 
-function truncated(snapshot: TracePromptSnapshotPayload | undefined, field: string): boolean {
-  return snapshot?.$truncated?.some(path => path[0] === field) ?? false
-}
-
-/** Same holder, or (outside a view) equal recorded values; a value the view cut is never called equal by text. */
-function sameContent<T>(
-  a: { id: string; snapshot: TracePromptSnapshotPayload | undefined },
-  b: { id: string; snapshot: TracePromptSnapshotPayload | undefined },
-  field: 'systemPrompt' | 'tools',
-  key: (snapshot: TracePromptSnapshotPayload) => T,
-): boolean {
-  if (a.id === b.id) {
-    return true
-  }
-  if (!a.snapshot || !b.snapshot || truncated(a.snapshot, field) || truncated(b.snapshot, field)) {
-    return false
-  }
-  return key(a.snapshot) === key(b.snapshot)
-}
-
-function compareSystem(byId: ReadonlyMap<string, TraceEvent>, before: ContextSlot, after: ContextSlot): SystemDiff {
-  if (before.status === 'unavailable' || after.status === 'unavailable') {
-    return { change: 'unavailable' }
-  }
-  // Without snapshots both come from the same session or lane field.
-  if (before.recordedBy === undefined || after.recordedBy === undefined) {
-    return { change: before.recordedBy === after.recordedBy ? 'same' : 'changed' }
-  }
-  const sameAs = (snapshot: TracePromptSnapshotPayload) => snapshot.systemPromptSameAs
-  const same = sameContent(
-    holder(byId, before.recordedBy, sameAs),
-    holder(byId, after.recordedBy, sameAs),
-    'systemPrompt',
-    snapshot => snapshot.systemPrompt,
-  )
-  return { change: same ? 'same' : 'changed' }
-}
-
-function toolList(snapshot: TracePromptSnapshotPayload | undefined): readonly unknown[] | undefined {
-  return snapshot?.tools
-}
-
-function compareTools(byId: ReadonlyMap<string, TraceEvent>, before: ContextSlot, after: ContextSlot): ToolsDiff {
-  if (before.status === 'unavailable' || after.status === 'unavailable') {
-    return { change: 'unavailable' }
-  }
-  if (before.recordedBy === undefined || after.recordedBy === undefined) {
-    return before.recordedBy === after.recordedBy
-      ? { change: 'same' }
-      : { change: 'changed', added: undefined, removed: undefined }
-  }
-  const sameAs = (snapshot: TracePromptSnapshotPayload) => snapshot.toolsSameAs
-  const was = holder(byId, before.recordedBy, sameAs)
-  const now = holder(byId, after.recordedBy, sameAs)
-  if (sameContent(was, now, 'tools', snapshot => JSON.stringify(snapshot.tools))) {
-    return { change: 'same' }
-  }
-  const wasTools = toolList(was.snapshot)
-  const nowTools = toolList(now.snapshot)
-  const wasNames = wasTools ? toolNames(wasTools) : undefined
-  const nowNames = nowTools ? toolNames(nowTools) : undefined
-  if (!wasNames || !nowNames) {
-    return { change: 'changed', added: undefined, removed: undefined }
-  }
-  return {
-    change: 'changed',
-    added: nowNames.filter(name => !wasNames.includes(name)),
-    removed: wasNames.filter(name => !nowNames.includes(name)),
-  }
-}
-
-function inputTokensOf(result: ReconstructResult): number | undefined {
-  return result.tokens?.find(group => group.from === 'request.inputTokens')?.tokens
-}
-
-function slotIds(result: ReconstructResult): Set<string> {
-  return new Set((result.slots ?? []).flatMap(item => item.eventIds))
-}
-
-/**
- * What changed in the model-visible context from one event to another on the same lane: both
- * are `reconstruct`ed, so the same rules hold (lane-scoped prefix, `shadowedBy`, prompt
- * snapshots, `unavailable` for what the log does not record). The two ids may come in either
- * order; the result runs from the earlier to the later. Token counts are the recorded input
- * tokens only; nothing is estimated or split per slot. Events on different lanes are rejected:
- * each lane is a separate conversation.
- */
 export function diffContext(trace: Trace, firstId: string, secondId: string): ContextDiff {
-  const position = new Map<string, number>()
-  trace.events.forEach((event, index) => position.set(event.id, index))
-  const missing = [firstId, secondId].filter(id => !position.has(id))
-  if (missing.length > 0) {
+  const pos = new Map(trace.events.map((e, i) => [e.id, i]))
+  const missing = [firstId, secondId].filter(id => !pos.has(id))
+  if (missing.length) {
     return { status: 'rejected', reason: 'event-not-found', missing: [...new Set(missing)] }
   }
-  const [beforeId, afterId] =
-    position.get(firstId)! <= position.get(secondId)! ? [firstId, secondId] : [secondId, firstId]
+  const [beforeId, afterId] = pos.get(firstId)! <= pos.get(secondId)! ? [firstId, secondId] : [secondId, firstId]
   const mainId = mainAgentId(trace)
-  const beforeEvent = trace.events[position.get(beforeId)!]!
-  const afterEvent = trace.events[position.get(afterId)!]!
-  const lane = laneOf(beforeEvent, mainId)
-  const afterLane = laneOf(afterEvent, mainId)
+  const [lane, afterLane] = [
+    laneOf(trace.events[pos.get(beforeId)!]!, mainId),
+    laneOf(trace.events[pos.get(afterId)!]!, mainId),
+  ]
   if (lane !== afterLane) {
     return { status: 'rejected', reason: 'different-lanes', lanes: [lane, afterLane] }
   }
+  const [before, after] = [reconstruct(trace, beforeId), reconstruct(trace, afterId)]
+  if (before.completeness === 'unavailable' || after.completeness === 'unavailable') {
+    return { status: 'rejected', reason: 'event-not-found', missing: [beforeId, afterId] }
+  }
+  const byId = new Map(trace.events.map(e => [e.id, e]))
+  const snapOf = (id: string) => {
+    const e = byId.get(id)
+    return e ? promptSnapshot(e) : undefined
+  }
+  const hold = (id: string, sameAs: (s: Snap) => string | undefined): Held => {
+    const own = snapOf(id)
+    const ref = own ? sameAs(own) : undefined
+    return ref === undefined ? { id, snapshot: own } : { id: ref, snapshot: snapOf(ref) }
+  }
+  const cmpPrompt = (
+    b: PromptSlot,
+    a: PromptSlot,
+    field: 'systemPrompt' | 'tools',
+    sameAs: (s: Snap) => string | undefined,
+    key: (s: Snap) => unknown,
+  ): { change: 'unavailable' | 'same' } | { change: 'changed'; was?: Held; now?: Held } => {
+    if (b.status === 'unavailable' || a.status === 'unavailable') {
+      return { change: 'unavailable' }
+    }
+    if (b.recordedBy === undefined || a.recordedBy === undefined) {
+      return { change: b.recordedBy === a.recordedBy ? 'same' : 'changed' }
+    }
+    const [was, now] = [hold(b.recordedBy, sameAs), hold(a.recordedBy, sameAs)]
+    const eq =
+      was.id === now.id
+      || (Boolean(was.snapshot && now.snapshot)
+        && !isTrunc(was.snapshot, field)
+        && !isTrunc(now.snapshot, field)
+        && key(was.snapshot!) === key(now.snapshot!))
+    return eq ? { change: 'same' } : { change: 'changed', was, now }
+  }
 
-  const before = reconstruct(trace, beforeId)
-  const after = reconstruct(trace, afterId)
-  const byId = new Map(trace.events.map(event => [event.id, event]))
-  const wasIn = slotIds(before)
-  const nowIn = slotIds(after)
-  const removedBefore = new Set(before.removedIds ?? [])
-  const names = (after.slots ?? []).map(item => item.name)
-  const beforeTokens = inputTokensOf(before)
-  const afterTokens = inputTokensOf(after)
+  const [wasIn, nowIn, remBefore] = [
+    new Set(before.slots.flatMap(slotEventIds)),
+    new Set(after.slots.flatMap(slotEventIds)),
+    new Set(before.removedIds),
+  ]
+  const tok = (r: Avail) => r.tokens.find(g => g.from === 'request.inputTokens')?.tokens
+  const [bTok, aTok] = [tok(before), tok(after)]
+  const sys = cmpPrompt(
+    slotOf(before, 'system'),
+    slotOf(after, 'system'),
+    'systemPrompt',
+    s => s.systemPromptSameAs,
+    s => s.systemPrompt,
+  )
+  const td = cmpPrompt(
+    slotOf(before, 'tools'),
+    slotOf(after, 'tools'),
+    'tools',
+    s => s.toolsSameAs,
+    s => JSON.stringify(s.tools),
+  )
+  let tools: ToolsDiff = { change: td.change }
+  if (td.change === 'changed') {
+    const [wn, nn] = [toolNames(td.was?.snapshot?.tools), toolNames(td.now?.snapshot?.tools)]
+    if (wn && nn) {
+      tools = {
+        change: 'changed',
+        names: { added: nn.filter(n => !wn.includes(n)), removed: wn.filter(n => !nn.includes(n)) },
+      }
+    }
+  }
+  const compactionIds = trace.events
+    .slice(pos.get(beforeId)! + 1, pos.get(afterId)! + 1)
+    .filter(e => e.kind === 'compaction' && laneOf(e, mainId) === lane)
+    .map(e => e.id)
   return {
     status: 'compared',
     lane,
     beforeId,
     afterId,
-    compactionIds: trace.events
-      .slice(position.get(beforeId)! + 1, position.get(afterId)! + 1)
-      .filter(event => event.kind === 'compaction' && laneOf(event, mainId) === lane)
-      .map(event => event.id),
+    compactionIds,
     entered: [...nowIn].filter(id => !wasIn.has(id)),
     left: [...wasIn].filter(id => !nowIn.has(id)),
-    compacted: (after.removedIds ?? []).filter(id => !removedBefore.has(id)),
-    slots: names.map(name => compareSlot(slotOf(before, name), slotOf(after, name))),
-    system: compareSystem(byId, slotOf(before, 'system'), slotOf(after, 'system')),
-    tools: compareTools(byId, slotOf(before, 'tools'), slotOf(after, 'tools')),
-    inputTokens: {
-      before: beforeTokens,
-      after: afterTokens,
-      delta: beforeTokens !== undefined && afterTokens !== undefined ? afterTokens - beforeTokens : undefined,
-    },
+    compacted: after.removedIds.filter(id => !remBefore.has(id)),
+    slots: after.slots.map(s => compareSlot(slotOf(before, s.name), s)),
+    system: { change: sys.change },
+    tools,
+    inputTokens:
+      bTok !== undefined && aTok !== undefined
+        ? { status: 'both', before: bTok, after: aTok, delta: aTok - bTok }
+        : { status: 'incomplete', before: bTok, after: aTok },
   }
 }

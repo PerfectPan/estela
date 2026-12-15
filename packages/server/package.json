@@ -6,7 +6,8 @@
   "license": "GPL-3.0-only",
   "exports": {
     ".": "./src/index.ts",
-    "./core": "./src/core/estela-core.ts"
+    "./core": "./src/core/estela-core.ts",
+    "./sqlite-warning": "./src/index/suppress-sqlite-warning.ts"
   },
   "scripts": {
     "build": "tsc --noEmit",
@@ -18,9 +19,6 @@
     "@rivus/agent-kit": "catalog:",
     "@rivus/estela-core": "workspace:*",
     "@rivus/estela-kernel": "workspace:*",
-    "@rivus/estela-rpc": "workspace:*",
-    "@rivus/estela-runtime-node": "workspace:*",
-    "@rivus/estela-schema": "workspace:*",
     "devframe": "catalog:",
     "es-toolkit": "catalog:",
     "zod": "catalog:"

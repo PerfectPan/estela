@@ -1,39 +1,39 @@
-// Every product claim on the page comes from the root README.md and docs/architecture/overview.md; change them
-// together. Commands, flags, paths, and format names stay in English in every locale.
+// Every product claim comes from the root README.md and docs/architecture/overview.md.
+// Commands, flags, paths, and format names stay in English in every locale.
 
 export const en = {
   meta: {
-    title: 'Estela: see what the model saw at every request',
+    title: 'Estela — Local session inspector for coding agents',
     description:
-      'A local viewer for agent sessions. A request timeline, an event ledger, list cost, and the context each request received, rebuilt from the logs on your machine.',
+      'Local viewer for coding agent logs: request timeline, event ledger, per-request context reconstruction, list cost, and session comparison.',
   },
   nav: {
     label: 'Primary',
     skip: 'Skip to content',
-    features: 'Features',
+    features: 'Capabilities',
     demo: 'Demo',
     agents: 'Agents',
     privacy: 'Privacy',
     docs: 'Docs',
     language: 'Language',
     footer: 'Footer',
-    themeToDark: 'Switch to the dark theme',
-    themeToLight: 'Switch to the light theme',
+    themeToDark: 'Switch to dark theme',
+    themeToLight: 'Switch to light theme',
   },
   hero: {
-    eyebrow: 'A local viewer for agent sessions',
+    eyebrow: 'Local session inspector',
     // The space between the two parts belongs to the language: English has one, Chinese none.
-    titleLead: 'See what the model saw ',
+    titleLead: 'What the model saw ',
     titleTail: 'at every request.',
-    lead: 'Estela brings the agent sessions on your machine into one local interface: a request timeline, an event ledger, and token counts for each session, and for each request the context the model received.',
-    copy: 'Copy the command',
+    lead: 'Request timeline, event ledger, token counts, list cost, and per-request context reconstruction across 18 coding agents.',
+    copy: 'Copy command',
     copied: 'Copied',
-    demo: 'Open the live demo',
-    source: 'Source on GitHub',
-    facts: ['Node.js 24 or later', 'Binds localhost by default', 'Reads logs, never writes them', 'GPL-3.0-only'],
+    demo: 'Live demo',
+    source: 'GitHub',
+    facts: ['Node.js 24+', 'localhost only', 'Read-only logs', 'GPL-3.0-only'],
     scene: {
       label:
-        'A session drawn as Estela draws it: one bar per request, its height the input tokens. The context grows, a compaction cuts it, and two subagent lanes branch off the main lane.',
+        'Session timeline: one bar per request sized by input tokens, a dashed compaction boundary, and two subagent lanes branching off the main lane.',
       sample: 'Sample session',
       context: 'Input tokens per request',
       compaction: 'Compaction',
@@ -42,77 +42,69 @@ export const en = {
     },
   },
   answers: {
-    eyebrow: 'What it answers',
-    title: 'A log tells you what happened. Estela shows what the model was working with.',
+    eyebrow: 'Capabilities',
+    title: 'Eight views over canonical session events.',
     items: [
       {
         id: 'saw',
-        question: 'What did the model see at this request?',
-        answer:
-          'Pick any request and Estela rebuilds the context it received: system prompt, tools, messages, and the events a compaction removed, with the token counts the agent recorded. A slot the log never recorded is marked unavailable. Nothing is estimated.',
+        title: 'Context reconstruction',
+        body: 'System prompt, tool schemas, visible messages, and compaction-hidden events for any request. Unrecorded slots stay unavailable; nothing is estimated.',
       },
       {
         id: 'search',
-        question: 'How do I find the session?',
-        answer:
-          'The session browser lists every session on this machine, newest first. Filter by agent, project, and flag, or search titles, your prompts, replies, recorded reasoning, and tool results. Open a content match at the event that contains it.',
+        title: 'Session browser and search',
+        body: 'Local sessions ordered by recency with filters for agent, project, and flags. Full-text search across titles, prompts, replies, reasoning, and tool results.',
       },
       {
         id: 'find',
-        question: 'How do I find a line inside a session?',
-        answer:
-          'Press / to search the loaded events across turns and subagents. Matches are marked on the timeline, and Enter and Shift+Enter jump between them. It also works offline in a report and inside the dsh plugin.',
+        title: 'In-session find',
+        body: 'Press / to search loaded turns and subagents. Matches appear on the timeline and work offline in reports and the dsh plugin.',
       },
       {
         id: 'compaction',
-        question: 'What did the compaction remove?',
-        answer:
-          'A compaction is a dashed rule with the token count before and after. Model saw lists the events it dropped, and Compare puts two requests side by side: what entered, what a compaction hid, and whether the system prompt or tools changed.',
+        title: 'Compaction boundaries and context diff',
+        body: 'Dashed timeline rules with pre/post token counts, hidden-event lists, and side-by-side diffs of system prompts, tools, and messages between two requests.',
       },
       {
         id: 'tokens',
-        question: 'Where did the tokens and the money go?',
-        answer:
-          'The timeline draws one bar per request, its height the input tokens, with markers for prompts, failed tool calls, and compactions. Each request, turn, subagent, and session shows the list price of its recorded tokens and its cache shares; a partial sum says how many requests it leaves out, and a request the log cannot price is marked unavailable.',
+        title: 'Token timeline and list cost',
+        body: 'Per-request input bars with prompt, failure, and compaction markers, plus LiteLLM snapshot list prices and cache shares. Unpriced requests are named, never zeroed.',
       },
       {
         id: 'bottlenecks',
-        question: 'Which tool is slow or failing?',
-        answer:
-          'The Bottlenecks panel ranks tools by calls, failures, elapsed time, or visible output size. Jump to a failed result, the slowest call, or the request with the highest list cost, token count, or duration.',
+        title: 'Tool and request bottlenecks',
+        body: 'Tools ranked by call count, failures, elapsed time, and visible output bytes, with direct jumps to failed results and peak requests.',
       },
       {
         id: 'compare',
-        question: 'How do two runs differ?',
-        answer:
-          'Pick two runs in the local viewer to see how list cost, tokens, time, and tool failures changed. Compare request peaks and main-agent input growth around compactions.',
+        title: 'Session comparison',
+        body: 'Side-by-side deltas for list cost, tokens, duration, tool failures, request peaks, and main-lane input growth across two runs.',
       },
       {
         id: 'lanes',
-        question: 'What did each subagent do?',
-        answer:
-          'Every subagent gets its own lane in the timeline. The ledger groups events by turn, or by agent with one header per agent, and follows a running session live.',
+        title: 'Subagent lanes and live follow',
+        body: 'Dedicated timeline lanes per subagent, turn- or agent-grouped ledger views, and live incremental updates for active sessions.',
       },
     ],
-    // Sample titles and numbers in the figures, not a recorded session.
+    // Sample titles and counts in the figures, not a recorded session.
     figure: {
       system: 'System prompt',
-      tools: 'Tools',
-      messages: 'Messages',
-      removed: 'Removed by compaction',
+      tools: 'Tool schemas',
+      messages: 'Visible messages',
+      removed: 'Hidden by compaction',
       unavailable: 'unavailable',
+      toolCount: '24 tools',
+      eventCount: '18 events',
+      hiddenCount: '34 events',
       request: 'Request',
       prompt: 'Prompt',
       failed: 'Failed tool call',
       main: 'main',
       subagent: 'subagent',
-      // Session browser search: the query, two rows that match it, and the event the first one opens.
       searchQuery: 'page size',
       searchHits: ['Set the page size to 50', 'Read page size from the request'],
       openEvent: 'Open event',
-      // Find in session: the query with its position among the matches.
       findProgress: '3 / 42',
-      // The Bottlenecks panel's tool calls table.
       toolCalls: 'Tool calls',
       calls: 'Calls',
       failedCalls: 'Failed',
@@ -122,7 +114,6 @@ export const en = {
         { tool: 'Read', calls: '10', failed: '0', time: '2 sec' },
         { tool: 'Edit', calls: '9', failed: '1', time: '900 ms' },
       ],
-      // Compare sessions: one metric per row, then run A, run B, and the change.
       metric: 'Metric',
       change: 'Change',
       compareRows: [
@@ -133,99 +124,105 @@ export const en = {
     },
   },
   showcase: {
-    eyebrow: 'Showcase video',
-    title: 'The workspace in 32 seconds.',
-    lead: 'Search the sessions on this machine, see what a compaction removed and what the model saw, read the list price of a request, rank tools by failures and elapsed time, and compare two runs. The interface is the real Estela; the sessions are samples.',
-    label: 'Estela showcase video: search, compaction, model saw, list price, tool calls, and compare',
-    meta: '1920 × 1080 · 60 fps · with sound',
+    eyebrow: 'Walkthrough',
+    title: '32-second workspace walkthrough',
+    lead: 'Session search, compaction boundaries, Model saw, list cost, tool bottlenecks, and run comparison on sample sessions.',
+    label:
+      'Estela walkthrough video: search, compaction, Model saw, list cost, tool bottlenecks, and session comparison',
+    meta: '1920 × 1080 · 60 fps · audio',
   },
   demo: {
     eyebrow: 'Live demo',
-    title: 'A real report, not a screenshot.',
-    lead: 'This is the file the build command writes from the bundled demo trace: one redacted index.html that opens with no server. Click a request to see what the model saw.',
-    open: 'Open the demo in a new tab',
+    title: 'Static report preview',
+    lead: 'Redacted single-file index.html generated from the bundled demo trace. Opens offline with no server.',
+    open: 'Open in new tab',
     frame: 'Estela report of the bundled demo trace',
-    small: 'The report is a desktop tool. Open it on a wider screen, or in a new tab here.',
+    small: 'Desktop workspace preview. Open on a wider screen or in a new tab.',
   },
   commands: {
-    eyebrow: 'One command',
-    title: 'Run it, then pick a session.',
-    lead: 'It starts a server on localhost:7392, opens the browser, and indexes the sessions of the supported agents. A path opens that session directly.',
+    eyebrow: 'CLI',
+    title: 'Commands',
+    lead: 'Local server on localhost:7392 with automatic session indexing, terminal picker, static report export, and stdio MCP.',
     rows: [
-      { command: 'npx @rivus/estela', what: 'Session browser for this machine.' },
-      { command: 'npx @rivus/estela <path>', what: 'Loads that session, then opens its workspace.' },
-      { command: 'npx @rivus/estela --pick', what: 'Searchable session list in the terminal.' },
-      {
-        command: 'npx @rivus/estela build <path>',
-        what: 'Writes the report of one session to one index.html.',
-      },
-      { command: 'npx @rivus/estela mcp', what: 'MCP server over stdio: ten read-only tools over every session.' },
+      { command: 'npx @rivus/estela', what: 'Local session browser.' },
+      { command: 'npx @rivus/estela <path>', what: 'Workspace for one session path.' },
+      { command: 'npx @rivus/estela --pick', what: 'Terminal session picker.' },
+      { command: 'npx @rivus/estela build <path>', what: 'Self-contained redacted index.html report.' },
+      { command: 'npx @rivus/estela mcp', what: 'Stdio MCP server with ten read-only tools.' },
     ],
   },
   elsewhere: {
-    eyebrow: 'Take a session elsewhere',
-    title: 'Export, or ask from another agent.',
+    eyebrow: 'Integrations',
+    title: 'Exports, MCP, and plugin',
     items: [
       {
         name: 'ATIF v1.8',
         command: 'npx @rivus/estela export-atif <path>',
-        body: 'One trajectory for Harbor datasets and evaluation. Each step names the canonical events it came from.',
+        body: 'Harbor trajectory JSON with step-level canonical event ids and optional list-price metrics.',
       },
       {
         name: 'OTLP/JSON',
         command: 'npx @rivus/estela export-otlp <path>',
-        body: 'One ExportTraceServiceRequest whose spans carry the OpenTelemetry GenAI attributes, for Langfuse, LangSmith, and Phoenix.',
+        body: 'ExportTraceServiceRequest with OpenTelemetry GenAI attributes for Langfuse, LangSmith, and Phoenix.',
       },
       {
         name: 'MCP',
         command: 'npx @rivus/estela mcp',
-        body: 'Ten read-only tools over stdio, so an agent can find an earlier session, inspect its events and cost, and read or diff what its model saw at a request.',
+        body: 'Ten read-only tools over stdio for session discovery, event reads, cost breakdown, and context diffs.',
+      },
+      {
+        name: 'dsh plugin',
+        command: 'dsh plugin add @rivus/dsh-estela',
+        body: 'Embedded Estela workspace inside DeepSeek Harness web alongside Chat and Trajectory.',
       },
     ],
   },
   agents: {
     eyebrow: 'Supported agents',
-    title: 'Eighteen agents, found where they keep their sessions.',
-    lead: "Each agent's home override applies. A folder that does not exist shows 0 sessions and the path it checked; a file that cannot be parsed is listed with the file, line, and reason.",
-    grok: 'Grok Build records token usage per turn, so a Grok Build session has one request per turn.',
+    title: 'Eighteen agents, read from their native log paths.',
+    lead: 'Home directory overrides apply per agent. Missing directories show 0 sessions and the checked path; unparseable files report file, line, and reason.',
+    grok: 'Grok Build and Cline CLI record usage per turn; DimCode records usage per settlement. Other agents record usage per request.',
   },
   privacy: {
     eyebrow: 'Privacy',
-    title: 'Your sessions stay on your machine.',
+    title: 'Local processing and explicit boundaries',
     items: [
       {
         title: 'Local only',
-        body: 'Everything runs on this machine. The server binds localhost, and nothing is sent anywhere.',
-      },
-      { title: 'Read-only', body: 'Session files are read, never written. URLs carry opaque trace ids, never paths.' },
-      {
-        title: 'Redacted',
-        body: 'The local server replaces the home directory with ~, and a fixed set of token shapes and the values of labelled credentials such as PASSWORD= with placeholders. Other secrets pass through.',
+        body: 'All parsing and rendering run on this machine. The dev server binds localhost and sends no telemetry.',
       },
       {
-        title: 'Reports are always redacted',
-        body: 'Session text and file contents remain in a report, so read it before you share it.',
+        title: 'Read-only access',
+        body: 'Session logs are never modified. Browser URLs use opaque trace ids instead of filesystem paths.',
       },
       {
-        title: 'A disposable index',
-        body: 'The 0600 cache stores titles, paths, numbers and prompts unredacted. Browser searches add up to 32 KiB of redacted event text per session. Use --no-content-index to skip event text or --no-index to skip both.',
+        title: 'Pattern redaction',
+        body: 'Home directories become ~, and known token formats plus labelled credentials (such as PASSWORD=) become placeholders. Unrecognized secrets remain.',
+      },
+      {
+        title: 'Redacted reports',
+        body: 'Reports are always redacted regardless of ESTELA_REDACT. Review prompts and file excerpts before sharing.',
+      },
+      {
+        title: 'Disposable cache',
+        body: 'The 0600 index stores titles, paths, metrics, and prompts unredacted, plus up to 32 KiB of redacted event text per session. Skip with --no-content-index or --no-index.',
       },
     ],
   },
   docs: {
-    eyebrow: 'Docs and source',
-    title: 'Read further.',
+    eyebrow: 'Documentation',
+    title: 'Guides and references',
     links: [
-      { id: 'readme', label: 'README', body: 'What it is, the one command, and the supported agents.' },
+      { id: 'readme', label: 'README', body: 'Overview, commands, and supported agents.' },
       {
         id: 'guide',
         label: 'User guide',
-        body: 'Concepts, the workspace, exports, MCP, privacy, and troubleshooting.',
+        body: 'Concepts, workspace, exports, MCP, dsh plugin, privacy, and troubleshooting.',
       },
       { id: 'reference', label: 'Reference', body: 'Public interface, MCP tools, and export formats.' },
-      { id: 'architecture', label: 'Architecture', body: 'Current behavior and the shape of the system.' },
-      { id: 'design', label: 'Visual design', body: 'Screens, tokens, and the encoding rules.' },
-      { id: 'contributing', label: 'Contributing', body: 'Workflow, change gates, and release intent.' },
+      { id: 'architecture', label: 'Architecture', body: 'Package layers, wire protocol, and runtime invariants.' },
+      { id: 'design', label: 'Visual design', body: 'Screens, tokens, and visual encoding rules.' },
+      { id: 'contributing', label: 'Contributing', body: 'Workflow, verification gates, and release rules.' },
     ],
   },
   docsSidebar: {
@@ -237,7 +234,7 @@ export const en = {
     retry: 'Retry',
   },
   footer: {
-    wake: 'Estela is Spanish for a wake: the trail a ship leaves on the water. A session log is the trail an agent leaves behind, and Estela reads it.',
+    wake: 'Estela (Spanish: wake) — read-only inspection of the session logs left by coding agents.',
     license: 'GPL-3.0-only',
     changelog: 'Changelog',
     security: 'Security',

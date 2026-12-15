@@ -1,421 +1,263 @@
 import { dirname, join } from 'node:path'
-import type { ExpectedFileStamp, FileStamp, ResolvedSession } from '@rivus/estela-core'
+import {
+  isSafeLaneId,
+  type ExpectedFileStamp,
+  type ExpectedSnapshot,
+  type FileStamp,
+  type ResolvedSession,
+} from '@rivus/estela-core'
 import { traceIdOf, type EstelaCore } from '@rivus/estela-server/core'
 import * as z from 'zod/mini'
 import type { ChannelErrorCode } from '../contract/channel.ts'
-import type { HostSessionPersistence, RpcFailureResult } from './rpc.ts'
-import type { HostTraceStore } from './worker/protocol.ts'
+import { refusal, type HostSessionPersistence, type RpcFailureResult } from './rpc.ts'
+import type { PluginStore } from './worker/protocol.ts'
 
-/** Maximum number of recently issued trace ids retained by the host (exceeds TraceStore's 3-slot cache). */
-const MAX_ISSUED_IDS = 16
-
+const MAX_ISSUED = 16
+const DSH_LOG_RE = /\.jsonl(?:\.zstd?)?$/i
 export const FIXED_FAILURE_MESSAGE = 'the session could not be read'
 export const STALE_MESSAGE = 'the session log changed since it was opened'
 
-const formatUnsupportedErrorSchema = z.object({
+const unsupportedSchema = z.object({
   name: z.literal('SessionFormatUnsupportedError'),
   message: z.string(),
   location: z.optional(z.object({ path: z.string() })),
 })
 
+type Fs = EstelaCore['platform']['fs']
 export interface IssuedSession extends ResolvedSession {
-  readonly expect: FileStamp
-  /** Host dsh session id that produced this trace id, used to associate discovered subagent files. */
+  readonly expect: ExpectedSnapshot
   readonly sessionId?: string
 }
+type Outcome<T> = ({ readonly ok: true } & T) | { readonly ok: false; readonly result: RpcFailureResult }
+type StatResult = FileStamp | 'missing' | 'error'
 
-type OpenSessionOutcome =
-  | { readonly ok: true; readonly traceId: string }
-  | { readonly ok: false; readonly result: RpcFailureResult }
+const fail = (code: ChannelErrorCode, msg: string) => ({ ok: false as const, result: refusal(code, msg) })
+const closedErr = () => fail('estela/closed', 'the plugin is closed')
+const sameStamp = (cur: StatResult, exp: FileStamp): boolean =>
+  typeof cur === 'object' && cur.size === exp.size && cur.mtimeMs === exp.mtimeMs
 
-type ReadySessionOutcome =
-  | { readonly ok: true; readonly session: IssuedSession }
-  | { readonly ok: false; readonly result: RpcFailureResult }
-
-type StatOutcome =
-  | { readonly kind: 'ok'; readonly stamp: FileStamp }
-  | { readonly kind: 'missing' }
-  | { readonly kind: 'error' }
-
-interface SessionRegistryDeps {
-  readonly persistence: HostSessionPersistence
-  readonly fs: EstelaCore['platform']['fs']
-  readonly store: Pick<HostTraceStore, 'cachedKeys' | 'isCached'>
-  readonly redact: EstelaCore['redact']
+function formatUnsupported(e: z.output<typeof unsupportedSchema>, redact: EstelaCore['redact']): string {
+  const raw = e.location?.path || / \(raw log: (.+)\)$/.exec(e.message)?.[1] || 'session'
+  const suf = ` (raw log: ${raw})`
+  const reason = (e.message.endsWith(suf) ? e.message.slice(0, -suf.length) : e.message).trim() || e.message.trim()
+  return `dsh: ${redact(raw)}:1: unknown format generation: ${redact(reason || 'unsupported session format')}`
 }
 
-export interface SessionRegistry {
-  open: (sessionId: string, signal?: AbortSignal) => Promise<OpenSessionOutcome>
-  checkReady: (traceId: string) => Promise<ReadySessionOutcome>
-  /**
-   * Called when `store.event` returns `originalUnavailable`: invalidates `traceId` with
-   * `estela/stale` if the source file changed or no longer exists, and preserves the unavailable
-   * result when the file is still unchanged at the same stamp.
-   */
-  checkUnavailableEvent: (traceId: string, session: IssuedSession) => Promise<RpcFailureResult | undefined>
-  invalidate: (traceId: string) => void
-  /**
-   * Records any extra source files (subagent logs) and unavailable child lane ids observed while
-   * reading `session` so later `session/open` calls fold them into its stamp and discover newly created child logs.
-   */
-  rememberSourceFiles: (
-    session: IssuedSession,
-    files: readonly string[] | undefined,
-    unavailableLanes?: readonly string[],
-  ) => void
-  resolve: (traceId: string) => ResolvedSession | undefined
-  /** Keeps an in-flight load resolvable if concurrent opens push its id past the 16-id window. */
-  pin: (traceId: string, session: IssuedSession) => () => void
-  /** Clears issued and pinned entries and prevents in-flight opens from re-populating the registry. */
-  close: () => void
-}
+const statFile = (fs: Fs, path: string): Promise<StatResult> =>
+  fs.stat(path, { followSymlinks: true }).then(
+    i => (i ? { size: i.size, mtimeMs: i.mtimeMs } : 'missing'),
+    () => 'error',
+  )
 
-function refusal(code: ChannelErrorCode, message: string): RpcFailureResult {
-  return { ok: false, error: { code, message, details: {} } }
-}
-
-/**
- * Formats dsh's `SessionFormatUnsupportedError` into the kit's `agent: <path>:1: unknown format
- * generation: <reason>` shape with both path and reason passed through `redact`.
- */
-function formatUnsupportedMessage(
-  error: z.output<typeof formatUnsupportedErrorSchema>,
-  redact: EstelaCore['redact'],
-): string {
-  const rawLogMatch = / \(raw log: (.+)\)$/.exec(error.message)
-  const rawPath = error.location?.path || rawLogMatch?.[1] || 'session'
-  const suffix = ` (raw log: ${rawPath})`
-  const stripped = error.message.endsWith(suffix) ? error.message.slice(0, -suffix.length) : error.message
-  const reason = stripped.trim() || error.message.trim() || 'unsupported session format'
-  return `dsh: ${redact(rawPath)}:1: unknown format generation: ${redact(reason)}`
-}
-
-async function statFile(fs: EstelaCore['platform']['fs'], path: string): Promise<StatOutcome> {
-  try {
-    const info = await fs.stat(path, { followSymlinks: true })
-    if (!info) {
-      return { kind: 'missing' }
-    }
-    return { kind: 'ok', stamp: { size: info.size, mtimeMs: info.mtimeMs } }
-  } catch {
-    return { kind: 'error' }
-  }
-}
-
-const SAFE_CHILD_ID_RE = /^[^/\\\0]+$/
-
-function isSafeChildId(segment: string): boolean {
-  return segment !== '.' && segment !== '..' && SAFE_CHILD_ID_RE.test(segment)
-}
-
-const DSH_LOG_RE = /\.jsonl(?:\.zstd?)?$/i
-
-/**
- * Maps dsh session ids to opaque trace ids keyed by log path, size, and mtime, keeps the 16 most
- * recently issued ids, and attaches each id's expected stamps (main + subagents) for TraceStore's cache invariant.
- */
-function isStaleStat(current: Exclude<StatOutcome, { readonly kind: 'error' }>, expect: FileStamp): boolean {
-  return current.kind === 'missing' || current.stamp.size !== expect.size || current.stamp.mtimeMs !== expect.mtimeMs
-}
-
-async function checkAllStamps(
-  fs: EstelaCore['platform']['fs'],
-  entry: IssuedSession,
-): Promise<'ok' | 'stale' | 'error'> {
+async function checkAllStamps(fs: Fs, entry: IssuedSession): Promise<'ok' | 'stale' | 'error'> {
   const main = await statFile(fs, entry.target.path)
-  if (main.kind === 'error') {
-    return 'error'
+  if (main === 'error' || !sameStamp(main, entry.expect.primary)) {
+    return main === 'error' ? 'error' : 'stale'
   }
-  if (isStaleStat(main, entry.expect)) {
-    return 'stale'
-  }
-  for (const extra of entry.expectFiles ?? []) {
+  for (const extra of entry.expect.files ?? []) {
     const sub = await statFile(fs, extra.path)
-    if (sub.kind === 'error') {
+    if (sub === 'error') {
       return 'error'
     }
-    if (extra.stamp === null) {
-      if (sub.kind !== 'missing') {
-        return 'stale'
-      }
-    } else if (isStaleStat(sub, extra.stamp)) {
+    if (extra.state === 'absent' ? sub !== 'missing' : !sameStamp(sub, extra.stamp)) {
       return 'stale'
     }
   }
   return 'ok'
 }
 
-async function resolveChildLogPath(
-  persistence: HostSessionPersistence,
-  fs: EstelaCore['platform']['fs'],
+async function resolveChildLog(
+  p: HostSessionPersistence,
+  fs: Fs,
   mainPath: string,
-  childId: string,
+  cid: string,
 ): Promise<string | undefined> {
-  if (!isSafeChildId(childId)) {
+  if (!isSafeLaneId(cid)) {
     return undefined
   }
-  try {
-    const snap = await persistence.stat(childId)
-    if (snap?.location?.path) {
-      return snap.location.path
-    }
-  } catch {
-    // Fall through to sibling directory probe when host persistence does not index the child session.
+  const snap = await p.stat(cid).catch(() => undefined)
+  if (snap?.location?.path) {
+    return snap.location.path
   }
-  const projectDir = dirname(dirname(mainPath))
-  const childDir = join(projectDir, childId)
-  try {
-    const entries = await fs.list(childDir)
-    const logs = entries
-      .filter(entry => entry.kind === 'file' && DSH_LOG_RE.test(entry.name))
-      .map(entry => entry.name)
-      .toSorted()
-    const latest = logs.at(-1)
-    return latest ? join(childDir, latest) : undefined
-  } catch {
-    return undefined
+  const dir = join(dirname(dirname(mainPath)), cid)
+  const files = (await fs.list(dir).catch(() => [])).filter(e => e.kind === 'file' && DSH_LOG_RE.test(e.name))
+  const latest = files
+    .map(e => e.name)
+    .toSorted()
+    .at(-1)
+  return latest ? join(dir, latest) : undefined
+}
+
+function setBounded<K, V>(map: Map<K, V>, key: K, value: V): void {
+  map.delete(key)
+  map.set(key, value)
+  if (map.size > MAX_ISSUED) {
+    map.delete(map.keys().next().value!)
   }
 }
 
-function capMap<K, V>(map: Map<K, V>, max: number): void {
-  while (map.size > max) {
-    const oldest = map.keys().next().value
-    if (oldest === undefined) {
-      break
-    }
-    map.delete(oldest)
-  }
-}
-
-export function createSessionRegistry(deps: SessionRegistryDeps): SessionRegistry {
+export function createSessionRegistry(deps: {
+  readonly persistence: HostSessionPersistence
+  readonly fs: Fs
+  readonly store: Pick<PluginStore, 'cachedKeys' | 'isCached'>
+  readonly redact: EstelaCore['redact']
+}) {
   let closed = false
   const issued = new Map<string, IssuedSession>()
   const pinned = new Map<string, { session: IssuedSession; count: number }>()
   const knownSubagents = new Map<string, readonly string[]>()
   const knownUnavailable = new Map<string, readonly string[]>()
+  const isClosed = (): boolean => closed
 
-  function isClosed(): boolean {
-    return closed
-  }
-
-  async function compositeStamp(
-    sessionId: string,
-    mainPath: string,
-    mainStamp: FileStamp,
-  ): Promise<{ readonly stamp: string; readonly expectFiles: ExpectedFileStamp[] }> {
+  async function compositeStamp(sessionId: string, mainPath: string, main: FileStamp) {
     const extras = new Set<string>(knownSubagents.get(sessionId) ?? [])
-    const unavailable = knownUnavailable.get(sessionId) ?? []
-    const stillMissing: string[] = []
-    for (const childId of unavailable) {
-      const childPath = await resolveChildLogPath(deps.persistence, deps.fs, mainPath, childId)
-      if (childPath && childPath !== mainPath) {
-        extras.add(childPath)
+    const missing: string[] = []
+    for (const cid of knownUnavailable.get(sessionId) ?? []) {
+      const p = await resolveChildLog(deps.persistence, deps.fs, mainPath, cid)
+      if (p && p !== mainPath) {
+        extras.add(p)
       } else {
-        stillMissing.push(childId)
+        missing.push(cid)
       }
     }
     extras.delete(mainPath)
-    if (extras.size === 0 && stillMissing.length === 0) {
-      return { stamp: `${mainStamp.size}:${mainStamp.mtimeMs}`, expectFiles: [] }
-    }
-    const parts = [`${mainStamp.size}:${mainStamp.mtimeMs}`]
-    const expectFiles: ExpectedFileStamp[] = []
+    const parts = [`${main.size}:${main.mtimeMs}`]
+    const files: ExpectedFileStamp[] = []
     for (const file of [...extras].toSorted()) {
       const sub = await statFile(deps.fs, file)
-      if (sub.kind === 'ok') {
-        parts.push(`${file}:${sub.stamp.size}:${sub.stamp.mtimeMs}`)
-        expectFiles.push({ path: file, stamp: sub.stamp })
-      } else if (sub.kind === 'missing') {
-        parts.push(`${file}:missing`)
-        expectFiles.push({ path: file, stamp: null })
+      if (typeof sub === 'object') {
+        parts.push(`${file}:${sub.size}:${sub.mtimeMs}`)
+        files.push({ path: file, state: 'present', stamp: sub })
       } else {
-        parts.push(`${file}:error`)
+        parts.push(`${file}:${sub}`)
+        if (sub === 'missing') {
+          files.push({ path: file, state: 'absent' })
+        }
       }
     }
-    for (const childId of stillMissing.toSorted()) {
-      parts.push(`missing:${childId}`)
-    }
-    return { stamp: parts.join('|'), expectFiles }
+    return { stamp: [...parts, ...missing.toSorted().map(id => `missing:${id}`)].join('|'), files }
   }
 
-  function remember(traceId: string, entry: IssuedSession): void {
-    if (closed) {
-      return
-    }
-    issued.delete(traceId)
-    issued.set(traceId, entry)
-    while (issued.size > MAX_ISSUED_IDS) {
-      const oldest = issued.keys().next().value
-      if (oldest === undefined) {
-        break
-      }
-      issued.delete(oldest)
+  const updateKnown = (map: Map<string, readonly string[]>, id: string, items: string[]): void => {
+    const unique = [...new Set(items)].toSorted()
+    if (unique.length > 0) {
+      setBounded(map, id, unique)
+    } else {
+      map.delete(id)
     }
   }
 
   return {
-    async open(sessionId, signal) {
+    async open(sessionId: string, signal?: AbortSignal): Promise<Outcome<{ readonly traceId: string }>> {
       if (isClosed()) {
-        return { ok: false, result: refusal('estela/closed', 'the plugin is closed') }
+        return closedErr()
       }
-      let snapshot
+      let snap
       try {
-        snapshot = await deps.persistence.stat(sessionId, signal ? { signal } : undefined)
+        snap = await deps.persistence.stat(sessionId, signal ? { signal } : undefined)
       } catch (error) {
-        if (isClosed()) {
-          return { ok: false, result: refusal('estela/closed', 'the plugin is closed') }
-        }
-        const unsupported = z.safeParse(formatUnsupportedErrorSchema, error)
-        if (unsupported.success) {
-          return {
-            ok: false,
-            result: refusal('estela/failed', formatUnsupportedMessage(unsupported.data, deps.redact)),
-          }
-        }
-        return { ok: false, result: refusal('estela/failed', FIXED_FAILURE_MESSAGE) }
+        const u = z.safeParse(unsupportedSchema, error)
+        return isClosed()
+          ? closedErr()
+          : fail('estela/failed', u.success ? formatUnsupported(u.data, deps.redact) : FIXED_FAILURE_MESSAGE)
       }
-
       if (isClosed()) {
-        return { ok: false, result: refusal('estela/closed', 'the plugin is closed') }
+        return closedErr()
       }
-      if (!snapshot) {
-        return { ok: false, result: refusal('estela/unknown-session', 'unknown session') }
+      const path = snap?.location?.path
+      if (!snap || !path) {
+        return snap
+          ? fail('estela/no-log', 'this session has no log on disk yet')
+          : fail('estela/unknown-session', 'unknown session')
       }
-      const path = snapshot.location?.path
-      if (!path) {
-        return { ok: false, result: refusal('estela/no-log', 'this session has no log on disk yet') }
-      }
-
       const info = await statFile(deps.fs, path)
-      if (isClosed()) {
-        return { ok: false, result: refusal('estela/closed', 'the plugin is closed') }
+      if (isClosed() || typeof info !== 'object' || signal?.aborted) {
+        return isClosed() ? closedErr() : fail('estela/failed', FIXED_FAILURE_MESSAGE)
       }
-      if (info.kind !== 'ok') {
-        return { ok: false, result: refusal('estela/failed', FIXED_FAILURE_MESSAGE) }
+      const { stamp, files } = await compositeStamp(sessionId, path, info)
+      if (isClosed() || signal?.aborted) {
+        return isClosed() ? closedErr() : fail('estela/failed', FIXED_FAILURE_MESSAGE)
       }
-      if (signal?.aborted) {
-        return { ok: false, result: refusal('estela/failed', FIXED_FAILURE_MESSAGE) }
-      }
-
-      const composite = await compositeStamp(sessionId, path, info.stamp)
-      if (isClosed()) {
-        return { ok: false, result: refusal('estela/closed', 'the plugin is closed') }
-      }
-      if (signal?.aborted) {
-        return { ok: false, result: refusal('estela/failed', FIXED_FAILURE_MESSAGE) }
-      }
-
-      const traceId = traceIdOf({ agent: 'dsh', path, sessionId: composite.stamp })
-      remember(traceId, {
-        key: traceId,
-        target: { path },
-        expect: info.stamp,
-        ...(composite.expectFiles.length > 0 ? { expectFiles: composite.expectFiles } : {}),
-        sessionId,
-      })
+      const traceId = traceIdOf({ agent: 'dsh', path, sessionId: stamp })
+      const expect: ExpectedSnapshot = { primary: info, ...(files.length > 0 ? { files } : {}) }
+      setBounded(issued, traceId, { key: traceId, target: { path }, expect, sessionId })
       return { ok: true, traceId }
     },
 
-    async checkReady(traceId) {
+    async checkReady(traceId: string): Promise<Outcome<{ readonly session: IssuedSession }>> {
       const entry = issued.get(traceId)
       if (!entry) {
-        return { ok: false, result: refusal('estela/unknown-trace', 'unknown trace') }
+        return fail('estela/unknown-trace', 'unknown trace')
       }
       if (deps.store.cachedKeys().includes(entry.key)) {
         return { ok: true, session: entry }
       }
       const status = await checkAllStamps(deps.fs, entry)
-      if (status === 'error') {
-        return { ok: false, result: refusal('estela/failed', FIXED_FAILURE_MESSAGE) }
+      if (status !== 'stale') {
+        return status === 'error' ? fail('estela/failed', FIXED_FAILURE_MESSAGE) : { ok: true, session: entry }
       }
-      if (status === 'stale') {
-        if (deps.store.isCached && (await deps.store.isCached(entry.key))) {
-          if (isClosed()) {
-            return { ok: false, result: refusal('estela/closed', 'the plugin is closed') }
-          }
-          return { ok: true, session: entry }
-        }
-        if (isClosed()) {
-          return { ok: false, result: refusal('estela/closed', 'the plugin is closed') }
-        }
-        issued.delete(traceId)
-        return { ok: false, result: refusal('estela/stale', STALE_MESSAGE) }
+      if (deps.store.isCached && (await deps.store.isCached(entry.key))) {
+        return isClosed() ? closedErr() : { ok: true, session: entry }
       }
-      return { ok: true, session: entry }
-    },
-
-    async checkUnavailableEvent(traceId, session) {
-      const status = await checkAllStamps(deps.fs, session)
-      if (status === 'stale') {
-        issued.delete(traceId)
-        return refusal('estela/stale', STALE_MESSAGE)
+      if (isClosed()) {
+        return closedErr()
       }
-      return undefined
-    },
-
-    invalidate(traceId) {
       issued.delete(traceId)
+      return fail('estela/stale', STALE_MESSAGE)
     },
 
-    rememberSourceFiles(session, files, unavailableLanes) {
+    async checkUnavailableEvent(traceId: string, session: IssuedSession): Promise<RpcFailureResult | undefined> {
+      if ((await checkAllStamps(deps.fs, session)) !== 'stale') {
+        return undefined
+      }
+      issued.delete(traceId)
+      return refusal('estela/stale', STALE_MESSAGE)
+    },
+
+    invalidate: (traceId: string): void => void issued.delete(traceId),
+
+    rememberSourceFiles(session: IssuedSession, files?: readonly string[], unavailable?: readonly string[]): void {
       if (closed || !session.sessionId) {
         return
       }
       if (files) {
-        const extras = [...new Set(files.filter(file => file !== session.target.path))].toSorted()
-        knownSubagents.delete(session.sessionId)
-        if (extras.length > 0) {
-          knownSubagents.set(session.sessionId, extras)
-          capMap(knownSubagents, MAX_ISSUED_IDS)
-        }
+        updateKnown(
+          knownSubagents,
+          session.sessionId,
+          files.filter(f => f !== session.target.path),
+        )
       }
-      if (unavailableLanes) {
-        const safe = [...new Set(unavailableLanes.filter(isSafeChildId))].toSorted()
-        knownUnavailable.delete(session.sessionId)
-        if (safe.length > 0) {
-          knownUnavailable.set(session.sessionId, safe)
-          capMap(knownUnavailable, MAX_ISSUED_IDS)
-        }
+      if (unavailable) {
+        updateKnown(knownUnavailable, session.sessionId, unavailable.filter(isSafeLaneId))
       }
     },
 
-    resolve(traceId) {
-      return issued.get(traceId) ?? pinned.get(traceId)?.session
-    },
+    resolve: (traceId: string): ResolvedSession | undefined => issued.get(traceId) ?? pinned.get(traceId)?.session,
 
-    pin(traceId, session) {
+    pin(traceId: string, session: IssuedSession): () => void {
       if (closed) {
         return () => {}
       }
-      const existing = pinned.get(traceId)
-      if (existing) {
-        existing.count += 1
-      } else {
-        pinned.set(traceId, { session, count: 1 })
-      }
+      pinned.set(traceId, { session, count: (pinned.get(traceId)?.count ?? 0) + 1 })
       let released = false
       return () => {
-        if (released) {
-          return
-        }
-        released = true
-        const current = pinned.get(traceId)
-        if (!current) {
-          return
-        }
-        current.count -= 1
-        if (current.count <= 0) {
-          pinned.delete(traceId)
+        if (!released) {
+          released = true
+          const cur = pinned.get(traceId)
+          if (cur && --cur.count <= 0) {
+            pinned.delete(traceId)
+          }
         }
       }
     },
 
-    close() {
+    close(): void {
       closed = true
-      issued.clear()
-      pinned.clear()
-      knownSubagents.clear()
-      knownUnavailable.clear()
+      for (const m of [issued, pinned, knownSubagents, knownUnavailable]) {
+        m.clear()
+      }
     },
   }
 }
+
+export type SessionRegistry = ReturnType<typeof createSessionRegistry>

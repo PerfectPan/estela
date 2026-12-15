@@ -1,69 +1,87 @@
+import { readOriginal, type ReadOriginalError, type SessionAdapters } from '@rivus/agent-kit/sessions'
 import {
+  CURRENT_TRACE_ID,
   LoadCancelledError,
   loadedReport,
   SnapshotChangedError,
+  TraceStore,
   type ReportLocale,
   type ReportTrace,
   type ResolvedSession,
-  type TraceStore,
 } from '@rivus/estela-core'
-import type { Trace } from '@rivus/estela-schema'
-import type { ShellPlatform } from '../sessions/load.ts'
-import type { Redactor } from '../sessions/redaction.ts'
+import { isCanonicalTraceFile, type Trace } from '@rivus/estela-kernel'
+import { loadSession, type ShellPlatform } from '../sessions/load.ts'
 import { createShellPlatform, hardenPlatform } from '../sessions/node-platform.ts'
-import { serverRedaction } from '../sessions/redaction.ts'
-import { createTraceStore } from '../store/trace-store.ts'
+import { serverRedaction, type HomeRedaction, type Redactor } from '../sessions/redaction.ts'
 
 export { traceIdOf } from '../sessions/target.ts'
-
-export interface EstelaCoreOptions {
-  /** Reads, the home directory, and the environment. Defaults to `createShellPlatform()`. */
+export type EstelaCoreOptions = {
   platform?: ShellPlatform
-  /** Redact the session text the core returns. */
+  adapters?: SessionAdapters
   redacts: boolean
-  /** Resolves trace ids: the session catalog on the dev server; a host's own ids, as the plugin's. */
   resolve?: (traceId: string) => ResolvedSession | undefined
-  /** Where the TraceStore's warnings go, one line each, redacted like the store; omit to drop them. */
   log?: (line: string) => void
 }
-
-export interface EstelaCore {
-  /** The hardened platform the core reads through. */
+export type EstelaCore = {
   platform: ShellPlatform
-  /** The store behind view, event, and reconstruct reads. */
+  redaction: HomeRedaction
   store: TraceStore
-  /** Make `session` the launch session (`current`) and seed the store with `trace`. */
   seed: (session: ResolvedSession, trace: Trace) => Promise<void>
-  /** Text redactor that follows `redacts` (both platform and process homes when true; identity when false). */
   redact: Redactor
-  /**
-   * Builds a static report payload for `traceId` from its loaded snapshot.
-   * Always redacted with both platform and process homes, whatever `redacts` says.
-   */
   report: (traceId: string, locale?: ReportLocale) => Promise<ReportTrace>
 }
+const originalFailure = (e: ReadOriginalError): string =>
+  e._tag === 'ReadFailed'
+    ? e.message
+    : e._tag === 'SourceChanged'
+      ? 'the source changed since it was loaded'
+      : 'the session no longer exists'
 
-/**
- * The services of one Estela server without DevFrame and without the session catalog:
- * the hardened platform, the TraceStore, `seed`, text redaction, and always-redacted report building.
- */
+/** DevFrame-free, SQLite-index-free core services: hardened platform, TraceStore, redaction, and reports. */
 export function createEstelaCore(options: EstelaCoreOptions): EstelaCore {
   const platform = options.platform ? hardenPlatform(options.platform) : createShellPlatform()
   const redaction = serverRedaction(platform.home)
-  const traces = createTraceStore({
-    platform,
-    redacts: options.redacts,
-    resolve: options.resolve,
-    log: options.log,
+  const { fs } = platform
+  const canonicalOf = (s: ResolvedSession): Promise<boolean> => isCanonicalTraceFile(s.target.path, fs)
+  let current: ResolvedSession | undefined
+  const { log } = options
+  const store = new TraceStore({
+    resolve: traceId => (traceId === CURRENT_TRACE_ID ? current : options.resolve?.(traceId)),
+    fs,
+    async load(session, opts) {
+      const [trace, canonical] = await Promise.all([
+        loadSession(session.target, {
+          platform,
+          ...(options.adapters ? { adapters: options.adapters } : {}),
+          signal: opts.signal,
+          onProgress: opts.onProgress,
+        }),
+        canonicalOf(session),
+      ])
+      return { trace, canonical }
+    },
+    readOriginal: async source => {
+      const read = await readOriginal(platform, source)
+      if (!read.ok) {
+        throw new Error(originalFailure(read.error))
+      }
+      return read.value
+    },
+    redact: options.redacts ? redaction : undefined,
+    log: log ? msg => log(options.redacts ? redaction.text(msg) : msg) : undefined,
   })
   return {
     platform,
-    store: traces.store,
-    seed: traces.seed,
+    redaction,
+    store,
+    seed: async (session, trace) => {
+      current = session
+      await store.seed(session, { trace, canonical: await canonicalOf(session) })
+    },
     redact: options.redacts ? redaction.text : text => text,
     async report(traceId, locale) {
       try {
-        return await loadedReport(traces.store, traceId, { redact: redaction, locale })
+        return await loadedReport(store, traceId, { redact: redaction, locale })
       } catch (error) {
         if (error instanceof SnapshotChangedError || error instanceof LoadCancelledError) {
           throw error

@@ -1,115 +1,64 @@
-import type { SessionSummary } from '@rivus/agent-kit/transcript'
-import type { Trace, TraceEvent } from '@rivus/estela-schema'
+import type { Trace, TraceEvent } from '@rivus/estela-kernel'
 import { fitView, fold, summaryOf } from '@rivus/estela-kernel'
 import { describe, expect, it } from 'vite-plus/test'
-import { applyTraceDelta } from '../../test/support/apply-delta.ts'
 import { fingerprints } from '../store/source-check.ts'
-import { diffTraceView, viewAppendSince, type DiffViewSnapshot } from './view-delta.ts'
 import type { TraceViewResult } from '../store/types.ts'
+import { evOf, traceOf as baseTrace } from '../../test/support/store-fixture.ts'
+import { applyTraceAppend, diffTraceView, viewAppendSince, type DiffViewSnapshot } from './view-delta.ts'
 
-function userEvent(id: string, seq: number, text: string, file = '/logs/a.jsonl'): TraceEvent {
-  return {
-    id,
-    seq,
-    ts: seq * 1000,
-    kind: 'user',
-    payload: { text },
-    source: { file, offset: seq * 100, length: 50, line: seq + 1 },
-    original: { id, seq, text },
-  }
-}
-
-function makeTrace(events: TraceEvent[], extra: Partial<Trace> = {}): Trace {
-  return {
-    schema: 'estela',
+const ev = (id: string, seq: number, text: string, file = '/logs/a.jsonl'): TraceEvent => ({
+  ...evOf(id, seq, text, file),
+  original: { id, seq, text },
+})
+const traceOf = (events: TraceEvent[], extra: Partial<Trace> = {}): Trace =>
+  baseTrace(events, {
     agent: 'claude',
     agentVersion: '1.0.0',
     session: { id: 's1', title: 'Initial' },
     capabilities: ['usage', 'compaction'],
-    agents: [{ id: 'main' }],
-    events,
-    skipped: [],
     ...extra,
-  }
-}
+  })
 
-function snapshotOf(
-  trace: Trace,
-  maxBytes?: number,
-): { snap: DiffViewSnapshot; result: TraceViewResult; summary: SessionSummary } {
-  const prints = fingerprints(trace)
+function snap(trace: Trace, maxBytes?: number) {
   const view = fitView(trace, maxBytes === undefined ? undefined : { maxBytes })
   const summary = summaryOf(fold(trace))
-  return {
-    snap: { view, prints },
+  const s: DiffViewSnapshot = { view, prints: fingerprints(trace) }
+  const res: TraceViewResult = {
+    kind: 'full',
+    traceId: 't1',
+    trace: view.trace,
     summary,
-    result: { traceId: 't1', trace: view.trace, summary, bytes: view.bytes, revision: 1 },
+    bytes: view.bytes,
+    revision: 1,
   }
+  return { s, summary, res }
 }
 
-describe('diffTraceView and applyTraceDelta', () => {
-  it('returns append on a strict tail append and applies to the exact same TraceViewResult as fitView', () => {
-    const e0 = userEvent('u1', 0, 'hello')
-    const e1 = userEvent('u2', 1, 'world')
-    const e2 = userEvent('u3', 2, 'from subagent', '/logs/sub/agent-1.jsonl')
-    const prev = snapshotOf(makeTrace([e0]))
-    const next = snapshotOf(
-      makeTrace([e0, e1, e2], {
-        session: { id: 's1', title: 'Updated title' },
+const diff = (prev: DiffViewSnapshot | undefined, next: ReturnType<typeof snap>, maxDeltaBytes?: number) =>
+  diffTraceView(prev, next.s, { traceId: 't1', baseRevision: 1, nextRevision: 2, summary: next.summary, maxDeltaBytes })
+
+describe('diffTraceView and applyTraceAppend', () => {
+  it('appends tail writes identically to fitView and detects unchanged vs reset conditions', () => {
+    const [e0, e1] = [ev('u1', 0, 'hello'), ev('u2', 1, 'world')]
+    const prev = snap(traceOf([e0]))
+    const next = snap(
+      traceOf([e0, e1, ev('u3', 2, 'sub', '/logs/sub/a.jsonl')], {
+        session: { id: 's1', title: 'Updated' },
         agents: [{ id: 'main' }, { id: 'sub-1', parentId: 'main' }],
       }),
     )
-
-    const update = diffTraceView(prev.snap, next.snap, {
-      traceId: 't1',
-      baseRevision: 1,
-      nextRevision: 2,
-      summary: next.summary,
-    })
-
-    expect(update.kind).toBe('append')
-    if (update.kind !== 'append') {
+    const upd = diff(prev.s, next)
+    if (upd.kind !== 'append') {
       throw new Error('expected append')
     }
-    expect(update.delta.events.map(event => event.id)).toEqual(['u2', 'u3'])
-    expect(update.delta.sourceFiles).toEqual(['/logs/a.jsonl', '/logs/sub/agent-1.jsonl'])
+    expect(upd.delta.events.map(e => e.id)).toEqual(['u2', 'u3'])
+    expect(upd.delta.sourceFiles).toEqual(['/logs/a.jsonl', '/logs/sub/a.jsonl'])
+    expect(applyTraceAppend(prev.res, upd.delta)).toEqual({ ...next.res, revision: 2 })
 
-    const applied = applyTraceDelta(prev.result, update.delta)
-    expect(applied).toEqual({ ...next.result, revision: 2 })
-  })
-
-  it('returns unchanged when events and metadata are identical', () => {
-    const trace = makeTrace([userEvent('u1', 0, 'same')])
-    const prev = snapshotOf(trace)
-    const next = snapshotOf(trace)
-    expect(
-      diffTraceView(prev.snap, next.snap, {
-        traceId: 't1',
-        baseRevision: 3,
-        nextRevision: 4,
-        summary: next.summary,
-      }),
-    ).toEqual({ kind: 'unchanged', revision: 3 })
-  })
-
-  it('returns reset when session metadata changes without new events', () => {
-    const e0 = userEvent('u1', 0, 'same')
-    const prev = snapshotOf(makeTrace([e0], { session: { id: 's1', title: 'Before' } }))
-    const next = snapshotOf(makeTrace([e0], { session: { id: 's1', title: 'After' } }))
-    expect(
-      diffTraceView(prev.snap, next.snap, {
-        traceId: 't1',
-        baseRevision: 1,
-        nextRevision: 2,
-        summary: next.summary,
-      }),
-    ).toEqual({ kind: 'reset', revision: 2 })
-  })
-
-  it('returns reset when a compaction retroactively sets shadowedBy on an earlier event', () => {
-    const e0 = userEvent('u1', 0, 'hello')
-    const e0Shadowed: TraceEvent = { ...e0, shadowedBy: 'c1' }
-    const compaction: TraceEvent = {
+    const reset = { kind: 'reset', revision: 2 }
+    expect(diff(prev.s, snap(traceOf([e0])))).toEqual({ kind: 'unchanged', revision: 1 })
+    expect(diff(prev.s, snap(traceOf([e0], { session: { id: 's1', title: 'After' } })))).toEqual(reset)
+    const cmp: TraceEvent = {
       id: 'c1',
       seq: 1,
       ts: 2000,
@@ -118,96 +67,22 @@ describe('diffTraceView and applyTraceDelta', () => {
       source: { file: '/logs/a.jsonl', offset: 100, length: 50, line: 2 },
       original: { id: 'c1' },
     }
-    const prev = snapshotOf(makeTrace([e0]))
-    const next = snapshotOf(makeTrace([e0Shadowed, compaction]))
-    expect(
-      diffTraceView(prev.snap, next.snap, {
-        traceId: 't1',
-        baseRevision: 1,
-        nextRevision: 2,
-        summary: next.summary,
-      }),
-    ).toEqual({ kind: 'reset', revision: 2 })
-  })
+    expect(diff(prev.s, snap(traceOf([{ ...e0, shadowedBy: 'c1' }, cmp])))).toEqual(reset)
+    const two = snap(traceOf([e0, e1]))
+    expect(diff(two.s, snap(traceOf([ev('u1', 0, 'edited'), e1, ev('u3', 2, 'new')])))).toEqual(reset)
+    expect(diff(two.s, prev)).toEqual(reset)
 
-  it('returns reset when an earlier event is rewritten or truncated', () => {
-    const prev = snapshotOf(makeTrace([userEvent('u1', 0, 'before'), userEvent('u2', 1, 'second')]))
-    const rewritten = snapshotOf(
-      makeTrace([userEvent('u1', 0, 'edited'), userEvent('u2', 1, 'second'), userEvent('u3', 2, 'new')]),
-    )
-    const truncated = snapshotOf(makeTrace([userEvent('u1', 0, 'before')]))
+    const [big0, big1] = [ev('u1', 0, 'x'.repeat(2000)), ev('u2', 1, 'y'.repeat(2000))]
+    const [pFit, nFit] = [snap(traceOf([big0]), 5000), snap(traceOf([big0, big1]), 4200)]
+    expect(pFit.s.view.trace.view?.maxString).toBeGreaterThan(nFit.s.view.trace.view?.maxString ?? 0)
+    expect(diff(pFit.s, nFit)).toEqual(reset)
+    expect(diff(prev.s, snap(traceOf([e0, big1])), 512)).toEqual(reset)
+    expect(diff(undefined, next)).toEqual(reset)
 
-    expect(
-      diffTraceView(prev.snap, rewritten.snap, {
-        traceId: 't1',
-        baseRevision: 1,
-        nextRevision: 2,
-        summary: rewritten.summary,
-      }),
-    ).toEqual({ kind: 'reset', revision: 2 })
-
-    expect(
-      diffTraceView(prev.snap, truncated.snap, {
-        traceId: 't1',
-        baseRevision: 1,
-        nextRevision: 2,
-        summary: truncated.summary,
-      }),
-    ).toEqual({ kind: 'reset', revision: 2 })
-  })
-
-  it('returns reset when fitView lowers maxString to stay within the view budget', () => {
-    const e0 = userEvent('u1', 0, 'x'.repeat(2000))
-    const e1 = userEvent('u2', 1, 'y'.repeat(2000))
-    const prev = snapshotOf(makeTrace([e0]), 5000)
-    const next = snapshotOf(makeTrace([e0, e1]), 4200)
-    expect(prev.snap.view.trace.view?.maxString).toBeGreaterThan(next.snap.view.trace.view?.maxString ?? 0)
-    expect(
-      diffTraceView(prev.snap, next.snap, {
-        traceId: 't1',
-        baseRevision: 1,
-        nextRevision: 2,
-        summary: next.summary,
-      }),
-    ).toEqual({ kind: 'reset', revision: 2 })
-  })
-
-  it('returns reset when an append delta exceeds maxDeltaBytes or when prev is absent', () => {
-    const e0 = userEvent('u1', 0, 'small')
-    const e1 = userEvent('u2', 1, 'z'.repeat(2000))
-    const prev = snapshotOf(makeTrace([e0]))
-    const next = snapshotOf(makeTrace([e0, e1]))
-
-    expect(
-      diffTraceView(prev.snap, next.snap, {
-        traceId: 't1',
-        baseRevision: 1,
-        nextRevision: 2,
-        summary: next.summary,
-        maxDeltaBytes: 512,
-      }),
-    ).toEqual({ kind: 'reset', revision: 2 })
-
-    expect(
-      diffTraceView(undefined, next.snap, {
-        traceId: 't1',
-        baseRevision: 0,
-        nextRevision: 1,
-        summary: next.summary,
-      }),
-    ).toEqual({ kind: 'reset', revision: 1 })
-  })
-
-  it('enforces the delta byte ceiling on zero-event stamp rotations in viewAppendSince', () => {
-    const trace = makeTrace([userEvent('u1', 0, 'hello')])
-    trace.session.tools = Array.from({ length: 200 }, (_, i) => `tool-${i}-${'x'.repeat(3000)}`)
-    const snap = snapshotOf(trace)
-    const delta = viewAppendSince(snap.snap, snap.snap, {
-      traceId: 'stamp-2',
-      baseRevision: 1,
-      nextRevision: 2,
-      summary: snap.summary,
-    })
-    expect(delta).toBeUndefined()
+    const hugeMeta = traceOf([e0])
+    hugeMeta.session.tools = Array.from({ length: 200 }, (_, i) => `tool-${i}-${'x'.repeat(3000)}`)
+    const hm = snap(hugeMeta)
+    const cap = viewAppendSince(hm.s, hm.s, { traceId: 's2', baseRevision: 1, nextRevision: 2, summary: hm.summary })
+    expect(cap).toBeUndefined()
   })
 })

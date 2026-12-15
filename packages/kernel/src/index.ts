@@ -1,69 +1,37 @@
-export { readRange, type SessionFs } from './trace/fs.ts'
-export {
-  ATIF_SCHEMA_VERSION,
-  toAtif,
-  type AtifAgent,
-  type AtifFinalMetrics,
-  type AtifMetrics,
-  type AtifObservation,
-  type AtifObservationResult,
-  type AtifStep,
-  type AtifSubagentRef,
-  type AtifToolCall,
-  type AtifTrajectory,
-} from './export/atif.ts'
-export {
-  OTLP_SEMCONV_VERSION,
-  toOtlp,
-  type OtlpAnyValue,
-  type OtlpExportTraceRequest,
-  type OtlpKeyValue,
-  type OtlpSpan,
-} from './export/otlp.ts'
-export {
-  diffContext,
-  type ContextDiff,
-  type ContextDiffRejection,
-  type ContextDiffResult,
-  type SlotDiff,
-  type SystemDiff,
-  type TokenDiff,
-  type ToolsDiff,
-} from './context/diff.ts'
+export { assertTrace, firstIssue, isTrace, laneSchema, skippedEntrySchema } from './schema/index.ts'
+export { TRACE_SCHEMA, traceEventBodySchema, traceEventSchema, traceSchema } from './schema/index.ts'
+export { traceSessionSchema, viewInfoSchema } from './schema/index.ts'
+export type { ContextSlot, ContextSlotName, ContextTokens, EventOf, EventSlot } from './schema/index.ts'
+export type { PromptSlot, ReconstructResult, SkippedEntry, Trace, TraceEvent } from './schema/index.ts'
+export type { TraceEventPayloads, TracePromptSnapshotPayload, TraceSession } from './schema/index.ts'
+export type { TruncatedPath, ViewInfo } from './schema/index.ts'
+export { isCanonicalTraceFile, readRange, type SessionFs } from './trace/fs.ts'
+export { ATIF_SCHEMA_VERSION, toAtif } from './export/atif.ts'
+export type { AtifAgent, AtifFinalMetrics, AtifMetrics, AtifObservation } from './export/atif.ts'
+export type { AtifObservationResult, AtifStep, AtifSubagentRef, AtifToolCall } from './export/atif.ts'
+export type { AtifTrajectory } from './export/atif.ts'
+export { OTLP_SEMCONV_VERSION, toOtlp } from './export/otlp.ts'
+export type { OtlpAnyValue, OtlpExportTraceRequest, OtlpKeyValue, OtlpSpan } from './export/otlp.ts'
+export { diffContext, type ContextDiff, type ContextDiffRejection } from './context/diff.ts'
+export type { ContextDiffResult, SlotDiff, SystemDiff, TokenDiff, ToolsDiff } from './context/diff.ts'
 export { fold, summaryOf, type TraceFold } from './projection/fold.ts'
 export { eventMatcher } from './projection/event-search.ts'
 export { pairToolResults } from './projection/tool-results.ts'
-export { projectBottlenecks, type ToolBreakdown } from './projection/bottlenecks.ts'
-export { compareSessions, type SessionComparison } from './projection/compare-sessions.ts'
-export { isCanonicalTraceFile } from './trace/load.ts'
+export { projectBottlenecks } from './projection/bottlenecks.ts'
+export type { ToolBreakdown, ToolFailures, ToolOutput, ToolTiming } from './projection/bottlenecks.ts'
+export { compareSessions } from './projection/compare-sessions.ts'
+export type { ComparedReading, Reading, SessionComparison } from './projection/compare-sessions.ts'
 export { mainAgentId } from './trace/lanes.ts'
-export {
-  projectLanes,
-  projectRequests,
-  type LaneMarker,
-  type RequestEntry,
-  type TimelineLane,
-} from './projection/timeline.ts'
-export {
-  foldHookRuns,
-  hiddenAfterCompaction,
-  projectTurns,
-  type Turn,
-  type TurnRow,
-  type TurnTotals,
-} from './projection/turns.ts'
-export {
-  costOfEvents,
-  priceRequestUsage,
-  priceTrace,
-  sumCosts,
-  UNPRICED_REASONS,
-  type CostTotal,
-  type RequestCost,
-  type TraceCost,
-  type TracePricing,
-  type UnpricedReason,
-} from './cost/price-trace.ts'
+export { projectLanes, projectRequests, toolCallNames } from './projection/timeline.ts'
+export type { LaneMarker, RequestEntry, TimelineLane } from './projection/timeline.ts'
+export { foldHookRuns, hiddenAfterCompaction, projectTurns } from './projection/turns.ts'
+export type { Turn, TurnRow, TurnTotals } from './projection/turns.ts'
+export { costOfEvents, priceRequestUsage, priceTrace, sumCosts } from './cost/price-trace.ts'
+export { UNPRICED_REASONS } from './cost/price-trace.ts'
+export type { CostShares, CostTotal, RequestCost, TraceCost } from './cost/price-trace.ts'
+export type { TracePricing, UnpricedReason } from './cost/price-trace.ts'
 export { reconstruct } from './context/reconstruct.ts'
 export { snapshotPricing } from './cost/snapshot-pricing.ts'
-export { capStrings, fitView, toView, VIEW_BUDGET_BYTES, type FittedView } from './trace/view.ts'
+export { capStrings, DEFAULT_MAX_STRING, fitView, toView } from './trace/view.ts'
+export { VIEW_BUDGET_BYTES, type FittedView } from './trace/view.ts'
+export { compact, cutUtf16, FNV_OFFSET, fnv1a, jsonBytes, slotEventIds } from './utils.ts'

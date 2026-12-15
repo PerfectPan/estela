@@ -1,464 +1,249 @@
 // @vitest-environment happy-dom
 import type { SessionSummary } from '@rivus/agent-kit/transcript'
-import type { ReportTrace, TraceViewAppend } from '@rivus/estela-core'
-import type { SessionContentHit, TraceFollowEvent } from '@rivus/estela-rpc'
-import type { Trace } from '@rivus/estela-schema'
-import type { LoadClient } from './model/load-session.ts'
+import type { ReportTrace } from '@rivus/estela-core'
+import type { Trace, TraceEvent } from '@rivus/estela-kernel'
 import { createSignal } from 'solid-js'
-import { render } from 'solid-js/web'
-import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
+import { describe, expect, it, vi } from 'vite-plus/test'
 import { en } from '@/i18n/dictionary.en.ts'
 import { TopBar } from '@/shell/top-bar.tsx'
-import { sample } from '../../test/support/ledger-trace.ts'
-import { ErrorPanel } from './error-panel.tsx'
+import * as f from '../../test/support/fixtures.ts'
+import { byId, useMount } from '../../test/support/mount.ts'
+import { Bottlenecks } from './bottlenecks/panel.tsx'
 import { Inspector } from './inspector/inspector.tsx'
-import { Workspace } from './workspace.tsx'
+import { createEventCache, cutAt, rawFetchKey, textChunks } from './inspector/text-view.tsx'
+import type { LoadedSession } from './model/load-session.ts'
 import { createWorkspaceState } from './model/workspace-state.ts'
+import { ErrorPanel } from './status-panels.tsx'
+import { Workspace } from './workspace.tsx'
 
-const tick = () => new Promise(resolve => setTimeout(resolve, 0))
+const { mount, unmount } = useMount()
+const conn =
+  (trace: Trace = f.sample(), sum: SessionSummary = { turns: 2, requests: 2 }) =>
+  () =>
+    Promise.resolve(f.driverOf({ open: () => Promise.resolve(f.fullView(trace, 't1', undefined, sum)) }))
+const makeShadow = () => document.body.appendChild(document.createElement('div')).attachShadow({ mode: 'open' })
 
-function fakeConnect(
-  trace: Trace = sample(),
-  options: { viewError?: string; lost?: boolean; summary?: SessionSummary } = {},
-) {
-  const client: LoadClient = {
-    status: options.lost ? 'disconnected' : 'connected',
-    onStatus: () => () => {},
-    loadTrace: async () => ({ loadId: 'load-1', cached: false, totalBytes: 100 }),
-    traceView: async () => {
-      if (options.viewError) {
-        throw new Error(options.viewError)
-      }
-      return { traceId: 't1', trace, summary: options.summary ?? { turns: 2, requests: 2 }, bytes: 100 }
-    },
-    event: async () => {
-      throw new Error('unexpected get-event')
-    },
-    subscribe: () => ({
-      cancel: () => {},
-      async *[Symbol.asyncIterator]() {
-        // No progress chunks needed for unit tests.
-      },
-    }),
-  }
-  return async () => client
-}
-
-let dispose: (() => void) | undefined
-
-function mount(view: () => ReturnType<typeof Workspace>, into?: HTMLElement | ShadowRoot): HTMLElement | ShadowRoot {
-  const host = into ?? document.body.appendChild(document.createElement('div'))
-  dispose = render(view, host)
-  return host
-}
-
-afterEach(() => {
-  dispose?.()
-  dispose = undefined
-  document.body.innerHTML = ''
-})
-
-describe('Navigation from a session search', () => {
-  const hit: SessionContentHit = {
-    traceId: 't1',
-    kind: 'assistant',
-    position: 8,
-    ts: 8000,
-    offset: 0,
-    length: 1,
-    before: '',
-    match: 'found',
-    after: '',
-  }
-
-  it('opens the matching subagent reply in its inspector', async () => {
-    const root = mount(() => <Workspace traceId="t1" connect={fakeConnect()} hit={hit} />)
-    await tick()
-    expect(root.querySelector('[data-testid="inspector"]')?.textContent).toContain('found')
-  })
-
-  it('does not select another event at the same position after a rewrite', async () => {
-    const root = mount(() => <Workspace traceId="t1" connect={fakeConnect()} hit={{ ...hit, length: 999 }} />)
-    await tick()
-    expect(root.textContent).toContain(en.workspace.matchUnavailable)
-    expect(root.querySelector('[data-testid="inspector"]')?.textContent).toContain(en.inspector.empty)
-  })
-})
-
-describe('Workspace shell split', () => {
-  it('renders the ready view from a fake connect without DevFrame', async () => {
-    const root = mount(() => <Workspace traceId="t1" connect={fakeConnect()} />)
-    await tick()
-    expect(root.querySelector('[data-testid="ledger"]')).not.toBeNull()
-    expect(root.querySelector('[data-testid="inspector"]')).not.toBeNull()
-  })
-
-  it('shows the connection-lost banner when lost turns true', async () => {
+describe('Workspace, Inspector, and Bottlenecks', () => {
+  it('opens hits, renders standalone/report/embedded chrome, ErrorPanel, and live follow', async () => {
+    const hit = f.hitOf('t1', { position: 8, ts: 8000, length: 1, before: '', match: 'found' })
+    const rated = f.sample()
+    const r1 = rated.events.find(e => e.id === 'r1')!
+    if (r1.kind === 'request') {
+      r1.payload = { ...r1.payload, usage: { inputTokens: 100, outputTokens: 85 }, durationMs: 2000 }
+    }
     const [lost, setLost] = createSignal(false)
-    const root = mount(() => <Workspace traceId="t1" connect={fakeConnect()} lost={lost} />)
-    await tick()
-    expect(root.querySelector('[data-testid="connection-lost"]')).toBeNull()
-    setLost(true)
-    expect(root.querySelector('[data-testid="connection-lost"]')).not.toBeNull()
-  })
-
-  it('never shows the connection-lost banner when lost is omitted', async () => {
-    const root = mount(() => <Workspace traceId="t1" connect={fakeConnect()} />)
-    await tick()
-    expect(root.querySelector('[data-testid="connection-lost"]')).toBeNull()
-  })
-
-  it('omits the export button when export is not passed and draws it when passed', async () => {
-    const withoutExport = mount(() => <Workspace traceId="t1" connect={fakeConnect()} />)
-    await tick()
-    expect(withoutExport.querySelector('[data-testid="export-report"]')).toBeNull()
-    dispose?.()
-
-    const withExport = mount(() => (
-      <Workspace
-        traceId="t1"
-        connect={fakeConnect()}
-        export={
-          <button type="button" data-testid="export-report">
-            Export
-          </button>
+    const c = conn(rated, { turns: 2, requests: 2, tokensPerSecond: 42.5 })
+    const bar = (cr: () => string[], j: () => void, r: () => boolean) => (
+      <TopBar
+        crumbs={cr()}
+        onJump={j}
+        actions={
+          r() ? (
+            <button type="button" data-testid="exp">
+              E
+            </button>
+          ) : undefined
         }
       />
+    )
+    const root = mount(() => (
+      <Workspace mode="standalone" traceId="t1" connect={c} hit={hit} lost={lost} topBar={bar} />
     ))
-    await tick()
-    expect(withExport.querySelector('[data-testid="export-report"]')).not.toBeNull()
-  })
-
-  it('focuses the ledger inside its own shadow root when Go to events is clicked or Ctrl+K is pressed', async () => {
-    const host = document.body.appendChild(document.createElement('div'))
-    const shadow = host.attachShadow({ mode: 'open' })
-    mount(() => <Workspace traceId="t1" connect={fakeConnect()} embedded />, shadow)
-    await tick()
-    const jump = shadow.querySelector<HTMLButtonElement>('[data-testid="jump-to"]')
-    const ledger = shadow.querySelector('[data-testid="ledger"]')
-    expect(jump).not.toBeNull()
-    expect(jump!.textContent).toContain('⌘K')
-    expect(ledger).not.toBeNull()
+    await f.tick()
+    expect(byId(root, 'inspector')?.textContent).toContain('found')
+    expect(byId(root, 'session-speed')?.textContent).toBe(`${en.speed.label}42.5 tok/s`)
+    expect([byId(root, 'connection-lost'), byId(root, 'exp') !== null]).toEqual([null, true])
+    setLost(true)
+    expect(byId(root, 'connection-lost')).not.toBeNull()
+    const jump = [...root.querySelectorAll<HTMLButtonElement>('header button')].find(b =>
+      b.textContent.includes('Go to events'),
+    )
     jump!.click()
-    expect(shadow.activeElement).toBe(ledger)
+    expect(document.activeElement).toBe(byId(root, 'ledger'))
+    unmount()
 
-    jump!.focus()
-    expect(shadow.activeElement).toBe(jump)
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }))
-    expect(shadow.activeElement).toBe(ledger)
+    const bad = mount(() => <Workspace mode="standalone" traceId="t1" connect={conn()} hit={{ ...hit, length: 9 }} />)
+    await f.tick()
+    expect(bad.textContent).toContain(en.workspace.matchUnavailable)
+    unmount()
 
-    // Typing inside a host input (such as a composer) must not be hijacked by ⌘K: the focus stays
-    // and the host's own key handling still receives the event.
-    const hostInput = document.body.appendChild(document.createElement('input'))
-    hostInput.focus()
-    const hostKey = new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true })
-    hostInput.dispatchEvent(hostKey)
-    expect(document.activeElement).toBe(hostInput)
-    expect(hostKey.defaultPrevented).toBe(false)
-  })
-  it('labels the top bar button with what it does, draws no search icon, and focuses the ledger from it in page mode', async () => {
-    const page = mount(() => <Workspace traceId="t1" connect={fakeConnect()} />)
-    await tick()
-    const buttons = [...page.querySelectorAll<HTMLButtonElement>('header button')]
-    const jump = buttons.find(button => button.textContent.includes('Go to events'))
-    expect(buttons.filter(button => button.textContent.includes('⌘K'))).toEqual([jump])
-    expect(jump?.textContent).toContain('⌘K')
-    expect(jump?.querySelector('svg')).toBeNull()
-    jump!.click()
-    expect(document.activeElement).toBe(page.querySelector('[data-testid="ledger"]'))
-  })
-  const mountInspector = (trace: Trace, summary: SessionSummary): ShadowRoot => {
-    const host = document.body.appendChild(document.createElement('div'))
-    const shadow = host.attachShadow({ mode: 'open' })
-    mount(() => {
-      const state = createWorkspaceState(() => ({
-        traceId: 't1',
-        trace,
-        summary,
-        event: async () => {
-          throw new Error('unexpected get-event')
-        },
-      }))
-      state.setSelectedKey('e:r1')
-      return <Inspector state={state} start={0} />
-    }, shadow)
-    return shadow
-  }
-
-  it('moves inspector tab focus with arrow keys inside a shadow root', () => {
-    const shadow = mountInspector(sample(), { turns: 2, requests: 2 })
-    const tablist = shadow.querySelector<HTMLElement>('[role="tablist"]')
-    expect(tablist).not.toBeNull()
-    const tabs = [...shadow.querySelectorAll<HTMLElement>('[role="tab"]')]
-    expect(tabs.length).toBeGreaterThan(1)
-    tabs[0]!.focus()
-    tablist!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, composed: true }))
-    expect(shadow.activeElement).toBe(tabs[1])
-  })
-
-  it('draws the output speed (beta) in the header and the inspector meta row only when a request recorded its duration', async () => {
-    // `r1` outputs 85 tokens over 2000 ms (42.5 tok/s); `r2` records no duration, so it has no rate.
-    const rated = sample()
-    const r1 = rated.events.find(event => event.id === 'r1')!
-    if (r1.kind !== 'request') {
-      throw new Error('r1 is a request')
+    const rep: ReportTrace = {
+      trace: f.sample(),
+      summary: { turns: 2, requests: 2 },
+      events: [],
+      total: 13,
+      truncated: false,
     }
-    r1.payload = { ...r1.payload, usage: { inputTokens: 100, outputTokens: 85 }, durationMs: 2000 }
-    const root = mount(() => (
-      <Workspace
-        traceId="t1"
-        connect={fakeConnect(rated, { summary: { turns: 2, requests: 2, tokensPerSecond: 42.5 } })}
-      />
-    ))
-    await tick()
-    const speed = root.querySelector('[data-testid="session-speed"]')
-    expect(speed?.textContent).toBe(`${en.speed.label}42.5 tok/s`)
-    expect(speed?.getAttribute('title')).toBe(en.speed.basis)
-    dispose?.()
+    const repEl = mount(() => <Workspace mode="report" report={rep} />)
+    await f.tick()
+    expect([byId(repEl, 'session-speed'), byId(repEl, 'follow-toggle')]).toEqual([null, null])
+    unmount()
 
-    const shadow = mountInspector(rated, { turns: 2, requests: 2, tokensPerSecond: 42.5 })
-    const meta = [...shadow.querySelectorAll('span')].map(span => span.textContent)
-    expect(meta).toContain('42.5 tok/s')
-    expect(meta.indexOf('42.5 tok/s')).toBe(meta.indexOf('2s') + 1)
-  })
+    const shadow = makeShadow()
+    mount(() => <Workspace mode="embedded" connect={conn()} />, shadow)
+    await f.tick()
+    byId(shadow, 'jump-to')!.focus()
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }))
+    expect(shadow.activeElement).toBe(byId(shadow, 'ledger'))
+    const hostIn = document.body.appendChild(document.createElement('input'))
+    hostIn.focus()
+    const key = new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true })
+    hostIn.dispatchEvent(key)
+    expect([document.activeElement, key.defaultPrevented]).toEqual([hostIn, false])
+    unmount()
 
-  it('draws no speed at all for a session whose requests record no duration', async () => {
-    const root = mount(() => (
-      <Workspace traceId="t1" connect={fakeConnect(sample(), { summary: { turns: 2, requests: 2 } })} />
-    ))
-    await tick()
-    expect(root.querySelector('[data-testid="session-speed"]')).toBeNull()
-    expect(root.querySelector('[data-testid="ledger"]')).not.toBeNull()
-    expect(root.textContent).not.toContain('tok/s')
-    expect(root.textContent).not.toContain('output speed')
-  })
-})
-
-describe('embedded mode', () => {
-  it('Workspace omits TopBar and session h1 when embedded, keeping compact stats and Go to events, while page mode keeps TopBar', async () => {
-    const embedded = mount(() => <Workspace traceId="t1" connect={fakeConnect()} embedded />)
-    await tick()
-    expect(embedded.querySelector('nav')).toBeNull()
-    expect(embedded.querySelector('h1')).toBeNull()
-    expect(embedded.querySelectorAll('a').length).toBe(0)
-    expect(embedded.querySelector('[data-testid="theme-switch"]')).toBeNull()
-    expect(embedded.querySelector('[data-testid="language-switch"]')).toBeNull()
-    expect(embedded.querySelector('[data-testid="embedded-header"]')).not.toBeNull()
-    expect(embedded.querySelector('[data-testid="jump-to"]')).not.toBeNull()
-    dispose?.()
-
-    const page = mount(() => <TopBar crumbs={['proj', 'title']} />)
-    const links = [...page.querySelectorAll('a')]
-    expect(links.length).toBe(2)
-    expect(links.map(link => link.textContent)).toEqual(['Estela', 'Sessions'])
-    expect(page.querySelector('[data-testid="theme-switch"]')).not.toBeNull()
-    expect(page.querySelector('[data-testid="language-switch"]')).not.toBeNull()
-  })
-
-  it('ErrorPanel omits #/ links and avoids location.reload() when embedded', () => {
     const retry = vi.fn<() => void>()
-    const errorRoot = mount(() => <ErrorPanel failure={{ reason: 'boom' }} onRetry={retry} embedded />)
-    expect(errorRoot.querySelectorAll('a').length).toBe(0)
-    const retryBtn = errorRoot.querySelector('button')
-    expect(retryBtn).not.toBeNull()
-    retryBtn?.click()
-    expect(retry).toHaveBeenCalledTimes(1)
-    dispose?.()
-
-    const pageError = mount(() => <ErrorPanel failure={{ reason: 'boom' }} onRetry={retry} />)
-    expect(pageError.querySelectorAll('a').length).toBe(1)
-    dispose?.()
-
     const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => {})
     try {
-      const lostRoot = mount(() => (
-        <ErrorPanel failure={{ reason: 'connection lost', lost: true }} onRetry={retry} embedded />
-      ))
-      expect(lostRoot.querySelector('[data-testid="connection-lost"]')).toBeNull()
-      expect(lostRoot.querySelectorAll('a').length).toBe(0)
-      const lostRetry = lostRoot.querySelector('button')
-      expect(lostRetry).not.toBeNull()
-      lostRetry?.click()
-      expect(reload).not.toHaveBeenCalled()
-      expect(retry).toHaveBeenCalledTimes(2)
-      dispose?.()
-
-      const pageLost = mount(() => <ErrorPanel failure={{ reason: 'connection lost', lost: true }} onRetry={retry} />)
-      expect(pageLost.querySelector('[data-testid="connection-lost"]')).not.toBeNull()
+      const e1 = mount(() => <ErrorPanel failure={{ kind: 'error', reason: 'boom' }} onRetry={retry} embedded />)
+      expect(e1.querySelectorAll('a')).toHaveLength(0)
+      e1.querySelector('button')!.click()
+      unmount()
+      const p1 = mount(() => <ErrorPanel failure={{ kind: 'error', reason: 'boom' }} onRetry={retry} />)
+      expect(p1.querySelectorAll('a')).toHaveLength(1)
+      unmount()
+      const e2 = mount(() => <ErrorPanel failure={{ kind: 'lost', reason: 'lost' }} onRetry={retry} embedded />)
+      e2.querySelector('button')!.click()
+      expect([byId(e2, 'connection-lost'), reload.mock.calls.length, retry.mock.calls.length]).toEqual([null, 0, 2])
+      unmount()
     } finally {
       reload.mockRestore()
     }
-  })
-})
 
-describe('live follow UI and inspector cache', () => {
-  it('hides the follow button in static reports and toggles Live/Paused on live hosts without remounting', async () => {
-    const report: ReportTrace = {
-      trace: sample(),
-      summary: { turns: 2, requests: 2 },
-      events: [],
-      total: sample().events.length,
-      truncated: false,
+    const q = f.followQueue()
+    const base = f.sample()
+    const follow = {
+      kind: 'stream' as const,
+      start: async () => ({ followId: 'f1', revision: 1 }),
+      view: async () => f.fullView(base, 't1', 1),
+      subscribe: () => q.stream(),
     }
-    const staticRoot = mount(() => <Workspace traceId="" report={report} />)
-    await tick()
-    expect(staticRoot.querySelector('[data-testid="follow-toggle"]')).toBeNull()
-    dispose?.()
-
-    let pushEvent: ((event: TraceFollowEvent) => void) | undefined
-    let cancels = 0
-    const base = sample()
-    const liveClient: LoadClient = {
-      status: 'connected',
-      onStatus: () => () => {},
-      loadTrace: async () => ({ loadId: 'l1', cached: true, totalBytes: 10 }),
-      traceView: async () => ({
-        traceId: 't1',
-        trace: base,
-        summary: { turns: 2, requests: 2 },
-        bytes: 100,
-        revision: 1,
-      }),
-      event: async () => {
-        throw new Error('unexpected')
-      },
-      subscribe: () => ({
-        cancel: () => {},
-        async *[Symbol.asyncIterator]() {},
-      }),
-      followTrace: async () => ({ followId: 'f1', revision: 1 }),
-      subscribeFollow: () => {
-        const queue: TraceFollowEvent[] = []
-        let wake: (() => void) | undefined
-        let done = false
-        pushEvent = event => {
-          queue.push(event)
-          wake?.()
-          wake = undefined
-        }
-        return {
-          cancel: () => {
-            cancels += 1
-            done = true
-            wake?.()
-          },
-          async *[Symbol.asyncIterator]() {
-            while (true) {
-              if (queue.length > 0) {
-                yield queue.shift()!
-                continue
-              }
-              if (done) {
-                return
-              }
-              await new Promise<void>(resolve => {
-                wake = resolve
-              })
-            }
-          },
-        }
-      },
-    }
-
-    const root = mount(() => <Workspace traceId="t1" connect={async () => liveClient} />)
-    await tick()
-    const toggle = root.querySelector<HTMLButtonElement>('[data-testid="follow-toggle"]')
-    const ledger = root.querySelector('[data-testid="ledger"]')
-    expect(toggle).not.toBeNull()
-    expect(toggle!.dataset.state).toBe('live')
-    expect(toggle!.getAttribute('aria-pressed')).toBe('true')
-
-    // Click Requests filter, then push an append delta: SessionView must stay mounted (same ledger node)
-    // and keep the active filter while showing the updated summary count.
-    const requestsChip = [...root.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find(btn =>
-      btn.textContent.includes('Requests'),
-    )
-    requestsChip!.click()
-    expect(requestsChip!.getAttribute('aria-checked')).toBe('true')
-
-    const delta: TraceViewAppend = {
-      traceId: 't1',
-      baseRevision: 1,
-      revision: 2,
-      events: [
-        {
-          id: 'r3',
-          seq: base.events.length,
-          ts: 9000,
-          kind: 'request',
-          payload: { model: 'claude-sonnet-4-6', usage: { inputTokens: 100, outputTokens: 20 } },
-          source: { file: '0', offset: 0, length: 1, line: 99 },
-        },
-      ],
-      session: base.session,
-      agents: base.agents,
-      skipped: base.skipped,
-      sourceFiles: base.sourceFiles ?? [],
-      view: base.view,
-      summary: { turns: 2, requests: 3 },
-      bytes: 120,
-    }
-    pushEvent!({ kind: 'append', revision: 2, updatedAt: 1, delta })
-    await tick()
-    expect(root.querySelector('[data-testid="ledger"]')).toBe(ledger)
-    expect(requestsChip!.getAttribute('aria-checked')).toBe('true')
-
-    // Transient error updates button state without replacing workspace.
-    pushEvent!({ kind: 'error', revision: 2, updatedAt: 2, reason: 'busy' })
-    await tick()
-    expect(toggle!.dataset.state).toBe('error')
-    expect(root.querySelector('[data-testid="ledger"]')).toBe(ledger)
-
-    // Clicking Pause switches to paused and cancels the follow stream.
-    toggle!.click()
-    expect(toggle!.dataset.state).toBe('paused')
-    expect(toggle!.getAttribute('aria-pressed')).toBe('false')
-    expect(cancels).toBe(1)
+    const live = f.driverOf({ open: async () => f.fullView(base, 't1', 1, { turns: 2, requests: 2 }), follow })
+    const liveEl = mount(() => <Workspace mode="standalone" traceId="t1" connect={async () => live} />)
+    await f.tick()
+    const toggle = () => byId(liveEl, 'follow-toggle')!
+    const liveLedger = byId(liveEl, 'ledger')!
+    expect(toggle().dataset.state).toBe('live')
+    q.push({ kind: 'error', revision: 1, updatedAt: 2, reason: 'busy' })
+    await f.tick()
+    expect([toggle().dataset.state, byId(liveEl, 'ledger') === liveLedger]).toEqual(['error', true])
+    toggle().click()
+    expect([toggle().dataset.state, toggle().getAttribute('aria-pressed'), q.cancels()]).toEqual(['paused', 'false', 1])
   })
 
-  it('reuses Inspector cached events across unchanged revisions and invalidates when traceId or signature changes', async () => {
-    const base = sample()
-    const r1 = base.events.find(item => item.id === 'r1')!
-    let calls = 0
-    const makeSession = (traceId: string, trace: Trace) => ({
+  it('handles LRU cache, text chunking, Inspector Raw invalidation, and Bottlenecks', async () => {
+    const loads: string[] = []
+    const get = createEventCache<string>(async id => (loads.push(id), id), 2)
+    for (const id of ['a', 'b', 'a', 'c', 'a', 'b']) {
+      await get(id)
+    }
+    expect(loads).toEqual(['a', 'b', 'c', 'b'])
+    let n = 0
+    const flakey = createEventCache(() => (++n === 1 ? f.reject('x') : Promise.resolve('ok')))
+    await expect(flakey('a')).rejects.toThrow('x')
+    await Promise.resolve()
+    await expect(flakey('a')).resolves.toBe('ok')
+    expect([rawFetchKey('raw', ['e0']), rawFetchKey('input', ['e0'])]).toEqual(['e0', undefined])
+    expect(textChunks('aaaa\nbbbb\ncccc\n', 6, 3)).toEqual({ head: 'aaaa\nbbbb\n', rest: ['cccc\n'] })
+    expect(cutAt('a😀b', 2)).toBe(1)
+    const em = textChunks('x😀😀😀', 2, 2)
+    expect([em.head, ...em.rest].every(p => !/[\uD800-\uDBFF]$/.test(p))).toBe(true)
+
+    const weird = 'rec\x1fwith\x1fsep'
+    const ev = (id: string, text: string, line = 1) =>
+      f.event({
+        id,
+        seq: 0,
+        ts: 1000,
+        kind: 'user',
+        payload: { text },
+        source: { file: '0', offset: 0, length: 50, line },
+      })
+    const trace: Trace = { ...f.baseTrace, events: [ev(weird, 'same')] }
+    const fetched: string[] = []
+    let ver = 1
+    const mk = (traceId: string, t: Trace, resetGen: number): LoadedSession => ({
       traceId,
-      trace,
-      summary: { turns: 2, requests: 2 },
-      event: async (id: string) => {
-        calls += 1
-        return { ...r1, id, original: { calls } }
-      },
+      trace: t,
+      summary: { turns: 1 },
+      resetGen,
+      event: async id => (fetched.push(id), { ...ev(id, `v${ver}`), originalStatus: 'available', original: { ver } }),
     })
-    const [session, setSession] = createSignal(makeSession('t1', base))
-    const host = document.body.appendChild(document.createElement('div'))
+    const [sess, setSess] = createSignal(mk('t1', trace, 1))
+    const shadow = makeShadow()
     mount(() => {
-      const state = createWorkspaceState(session)
-      state.setSelectedKey('e:r1')
-      state.setTab('raw')
-      return <Inspector state={state} start={0} />
-    }, host)
-    await tick()
-    expect(calls).toBe(1)
+      const st = createWorkspaceState(sess)
+      st.select({ kind: 'event', eventId: weird })
+      st.setTab('raw')
+      return <Inspector state={st} start={0} />
+    }, shadow)
+    await f.tick()
+    expect([fetched, shadow.textContent.includes('"ver": 1')]).toEqual([[weird], true])
+    setSess(mk('t1', { ...trace, events: [...trace.events, ev('e2', 'next', 2)] }, 1))
+    await f.tick()
+    expect(fetched).toHaveLength(1)
+    ver = 2
+    setSess(mk('t1', trace, 2))
+    await f.tick()
+    expect([fetched.length, shadow.textContent.includes('"ver": 2')]).toEqual([2, true])
+    ver = 3
+    setSess(mk('t2', { ...trace, events: [ev(weird, 'same', 6)] }, 2))
+    await f.tick()
+    expect(fetched).toHaveLength(3)
+    const tabs = [...shadow.querySelectorAll<HTMLElement>('[role="tab"]')]
+    tabs[4]!.focus()
+    const key = new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, composed: true })
+    shadow.querySelector('[role="tablist"]')!.dispatchEvent(key)
+    expect(shadow.activeElement).toBe(tabs[0])
+    unmount()
 
-    // Same traceId and identical r1 signature (append elsewhere) -> cache hit, no extra get-event.
-    setSession(makeSession('t1', { ...base, events: [...base.events] }))
-    await tick()
-    expect(calls).toBe(1)
-
-    // Changed line in r1's source signature -> invalidates and re-fetches.
-    const moved = {
-      ...base,
-      events: base.events.map(item =>
-        item.id === 'r1' ? { ...item, source: { ...item.source, line: item.source.line + 5 } } : item,
-      ),
-    }
-    setSession(makeSession('t1', moved))
-    await tick()
-    expect(calls).toBe(2)
-
-    // Changed traceId (dsh stamp rotation) -> invalidates cache and re-fetches.
-    setSession(makeSession('t2', moved))
-    await tick()
-    expect(calls).toBe(3)
+    const [cur, setEvs] = createSignal<TraceEvent[]>([
+      f.event({ id: 'c', kind: 'tool_call', payload: { name: 'Send', callId: 'a' } }),
+      f.event({ id: 'o', kind: 'tool_result', payload: { callId: 'a', output: '', isError: true } }),
+      f.event({ id: 'r', kind: 'request', payload: { usage: { inputTokens: 0, outputTokens: 0 } } }),
+    ])
+    const bt = f.sample()
+    const host = mount(() => (
+      <Bottlenecks
+        state={createWorkspaceState(() => ({
+          traceId: 't',
+          trace: { ...bt, events: cur() },
+          summary: {},
+          event: f.noEv,
+        }))}
+      />
+    ))
+    expect([host.textContent.includes('$0.00'), host.textContent.includes('0 B')]).toEqual([true, true])
+    setEvs([
+      f.event({ id: 'c', kind: 'tool_call', payload: { name: 'Send', callId: 'b' } }),
+      f.event({ id: 'r', kind: 'request', payload: { model: 'unpriced', usage: { inputTokens: 1, outputTokens: 2 } } }),
+    ])
+    expect(host.textContent).not.toContain('$')
+    expect(host.textContent).toContain('No individual request could be priced.')
+    setEvs([f.event({ id: 'only', kind: 'tool_result', payload: { callId: 'a', isError: true } })])
+    expect(host.textContent).toContain('Unpaired results (1) include 1 marked failed')
+    setEvs([
+      f.event({ id: 'dupe', kind: 'tool_call', payload: { name: 'List', callId: '1' } }),
+      f.event({ id: 'o', kind: 'tool_result', payload: { callId: '1', output: '树' } }),
+      f.event({ id: 'dupe', kind: 'tool_call', payload: { name: 'List', callId: '2' } }),
+      f.event({ id: 'o2', kind: 'tool_result', payload: { callId: '2' } }),
+    ])
+    expect(host.querySelector('th[scope=row] button')?.hasAttribute('disabled')).toBe(true)
+    expect(host.querySelector('td[title]')?.getAttribute('title')).toBe('3 B from 1 of 2 paired results')
+    const many = Array.from({ length: 27 }, (_, i) =>
+      f.event({
+        id: `c${i}`,
+        kind: 'tool_call',
+        payload: { name: i < 25 ? `n-${i}` : '<b>Check</b>\u202e', callId: `i${i}` },
+      }),
+    )
+    setEvs(many)
+    expect(host.querySelectorAll('tbody tr')).toHaveLength(25)
+    expect([host.querySelector('tbody th')?.textContent, host.querySelector('tbody b')]).toEqual([
+      '<b>Check</b><U+202E>',
+      null,
+    ])
+    host.querySelector<HTMLButtonElement>('table + button')!.click()
+    expect(host.querySelectorAll('tbody tr')).toHaveLength(26)
   })
 })

@@ -1,15 +1,9 @@
-import type { EventOf, TraceEvent } from '@rivus/estela-schema'
+import type { EventOf, TraceEvent } from '@rivus/estela-kernel'
 import * as z from 'zod/mini'
 import { translate as t } from '@/i18n/locale.ts'
-import { escapeBidi, previewText, previewUnknown } from './preview.ts'
 
-/** `payload.$truncated` from `toView`: this event has strings the view shortened (S12). */
-export function isShortened(event: TraceEvent | undefined): boolean {
-  const paths = event?.payload.$truncated
-  return paths !== undefined && paths.length > 0
-}
-
-/** Argument keys that name what a tool call acts on, in the order they are tried. */
+const [SOURCE_CHARS, OUTPUT_CHARS] = [2_048, 512]
+const BIDI_CONTROLS = /[\u202A-\u202E\u2066-\u2069]/g
 const TARGET_KEYS = [
   'command',
   'cmd',
@@ -22,16 +16,44 @@ const TARGET_KEYS = [
   'description',
   'prompt',
 ]
-
-/** Tool call arguments as the target reads them: one string, or named arguments. */
 const toolArgs = z.union([z.string(), z.record(z.string(), z.unknown())])
-/** A named argument the target can show: a path or a command, or a command as an argv array. */
 const targetArg = z.union([z.string(), z.array(z.string())])
+const withMessage = z.object({ message: z.string() })
 
-/** The one argument that says what a tool call acts on (a path, a command), or a JSON preview. Already a preview. */
+export const REPORT_ISSUE_URL = 'https://github.com/PerfectPan/estela/issues/new/choose'
+export const isUnknownFormatGeneration = (reason: string) => reason.includes('unknown format generation')
+export const messageOf = (error: unknown) => z.safeParse(withMessage, error).data?.message ?? String(error)
+export const escapeBidi = (text: string) =>
+  text.replace(BIDI_CONTROLS, ch => `<U+${ch.charCodeAt(0).toString(16).toUpperCase()}>`)
+export const isShortened = (event: TraceEvent | undefined) => (event?.payload.$truncated?.length ?? 0) > 0
+export const toolName = (event: EventOf<'tool_call'>) => escapeBidi(event.payload.name || 'tool')
+export const exitCode = (result: TraceEvent | undefined) =>
+  result?.kind === 'tool_result' ? result.payload.exitCode : undefined
+
+export function previewText(text: string): string {
+  const source = text.slice(0, SOURCE_CHARS)
+  const compact = escapeBidi(source.replace(/\s+/g, ' ').trim())
+  const preview = compact.slice(0, OUTPUT_CHARS).trimEnd()
+  return source.length < text.length || preview.length < compact.length ? `${preview}…` : preview
+}
+
+function previewUnknown(value: unknown): string {
+  if (value == null) {
+    return ''
+  }
+  if (typeof value === 'string') {
+    return previewText(value)
+  }
+  try {
+    return previewText(JSON.stringify(value))
+  } catch {
+    return ''
+  }
+}
+
 export function toolTarget(args: unknown): string {
   const parsed = z.safeParse(toolArgs, args).data
-  // The `typeof` tests below narrow the parsed unions (string or record; string or argv array).
+  // Narrowing parsed unions (string | record; string | string[]).
   if (typeof parsed === 'string') {
     return previewText(parsed)
   }
@@ -50,26 +72,12 @@ export function toolTarget(args: unknown): string {
   return previewUnknown(args)
 }
 
-/** The recorded tool name, bidi controls escaped. */
-export function toolName(event: EventOf<'tool_call'>): string {
-  return escapeBidi(event.payload.name || 'tool')
-}
-
-/** The exit code a tool result recorded. */
-export function exitCode(result: TraceEvent | undefined): number | undefined {
-  return result?.kind === 'tool_result' ? result.payload.exitCode : undefined
-}
-
 export interface RowText {
-  /** Plain text, in the body font. */
   text?: string
-  /** A command or a path, in the data font. */
   mono?: string
-  /** Muted text (reasoning). */
   muted?: boolean
 }
 
-/** One-line content of a ledger row. Session text is shown as recorded (bidi controls escaped). */
 export function rowText(event: TraceEvent): RowText {
   switch (event.kind) {
     case 'tool_call':
@@ -78,18 +86,14 @@ export function rowText(event: TraceEvent): RowText {
       return { text: previewUnknown(event.payload.output) }
     case 'request': {
       const { model = '', finishReason } = event.payload
-      return {
-        text: [escapeBidi(model), finishReason ? t('common.finishReason', { reason: escapeBidi(finishReason) }) : '']
-          .filter(Boolean)
-          .join(' · '),
-      }
+      const fin = finishReason ? t('common.finishReason', { reason: escapeBidi(finishReason) }) : ''
+      return { text: [escapeBidi(model), fin].filter(Boolean).join(' · ') }
     }
     case 'reasoning':
       return { text: previewText(event.payload.text ?? ''), muted: true }
     case 'hook':
       return { text: escapeBidi(event.payload.name || event.payload.event || event.payload.type || 'hook') }
     case 'compaction':
-      // `CompactionRow` draws a compaction's label and token counts; its summary is another event.
       return {}
     case 'unknown':
       return { text: previewText(event.payload.type) }
@@ -100,13 +104,11 @@ export function rowText(event: TraceEvent): RowText {
   }
 }
 
-/** A row's content as one line: text, then the command or path. */
 export function rowLine(event: TraceEvent): string {
   const text = rowText(event)
   return [text.text, text.mono].filter(Boolean).join('  ')
 }
 
-/** The text an inspector tab shows for a value: strings as recorded, anything else as indented JSON. */
 export function pretty(value: unknown): string {
   if (value == null) {
     return ''
@@ -117,7 +119,6 @@ export function pretty(value: unknown): string {
   try {
     return JSON.stringify(value, (key, inner: unknown) => (key === '$truncated' ? undefined : inner), 2)
   } catch {
-    // JSON.stringify threw (a BigInt or a cycle); String() is the last resort.
     // oxlint-disable-next-line typescript/no-base-to-string
     return String(value)
   }

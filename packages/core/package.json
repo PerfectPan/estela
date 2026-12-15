@@ -15,7 +15,6 @@
   },
   "dependencies": {
     "@rivus/estela-kernel": "workspace:*",
-    "@rivus/estela-schema": "workspace:*",
     "es-toolkit": "catalog:"
   },
   "devDependencies": {

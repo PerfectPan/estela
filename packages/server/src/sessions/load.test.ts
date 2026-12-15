@@ -1,270 +1,215 @@
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { createNodePlatform } from '@rivus/agent-kit/node'
 import type { SessionAdapter } from '@rivus/agent-kit/sessions'
+import { createNodePlatform } from '@rivus/agent-kit/node'
+import { cp, mkdir, readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import process from 'node:process'
+import { zstdCompressSync } from 'node:zlib'
 import { afterEach, describe, expect, it } from 'vite-plus/test'
-import { loadSession } from './load.ts'
-import { toKitPath } from './target.ts'
-import { MAX_CANONICAL_TRACE_BYTES } from './node-platform.ts'
+import { claudeUser, fixturePath, REPO, SRC, tempBag, traceOf } from '../../test/support/helpers.ts'
+import { createEstelaCore } from '../core/estela-core.ts'
 import { builtinAdapters } from './adapters.ts'
-import { createTraceStore } from '../store/trace-store.ts'
+import { loadSession } from './load.ts'
+import {
+  createShellPlatform,
+  decompressZstdBounded,
+  hardenPlatform,
+  MAX_CANONICAL_TRACE_BYTES,
+} from './node-platform.ts'
+import { loadErrorMessage, loadFailure, parseReadFailure } from './read-failure.ts'
+import { homeRedaction } from './redaction.ts'
+import { parseSessionTarget, toKitPath, traceIdOf } from './target.ts'
 
-const repo = join(dirname(fileURLToPath(import.meta.url)), '../../../..')
-const dirs: string[] = []
+const bag = tempBag('load-')
+afterEach(() => bag.clean())
 
-afterEach(async () => {
-  await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true })))
-})
+const canonicalHook = (payload: Record<string, unknown>) =>
+  JSON.stringify(
+    traceOf([{ id: 'e1', seq: 0, ts: 1, kind: 'hook', payload: payload as never, source: SRC }], {
+      agent: 'demo',
+      capabilities: [],
+      agents: [],
+    }),
+  )
 
-async function tempDir(): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), 'load-session-'))
-  dirs.push(dir)
-  return dir
-}
-
-/** A Claude Code session whose first record names a format generation no adapter reads. */
-async function unknownGeneration(): Promise<string> {
-  const dir = await tempDir()
-  const path = join(dir, 'session.jsonl')
-  await writeFile(path, `${JSON.stringify({ type: 'user', formatVersion: 2, uuid: 'u1', sessionId: 's-ug' })}\n`)
-  return path
-}
-
-/** A canonical trace file's text with one `hook` event carrying `payload`. */
-function canonicalHook(payload: Record<string, unknown>): string {
-  return JSON.stringify({
-    schema: 'estela',
-    agent: 'demo',
-    session: { id: 's' },
-    capabilities: [],
-    agents: [],
-    events: [{ id: 'e1', seq: 0, ts: 1, kind: 'hook', payload, source: { file: 'f', offset: 0, length: 1, line: 1 } }],
-    skipped: [],
-  })
-}
-
-/** A Grok session directory whose summary names a chat format the adapter does not read. */
-async function grokUnknownGeneration(): Promise<string> {
-  const dir = await tempDir()
-  await writeFile(join(dir, 'summary.json'), `${JSON.stringify({ chat_format_version: 2 })}\n`)
-  await writeFile(join(dir, 'updates.jsonl'), '')
-  return dir
-}
-
-describe('loadSession', () => {
-  it('detects Gemini chats before Claude head matching and preserves explicit reader selection', async () => {
-    const path = join(repo, 'fixtures/sessions/gemini-cli/conformance/plain/chats/session-1.jsonl')
-    const platform = createNodePlatform({ home: '/u/me', env: {} })
-    const target = { path }
-    const trace = await loadSession(target, { platform })
-    expect(trace.agent).toBe('gemini-cli')
-    expect(trace.events.some(event => event.kind === 'request')).toBe(true)
-    const custom: SessionAdapter = { ...builtinAdapters.pi!, agent: 'custom', detect: async () => false }
-    expect((await loadSession(target, { platform, adapters: { custom } })).agent).toBe('gemini-cli')
-    const dir = await tempDir()
-    await mkdir(join(dir, 'chats'))
-    const claude = join(dir, 'chats', 'claude.jsonl')
-    await cp(join(repo, 'fixtures/sessions/claude-code/conformance/plain/session.jsonl'), claude)
-    const original = await loadSession({ path: claude }, { platform })
-    expect(original.agent).toBe('claude-code')
-    expect(original.events).toHaveLength(9)
-    const legacy = join(dir, 'chats', 'session-legacy.json')
-    const records = (await readFile(path, 'utf8'))
-      .trim()
-      .split('\n')
-      .map(line => JSON.parse(line) as unknown)
-    await writeFile(
-      legacy,
-      JSON.stringify({ sessionId: 'legacy', projectHash: 'test', messages: records.slice(1) }, null, 2),
+describe('target, read-failure, hardening, and loadSession', () => {
+  it('pins traceIdOf/targets, formats read failures, bounds zstd bombs, and hardens readonly SQLite', async () => {
+    expect(traceIdOf({ agent: 'claude-code', path: '/u/me/.claude/projects/p/s.jsonl' })).toBe(
+      '61f12b7471b498527580d9be',
     )
-    const expected = await loadSession({ path: legacy, agent: 'gemini-cli' }, { platform })
-    const detected = await loadSession({ path: legacy }, { platform })
-    expect(expected.events.length).toBeGreaterThan(0)
-    expect(detected).toEqual(expected)
+    expect(traceIdOf({ agent: 'grok', path: '/u/me/.grok/sessions/a/b.jsonl', sessionId: 's2' })).toBe(
+      '8add3d2f035cb7c5c365734c',
+    )
+    if (process.platform === 'win32') {
+      const a = traceIdOf({ agent: 'claude-code', path: 'C:/Users/me/.claude/p/s.jsonl' })
+      expect(a).toBe(traceIdOf({ agent: 'claude-code', path: 'C:\\Users\\me\\.claude\\p\\s.jsonl' }))
+    }
+    expect(toKitPath('C:\\Users\\me/.claude', 'win32')).toBe('C:/Users/me/.claude')
+    expect(toKitPath('/u/a\\b', 'linux')).toBe('/u/a\\b')
+    expect(parseSessionTarget('/logs/a#b.jsonl#s1')).toEqual({ path: '/logs/a#b.jsonl', sessionId: 's1' })
+    expect(parseSessionTarget('#notes.jsonl')).toEqual({ path: '#notes.jsonl' })
+    expect(parseSessionTarget('/logs/a.jsonl#')).toEqual({ path: '/logs/a.jsonl' })
 
-    await expect(loadSession({ ...target, agent: 'claude-code' }, { platform })).rejects.toThrow(
+    const me = homeRedaction('/u/me').text
+    const ug = {
+      _tag: 'UnknownFormatGeneration' as const,
+      agent: 'claude-code',
+      file: '/u/me/.claude/s.jsonl',
+      line: 3,
+    }
+    expect(loadErrorMessage(ug, '/u/me/.claude/s.jsonl')).toBe(
+      'claude-code: /u/me/.claude/s.jsonl:3: unknown format generation',
+    )
+    expect(loadFailure(ug, me, '/u/me/.claude/s.jsonl')).toEqual({
+      file: '~/.claude/s.jsonl',
+      line: 3,
+      reason: 'unknown format generation',
+    })
+    expect(parseReadFailure('disk read failed', me, '/u/me/s.jsonl')).toEqual({
+      file: '~/s.jsonl',
+      reason: 'disk read failed',
+    })
+    const nf = loadFailure({ _tag: 'SessionNotFound', path: '/u/me/s.jsonl' }, me, '/u/me/s.jsonl')
+    expect(nf).toEqual({ file: '~/s.jsonl', reason: 'session file does not exist' })
+
+    const [a, b] = [Buffer.from('{"a":1}\n'), Buffer.from('{"b":2}\n')]
+    expect(decompressZstdBounded(Buffer.concat([zstdCompressSync(a), zstdCompressSync(b)]), 1024)).toEqual(
+      Buffer.concat([a, b]),
+    )
+    expect(() => decompressZstdBounded(zstdCompressSync(Buffer.alloc(10 * 1024 * 1024)), 1024 * 1024)).toThrow(
+      '1 MB decompression limit',
+    )
+    const chunk = zstdCompressSync(Buffer.alloc(600, 0x41))
+    expect(() => decompressZstdBounded(Buffer.concat([chunk, chunk]), 1024)).toThrow('1024-byte decompression limit')
+
+    const dir = await bag.dir()
+    const dbPath = join(dir, 's.sqlite')
+    const plat = createShellPlatform({ home: dir, env: {} })
+    expect(hardenPlatform(plat)).toBe(plat)
+    const rw = plat.sqlite!.open(dbPath)
+    rw.exec('CREATE TABLE t (x INTEGER)')
+    rw.close()
+    const pragmas = (readonly: boolean) => {
+      const db = plat.sqlite!.open(dbPath, { readonly })
+      const out = [db.prepare('PRAGMA trusted_schema').get(), db.prepare('PRAGMA cell_size_check').get()]
+      db.close()
+      return out
+    }
+    expect(pragmas(true)).toEqual([{ trusted_schema: 0 }, { cell_size_check: 1 }])
+    expect(pragmas(false)).toEqual([{ trusted_schema: 1 }, { cell_size_check: 0 }])
+  })
+
+  it('detects/routes adapters with progress, loads canonical traces with fallthrough, and rejects oversized/bad inputs', async () => {
+    const plat = createNodePlatform({ home: '/u/me', env: {} })
+    const geminiPath = fixturePath('gemini-cli', 'plain/chats/session-1.jsonl')
+    expect((await loadSession({ path: geminiPath }, { platform: plat })).agent).toBe('gemini-cli')
+    await expect(loadSession({ path: geminiPath, agent: 'claude-code' }, { platform: plat })).rejects.toThrow(
       'unknown format generation',
     )
-  })
 
-  it('routes a named custom adapter through direct and store loads, keeping progress', async () => {
-    const path = join(repo, 'fixtures/sessions/claude-code/conformance/plain/session.jsonl')
-    const platform = createNodePlatform({ home: '/u/me', env: {} })
+    const dir = await bag.dir()
+    await mkdir(join(dir, 'chats'))
+    const claude = join(dir, 'chats/claude.jsonl')
+    await cp(fixturePath('claude-code', 'plain/session.jsonl'), claude)
+    const claudeT = await loadSession({ path: claude }, { platform: plat })
+    expect([claudeT.agent, claudeT.events.length, claudeT.events[0]!.original !== undefined]).toEqual([
+      'claude-code',
+      9,
+      true,
+    ])
+
+    const legacy = join(dir, 'chats/session-legacy.json')
+    const recs = (await readFile(geminiPath, 'utf8'))
+      .trim()
+      .split('\n')
+      .map(l => JSON.parse(l) as unknown)
+    await writeFile(legacy, JSON.stringify({ sessionId: 'legacy', projectHash: 'test', messages: recs.slice(1) }))
+    const legAuto = await loadSession({ path: legacy }, { platform: plat })
+    expect(legAuto).toEqual(await loadSession({ path: legacy, agent: 'gemini-cli' }, { platform: plat }))
+
     const builtin = builtinAdapters['claude-code']!
     const reads: string[] = []
-    const adapter: SessionAdapter = {
+    const custom: SessionAdapter = {
       ...builtin,
       agent: 'custom-code',
       detect: async () => false,
-      load: async (files, ref, options) => {
+      load: async (f, ref, o) => {
         reads.push(ref.agent)
-        return builtin.load(files, { ...ref, agent: builtin.agent }, options)
+        return builtin.load(f, { ...ref, agent: builtin.agent }, o)
       },
     }
-    const adapters = { 'custom-code': adapter }
-    const target = { agent: 'custom-code', path }
-    const progress: number[] = []
-    const trace = await loadSession(target, { platform, adapters, onProgress: bytes => progress.push(bytes) })
-    expect(trace.events.length).toBeGreaterThan(0)
-    expect(progress.at(-1)).toBeGreaterThan(0)
-    const { store } = createTraceStore({
-      platform,
-      adapters,
+    const target = { agent: 'custom-code', path: claude }
+    const directP: number[] = []
+    await loadSession(target, { platform: plat, adapters: { 'custom-code': custom }, onProgress: n => directP.push(n) })
+    const core = createEstelaCore({
+      platform: plat,
+      adapters: { 'custom-code': custom },
       redacts: false,
-      resolve: () => ({ key: 'custom', target }),
+      resolve: () => ({ key: 'c', target }),
     })
-    const handle = await store.open('custom', {})
-    const storeProgress: number[] = []
-    handle.onProgress(({ bytesRead }) => storeProgress.push(bytesRead))
-    expect((await store.view('custom')).trace.events).toHaveLength(trace.events.length)
-    await handle.done
-    // The store emits completion itself; the preceding notifications must come from the adapter.
-    expect(storeProgress.slice(0, -1)).toEqual(progress)
-    handle.release()
+    const h = await core.store.open('c', {})
+    if (h.cached) {
+      throw new Error('expected uncached')
+    }
+    const storeP: number[] = []
+    h.onProgress(({ bytesRead }) => storeP.push(bytesRead))
+    await Promise.all([core.store.view('c'), h.done])
+    expect(storeP.slice(0, -1)).toEqual(directP)
     expect(reads).toEqual(['custom-code', 'custom-code'])
-  })
 
-  it('throws the unknown-generation wording, which the web parses into agent, file, and line', async () => {
-    const path = await unknownGeneration()
-    await expect(loadSession({ path }, { platform: createNodePlatform({ home: '/u/me', env: {} }) })).rejects.toThrow(
-      `claude-code: ${toKitPath(path)}:1: unknown format generation`,
+    const [ug, grok, txt] = [join(dir, 'ug.jsonl'), join(dir, 'grok'), join(dir, 'notes.txt')]
+    await mkdir(grok)
+    await Promise.all([
+      writeFile(ug, `${JSON.stringify({ type: 'user', formatVersion: 2, uuid: 'u1', sessionId: 's' })}\n`),
+      writeFile(join(grok, 'summary.json'), '{"chat_format_version":2}\n'),
+      writeFile(join(grok, 'updates.jsonl'), ''),
+      writeFile(txt, 'not a session\n'),
+    ])
+    const badLoads: [Parameters<typeof loadSession>[0], string | RegExp][] = [
+      [{ path: ug }, `claude-code: ${toKitPath(ug)}:1: unknown format generation`],
+      [{ agent: 'nosuch', path: ug }, 'no session adapter for nosuch'],
+      [{ agent: 'claude-code', path: grok }, /EISDIR/],
+      [{ path: txt }, `No adapter accepted ${txt}`],
+      [{ path: join(dir, 'missing.jsonl'), sessionId: 's1' }, 'missing.jsonl#s1 does not exist'],
+    ]
+    for (const [t, msg] of badLoads) {
+      await expect(loadSession(t, { platform: plat })).rejects.toThrow(msg)
+    }
+    const ctrl = new AbortController()
+    ctrl.abort(new Error('stop'))
+    await expect(loadSession({ path: ug }, { platform: plat, signal: ctrl.signal })).rejects.toThrow('stop')
+
+    const demoPath = join(REPO, 'fixtures/demo.trace.json')
+    expect(await loadSession({ path: demoPath }, { platform: plat })).toEqual(
+      JSON.parse(await readFile(demoPath, 'utf8')),
     )
-  })
+    const [valid, broken, fall] = [
+      join(dir, 'valid.trace.json'),
+      join(dir, 'broken.trace.json'),
+      join(dir, 'fall.jsonl'),
+    ]
+    await Promise.all([
+      writeFile(valid, canonicalHook({ type: 'hook_success', name: 'PreToolUse' })),
+      writeFile(broken, canonicalHook({ name: 'PreToolUse' })),
+      writeFile(fall, `${JSON.stringify({ schema: 'estela', truncated: true })}\n${claudeUser('/w', 'hi')}\n`),
+    ])
+    expect((await loadSession({ path: valid }, { platform: plat })).events).toHaveLength(1)
+    await expect(loadSession({ path: broken }, { platform: plat })).rejects.toThrow(`No adapter accepted ${broken}`)
+    await expect(loadSession({ path: fall }, { platform: plat })).rejects.toThrow('unknown format generation')
 
-  it('the SessionRef’s agent routes the read even when detection would pick another adapter', async () => {
-    const dir = await grokUnknownGeneration()
-    // Named Claude Code, the Grok directory is read as a Claude file: the failure is Claude
-    // Code's directory read failure (EISDIR), not Grok's summary handling — routing beat
-    // detection, which would have picked Grok for this directory.
-    await expect(
-      loadSession({ agent: 'claude-code', path: dir }, { platform: createNodePlatform({ home: '/u/me', env: {} }) }),
-    ).rejects.toThrow(/EISDIR/)
-  })
-
-  it('a SessionRef naming an agent without an adapter fails with capability-unsupported wording', async () => {
-    const path = await unknownGeneration()
-    await expect(
-      loadSession({ agent: 'nosuch', path }, { platform: createNodePlatform({ home: '/u/me', env: {} }) }),
-    ).rejects.toThrow('no session adapter for nosuch')
-  })
-
-  it('a file no adapter recognizes fails detection with the target label', async () => {
-    const dir = await tempDir()
-    const path = join(dir, 'notes.txt')
-    await writeFile(path, 'not a session at all\n')
-    await expect(loadSession({ path }, { platform: createNodePlatform({ home: '/u/me', env: {} }) })).rejects.toThrow(
-      `No adapter accepted ${path}`,
-    )
-  })
-
-  it('falls through a canonical head whose body is not JSON to the kit adapters', async () => {
-    const dir = await tempDir()
-    const path = join(dir, 'session.jsonl')
-    // The head says "canonical Estela", the body is a Claude record. The schema parse
-    // fails with SyntaxError, the file falls through to the kit adapters, and the canonical
-    // first record is one no adapter reads — not a raw JSON parse error.
-    await writeFile(
-      path,
-      `${JSON.stringify({ schema: 'estela', truncated: true })}\n${JSON.stringify({
-        type: 'user',
-        uuid: 'u1',
-        timestamp: '2026-01-01T00:00:00.000Z',
-        sessionId: 's-fall',
-        cwd: '/work/app',
-        message: { role: 'user', content: 'Run the fall-through checks' },
-      })}\n`,
-    )
-    await expect(loadSession({ path }, { platform: createNodePlatform({ home: '/u/me', env: {} }) })).rejects.toThrow(
-      `claude-code: ${toKitPath(path)}:1: unknown format generation`,
-    )
-  })
-
-  it('an aborted load rejects with the signal’s reason', async () => {
-    const path = await unknownGeneration()
-    const controller = new AbortController()
-    const reason = new Error('stop reading')
-    controller.abort(reason)
-    await expect(
-      loadSession({ path }, { platform: createNodePlatform({ home: '/u/me', env: {} }), signal: controller.signal }),
-    ).rejects.toThrow(reason)
-  })
-
-  it('a missing file is named with its path#id label', async () => {
-    const dir = await tempDir()
-    const path = join(dir, 'missing.jsonl')
-    await expect(
-      loadSession({ path, sessionId: 's1' }, { platform: createNodePlatform({ home: '/u/me', env: {} }) }),
-    ).rejects.toThrow(`${path}#s1 does not exist`)
-  })
-
-  it('a canonical Estela file loads as the parsed file, originals included', async () => {
-    const path = join(repo, 'fixtures/demo.trace.json')
-    // No kit adapter accepts this file, so only the canonical fast path can return it.
-    const expected: unknown = JSON.parse(await readFile(path, 'utf8'))
-    const trace = await loadSession({ path }, { platform: createNodePlatform({ home: '/u/me', env: {} }) })
-    expect(trace).toEqual(expected)
-  })
-
-  it('a canonical file with a payload that does not match its kind falls through to the kit', async () => {
-    const dir = await tempDir()
-    const platform = createNodePlatform({ home: '/u/me', env: {} })
-    const valid = join(dir, 'valid.trace.json')
-    await writeFile(valid, canonicalHook({ type: 'hook_success', name: 'PreToolUse' }))
-    expect((await loadSession({ path: valid }, { platform })).events).toHaveLength(1)
-    // A hook without `type`, as older generated traces wrote it, is not a canonical trace.
-    const broken = join(dir, 'broken.trace.json')
-    await writeFile(broken, canonicalHook({ name: 'PreToolUse' }))
-    await expect(loadSession({ path: broken }, { platform })).rejects.toThrow(`No adapter accepted ${broken}`)
-  })
-
-  it('a real Claude Code fixture loads with its events and originals', async () => {
-    const dir = await tempDir()
-    const projects = join(dir, 'projects/app')
-    await mkdir(projects, { recursive: true })
-    await cp(
-      join(repo, 'fixtures/sessions/claude-code/conformance/plain/session.jsonl'),
-      join(projects, 'session.jsonl'),
-    )
-    const platform = createNodePlatform({ home: dir, env: {} })
-    const trace = await loadSession(
-      { agent: 'claude-code', path: join(projects, 'session.jsonl'), sessionId: 's' },
-      { platform },
-    )
-    expect(trace.schema).toBe('estela')
-    expect(trace.agent).toBe('claude-code')
-    expect(trace.events.length).toBeGreaterThan(0)
-    expect(trace.events[0]!.original).toBeDefined()
-  })
-
-  it('refuses a canonical Estela file larger than MAX_CANONICAL_TRACE_BYTES before reading the whole file', async () => {
-    const dir = await tempDir()
-    const path = join(dir, 'huge.trace.json')
-    await writeFile(path, canonicalHook({ type: 'hook_success', name: 'PreToolUse' }))
-    const base = createNodePlatform({ home: dir, env: {} })
-    // `loadSession` reads a canonical file at the path as given.
-    const read = path
-    const wrapped = {
-      ...base,
-      fs: {
-        ...base.fs,
-        async stat(file: string, options?: { readonly followSymlinks?: boolean }) {
-          const actual = await base.fs.stat(file, options)
-          if (file === read && actual) {
-            return { ...actual, size: MAX_CANONICAL_TRACE_BYTES + 1 }
-          }
-          return actual
-        },
-        read(file: string, range?: { readonly start: number; readonly end?: number }) {
-          if (file === read && range?.end === undefined) {
-            throw new Error('should not read the full oversized file')
-          }
-          return base.fs.read(file, range)
-        },
+    const hugeFs = {
+      ...plat.fs,
+      stat: async (f: string, o?: { readonly followSymlinks?: boolean }) => {
+        const a = await plat.fs.stat(f, o)
+        return f === valid && a ? { ...a, size: MAX_CANONICAL_TRACE_BYTES + 1 } : a
+      },
+      read: (f: string, r?: { readonly start: number; readonly end?: number }) => {
+        if (f === valid && r?.end === undefined) {
+          throw new Error('must not read full')
+        }
+        return plat.fs.read(f, r)
       },
     }
-    await expect(loadSession({ path }, { platform: wrapped })).rejects.toThrow(
+    await expect(loadSession({ path: valid }, { platform: { ...plat, fs: hugeFs } })).rejects.toThrow(
       'canonical trace file exceeds the 256 MB limit',
     )
   })

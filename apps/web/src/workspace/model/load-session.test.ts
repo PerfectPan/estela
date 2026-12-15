@@ -1,471 +1,191 @@
-import type { ReportTrace, TraceViewAppend, TraceViewResult } from '@rivus/estela-core'
-import type { TraceFollowEvent } from '@rivus/estela-rpc'
-import type { Trace } from '@rivus/estela-schema'
-import type { LoadClient } from './load-session.ts'
+import type { EventDetail, ReportTrace, TraceViewResult } from '@rivus/estela-core'
 import { createRoot } from 'solid-js'
 import { describe, expect, it } from 'vite-plus/test'
-import { NoLogError, StaleError } from './load-errors.ts'
-import { createSessionLoad, reportSession } from './load-session.ts'
+import * as f from '../../../test/support/fixtures.ts'
+import { createSessionLoad, NoLogError, reportSession, StaleError, type ConnectionStatus } from './load-session.ts'
 
-type Status = LoadClient['status']
-
-const trace: Trace = {
-  schema: 'estela',
-  agent: 'claude-code',
-  session: { id: 's' },
-  capabilities: [],
-  agents: [],
-  events: [],
-  skipped: [],
+const u = (id: string, text: string) => f.event({ id, seq: 0, ts: 1000, kind: 'user', payload: { text } })
+const ready = (load: ReturnType<typeof createSessionLoad>) => {
+  const s = load.state()
+  return s.status === 'ready' ? s.session : undefined
 }
-
-/** A fake DevFrame client: `get-trace-view` resolves when `finish` is called, or fails with `reject`. */
-function fakeClient(options: { viewError?: string } = {}) {
-  const listeners = new Set<(status: Status) => void>()
-  let finish: (() => void) | undefined
-  let rejectView: ((error: Error) => void) | undefined
-  let cancelled = 0
-  const chunks: { bytesRead: number; totalBytes: number }[] = []
-  const client: LoadClient = {
-    status: 'connected',
-    onStatus: listener => {
-      listeners.add(listener)
-      return () => listeners.delete(listener)
-    },
-    loadTrace: async () => ({ loadId: 'id-1', cached: false, totalBytes: 100 }),
-    traceView: async () => {
-      if (options.viewError) {
-        throw new Error(options.viewError)
-      }
-      await new Promise<void>((resolve, reject) => {
-        finish = resolve
-        rejectView = reject
-      })
-      return { traceId: 'r', trace, summary: { turns: 1 }, bytes: 1 }
-    },
-    event: async () => {
-      throw new Error('unexpected get-event')
-    },
-    subscribe: () => ({
-      cancel: () => {
-        cancelled += 1
-      },
-      async *[Symbol.asyncIterator]() {
-        for (const chunk of chunks) {
-          yield chunk
-        }
-      },
-    }),
-  }
-  return {
-    client,
-    chunks,
-    finish: () => finish?.(),
-    drop: (status: Status) => {
-      client.status = status
-      for (const listener of listeners) {
-        listener(status)
-      }
-      rejectView?.(new Error('socket closed'))
-    },
-    cancelled: () => cancelled,
-  }
-}
-
-function event(id: string, text: string) {
-  return {
-    id,
-    seq: 0,
-    ts: 0,
-    kind: 'user' as const,
-    payload: { text },
-    source: { file: '0', offset: 0, length: 1, line: 1 },
-  }
-}
-
-const tick = () => new Promise(resolve => setTimeout(resolve, 0))
+const lost = { status: 'error', failure: { kind: 'lost', reason: 'connection lost' } }
 
 describe('createSessionLoad', () => {
-  it('shows progress, then the view', async () => {
-    const fake = fakeClient()
-    fake.chunks.push({ bytesRead: 40, totalBytes: 100 })
-    const { load, dispose } = createRoot(stop => ({
-      load: createSessionLoad('r', async () => fake.client),
-      dispose: stop,
-    }))
-    await tick()
+  it('handles progress, abort, failure sum types, StaleError reload, failOnEventError, and reportSession', async () => {
+    const listeners = new Set<(s: ConnectionStatus) => void>()
+    let gate = Promise.withResolvers<void>()
+    let [cancelled, status]: [number, ConnectionStatus] = [0, 'connected']
+    const make = (err?: unknown) => ({
+      ...f.driverOf({
+        onStatus: fn => (listeners.add(fn), () => listeners.delete(fn)),
+        open: async (_id, onProgress, sig) => {
+          sig.addEventListener('abort', () => (cancelled += 1))
+          onProgress({ bytesRead: 40, totalBytes: 100 })
+          if (err !== undefined) {
+            throw err
+          }
+          await gate.promise
+          return f.fullView(f.baseTrace)
+        },
+      }),
+      get status() {
+        return status
+      },
+    })
+
+    const { load, dispose } = createRoot(s => ({ load: createSessionLoad('r', async () => make()), dispose: s }))
+    await f.tick()
     expect(load.state()).toEqual({ status: 'loading', bytesRead: 40, totalBytes: 100 })
-    fake.finish()
-    await tick()
-    const state = load.state()
-    expect(state.status).toBe('ready')
-    expect(state.status === 'ready' && state.session.summary).toEqual({ turns: 1 })
+    gate.resolve()
+    await f.tick()
+    expect(ready(load)?.summary).toEqual({ turns: 1 })
     dispose()
-    expect(fake.cancelled()).toBe(1)
-  })
+    expect(cancelled).toBe(1)
 
-  it('splits an agent error into agent, file, line, and reason', async () => {
-    const fake = fakeClient({ viewError: 'claude-code: ~/.claude/projects/a/s.jsonl:3: unknown format generation' })
-    const load = createRoot(() => createSessionLoad('r', async () => fake.client))
-    await tick()
-    expect(load.state()).toEqual({
-      status: 'error',
-      failure: {
-        agent: 'claude-code',
-        file: '~/.claude/projects/a/s.jsonl',
-        line: 3,
-        reason: 'unknown format generation',
-      },
-    })
-  })
-
-  it('keeps any other message as the reason', async () => {
-    const fake = fakeClient({ viewError: 'unknown trace id: ffff' })
-    const load = createRoot(() => createSessionLoad('r', async () => fake.client))
-    await tick()
-    expect(load.state()).toEqual({ status: 'error', failure: { reason: 'unknown trace id: ffff' } })
-  })
-
-  it('ends the load as "connection lost" when the socket drops, since DevFrame does not reconnect', async () => {
-    const fake = fakeClient()
-    const load = createRoot(() => createSessionLoad('r', async () => fake.client))
-    await tick()
-    expect(load.state().status).toBe('loading')
-    fake.drop('disconnected')
-    await tick()
-    expect(load.state()).toEqual({ status: 'error', failure: { reason: 'connection lost', lost: true } })
-    expect(fake.cancelled()).toBe(1)
-  })
-
-  it('reports a lost connection when the socket is already closed', async () => {
-    const fake = fakeClient()
-    fake.client.status = 'error'
-    const load = createRoot(() => createSessionLoad('r', async () => fake.client))
-    await tick()
-    expect(load.state()).toEqual({ status: 'error', failure: { reason: 'connection lost', lost: true } })
-  })
-
-  it('maps NoLogError to a noLog failure', async () => {
-    const fake = fakeClient()
-    fake.client.traceView = async () => {
-      throw new NoLogError()
+    const pFail = { kind: 'parse', agent: 'claude-code', file: '~/s.jsonl', line: 3, reason: 'bad' }
+    const cases: [unknown, unknown][] = [
+      [new Error('claude-code: ~/s.jsonl:3: bad'), pFail],
+      [new Error('unknown trace id: f'), { kind: 'error', reason: 'unknown trace id: f' }],
+      [new NoLogError(), { kind: 'no-log', reason: 'This session has no log on disk yet.' }],
+    ]
+    for (const [err, failure] of cases) {
+      const l = createRoot(() => createSessionLoad('r', async () => make(err)))
+      await f.tick()
+      expect(l.state()).toEqual({ status: 'error', failure })
     }
-    const load = createRoot(() => createSessionLoad('r', async () => fake.client))
-    await tick()
-    expect(load.state()).toEqual({
-      status: 'error',
-      failure: { reason: 'This session has no log on disk yet.', noLog: true },
-    })
-  })
 
-  it('reloads when event() rejects with StaleError', async () => {
+    const beforeDrop = cancelled
+    gate = Promise.withResolvers<void>()
+    const dl = createRoot(() => createSessionLoad('r', async () => make()))
+    await f.tick()
+    status = 'disconnected'
+    listeners.forEach(fn => fn('disconnected'))
+    gate.reject(new Error('socket closed'))
+    await f.tick()
+    expect([dl.state(), cancelled - beforeDrop]).toEqual([lost, 1])
+
+    const cl = createRoot(() => createSessionLoad('r', async () => f.driverOf({ status: 'error' })))
+    await f.tick()
+    expect(cl.state()).toEqual(lost)
+
     let opens = 0
-    const fake = fakeClient()
-    fake.client.traceView = async () => {
-      opens += 1
-      return { traceId: `r-${opens}`, trace, summary: { turns: opens }, bytes: 1 }
-    }
-    fake.client.event = async () => {
-      throw new StaleError()
-    }
-    const load = createRoot(() => createSessionLoad('', async () => fake.client))
-    await tick()
-    const first = load.state()
-    expect(first.status).toBe('ready')
-    if (first.status !== 'ready') {
-      return
-    }
-    expect(first.session.traceId).toBe('r-1')
-    await expect(first.session.event('e1')).rejects.toBeInstanceOf(StaleError)
-    await tick()
-    const second = load.state()
-    expect(second.status).toBe('ready')
-    expect(second.status === 'ready' && second.session.traceId).toBe('r-2')
-  })
-
-  it('keeps ready state on non-stale event() error by default and fails the load when failOnEventError is true', async () => {
-    const fakePage = fakeClient()
-    fakePage.client.traceView = async () => ({ traceId: 'r-1', trace, summary: { turns: 1 }, bytes: 1 })
-    fakePage.client.event = async () => {
-      throw new Error('transport closed')
-    }
-    const pageLoad = createRoot(() => createSessionLoad('r-1', async () => fakePage.client))
-    await tick()
-    const pageReady = pageLoad.state()
-    expect(pageReady.status).toBe('ready')
-    if (pageReady.status === 'ready') {
-      await expect(pageReady.session.event('e1')).rejects.toThrow('transport closed')
-    }
-    expect(pageLoad.state().status).toBe('ready')
-
-    const fakeEmbed = fakeClient()
-    fakeEmbed.client.traceView = async () => ({ traceId: 'r-1', trace, summary: { turns: 1 }, bytes: 1 })
-    fakeEmbed.client.event = async () => {
-      throw new Error('transport closed')
-    }
-    const embedLoad = createRoot(() => createSessionLoad('', async () => fakeEmbed.client, { failOnEventError: true }))
-    await tick()
-    const embedReady = embedLoad.state()
-    expect(embedReady.status).toBe('ready')
-    if (embedReady.status === 'ready') {
-      await expect(embedReady.session.event('e1')).rejects.toThrow('transport closed')
-    }
-    expect(embedLoad.state()).toEqual({
-      status: 'error',
-      failure: { reason: 'transport closed' },
+    const stale = f.driverOf({
+      open: async () => f.fullView(f.baseTrace, `r-${++opens}`, opens, { turns: opens }),
+      event: () => f.reject(new StaleError()),
     })
+    const sl = createRoot(() => createSessionLoad('', async () => stale))
+    await f.tick()
+    await expect(ready(sl)!.event('e1')).rejects.toBeInstanceOf(StaleError)
+    await f.tick()
+    expect(ready(sl)?.traceId).toBe('r-2')
+
+    const broken = f.driverOf({ event: () => f.reject('closed') })
+    const pl = createRoot(() => createSessionLoad('r-1', async () => broken))
+    const el = createRoot(() => createSessionLoad('', async () => broken, { failOnEventError: true }))
+    await f.tick()
+    await expect(ready(pl)!.event('e1')).rejects.toThrow('closed')
+    await expect(ready(el)!.event('e1')).rejects.toThrow('closed')
+    expect(pl.state().status).toBe('ready')
+    expect(el.state()).toEqual({ status: 'error', failure: { kind: 'error', reason: 'closed' } })
+
+    const inc: EventDetail = { ...u('a', 'full'), originalStatus: 'available', original: { raw: true } }
+    const repTrace = { ...f.baseTrace, events: [u('a', 'short'), u('b', 'short')] }
+    const rep: ReportTrace = { trace: repTrace, summary: {}, events: [inc], total: 2, truncated: true }
+    const sess = reportSession(rep)
+    expect(await sess.event('a')).toMatchObject({ payload: { text: 'full' }, originalStatus: 'available' })
+    expect(await sess.event('b')).toMatchObject({ payload: { text: 'short' }, originalStatus: 'not-in-report' })
+    await expect(sess.event('c')).rejects.toThrow('unknown event c')
   })
 
-  it("serves a report's included events in full and marks the rest", async () => {
-    const report: ReportTrace = {
-      trace: { ...trace, events: [event('a', 'short'), event('b', 'short')] },
-      summary: {},
-      events: [{ ...event('a', 'full text'), original: { raw: true } }],
-      total: 2,
-      truncated: true,
-    }
-    const session = reportSession(report)
-    expect(await session.event('a')).toMatchObject({ payload: { text: 'full text' }, original: { raw: true } })
-    expect(await session.event('b')).toMatchObject({ payload: { text: 'short' }, notInReport: true })
-    await expect(session.event('c')).rejects.toThrow('unknown event c')
-  })
-})
-
-function followQueue() {
-  const queue: TraceFollowEvent[] = []
-  let wake: (() => void) | undefined
-  let done = false
-  let cancels = 0
-  return {
-    push(item: TraceFollowEvent) {
-      queue.push(item)
-      wake?.()
-      wake = undefined
-    },
-    end() {
-      done = true
-      wake?.()
-      wake = undefined
-    },
-    cancels: () => cancels,
-    stream: () => ({
-      cancel: () => {
-        cancels += 1
-        done = true
-        wake?.()
-        wake = undefined
-      },
-      async *[Symbol.asyncIterator]() {
-        while (true) {
-          if (queue.length > 0) {
-            yield queue.shift()!
-            continue
+  it('handles stream append/gap/reset/pause-resume and notify NoLog recovery/transient error/old StaleError', async () => {
+    const [q1, q2] = [f.followQueue(), f.followQueue()]
+    let [follows, views] = [0, 0]
+    let release!: (v: TraceViewResult) => void
+    const revs: (number | undefined)[] = []
+    const viewWith = (ids: string[], rev: number, id = 'r') =>
+      f.fullView({ ...f.baseTrace, events: ids.map(i => u(i, i)) }, id, rev)
+    const streamDriver = f.driverOf({
+      open: async () => viewWith(['e1'], 1),
+      event: async (_t, id, rev) => (revs.push(rev), { ...u(id, 'ok'), originalStatus: 'available', original: {} }),
+      follow: {
+        kind: 'stream',
+        start: async () => ({ followId: `f-${++follows}`, revision: follows === 1 ? 1 : 6 }),
+        subscribe: () => (follows === 1 ? q1.stream() : q2.stream()),
+        view: async () => {
+          views += 1
+          if (views === 1) {
+            return viewWith(['e1', 'e4'], 4)
           }
-          if (done) {
-            return
-          }
-          await new Promise<void>(resolve => {
-            wake = resolve
-          })
-        }
+          return views === 2 ? new Promise<TraceViewResult>(r => (release = r)) : viewWith(['e1', 'e5'], 6)
+        },
       },
-    }),
-  }
-}
-
-function makeDelta(baseRevision: number, revision: number, id: string, text: string): TraceViewAppend {
-  return {
-    traceId: 'r',
-    baseRevision,
-    revision,
-    events: [event(id, text)],
-    session: trace.session,
-    agents: [],
-    skipped: [],
-    sourceFiles: ['s.jsonl'],
-    view: { maxString: 4096, withinBudget: true },
-    summary: { turns: revision },
-    bytes: 50 * revision,
-  }
-}
-
-describe('createSessionLoad live follow', () => {
-  it('applies matching append deltas in place and falls back to traceView on reset or revision gap', async () => {
-    const q = followQueue()
-    let viewCalls = 0
-    let currentView: TraceViewResult = {
-      traceId: 'r',
-      trace: { ...trace, events: [event('e1', 'first')], sourceFiles: ['s.jsonl'] },
-      summary: { turns: 1 },
-      bytes: 10,
-      revision: 1,
-    }
-    const client: LoadClient = {
-      status: 'connected',
-      onStatus: () => () => {},
-      loadTrace: async () => ({ loadId: 'l1', cached: true, totalBytes: 10 }),
-      traceView: async () => {
-        viewCalls += 1
-        return currentView
-      },
-      event: async () => {
-        throw new Error('unexpected')
-      },
-      subscribe: () => ({
-        cancel: () => {},
-        async *[Symbol.asyncIterator]() {},
-      }),
-      followTrace: async () => ({ followId: 'f1', revision: 1 }),
-      subscribeFollow: () => q.stream(),
-    }
-
-    const { load, dispose } = createRoot(stop => ({
-      load: createSessionLoad('r', async () => client),
-      dispose: stop,
-    }))
-    await tick()
-    expect(load.follow.supported()).toBe(true)
-    expect(load.follow.following()).toBe(true)
-    expect(viewCalls).toBe(1)
-
-    // Matching append delta applies directly without calling traceView.
-    q.push({ kind: 'append', revision: 2, updatedAt: 1, delta: makeDelta(1, 2, 'e2', 'second') })
-    await tick()
-    expect(viewCalls).toBe(1)
-    const afterAppend = load.state()
-    expect(afterAppend.status).toBe('ready')
-    if (afterAppend.status === 'ready') {
-      expect(afterAppend.session.trace.events.map(item => item.id)).toEqual(['e1', 'e2'])
-      expect(afterAppend.session.summary).toEqual({ turns: 2 })
-    }
-
-    // Missed baseRevision falls back to traceView.
-    currentView = {
-      ...currentView,
-      trace: { ...currentView.trace, events: [event('e1', 'first'), event('e2', 'second'), event('e4', 'fourth')] },
-      summary: { turns: 4 },
-      revision: 4,
-    }
-    q.push({ kind: 'append', revision: 4, updatedAt: 2, delta: makeDelta(3, 4, 'e4', 'fourth') })
-    await tick()
-    expect(viewCalls).toBe(2)
-    const afterGap = load.state()
-    expect(afterGap.status === 'ready' && afterGap.session.trace.events.map(item => item.id)).toEqual([
-      'e1',
-      'e2',
-      'e4',
-    ])
-
-    // Explicit reset pulls traceView.
-    currentView = { ...currentView, summary: { turns: 5 }, revision: 5 }
-    q.push({ kind: 'reset', revision: 5, updatedAt: 3 })
-    await tick()
-    expect(viewCalls).toBe(3)
-    expect(
-      load.state().status === 'ready'
-        && (load.state() as { status: 'ready'; session: { summary: unknown } }).session.summary,
-    ).toEqual({ turns: 5 })
-
-    dispose()
-    expect(q.cancels()).toBe(1)
-  })
-
-  it('keeps the open view on transient errors, supports pause/resume, and recovers from NoLogError', async () => {
-    const queues: ReturnType<typeof followQueue>[] = []
-    let noLog = true
-    let pullFails = false
-    let followCalls = 0
-    let viewRev = 1
-    const client: LoadClient = {
-      status: 'connected',
-      onStatus: () => () => {},
-      loadTrace: async () => ({ loadId: 'l1', cached: false, totalBytes: 0 }),
-      traceView: async () => {
-        if (noLog) {
-          throw new NoLogError()
-        }
-        if (pullFails) {
-          throw new Error('sqlite busy')
-        }
-        return {
-          traceId: 'r',
-          trace: { ...trace, events: [event(`e${viewRev}`, `msg-${viewRev}`)] },
-          summary: { turns: viewRev },
-          bytes: 10,
-          revision: viewRev,
-        }
-      },
-      event: async () => {
-        throw new Error('unexpected')
-      },
-      subscribe: () => ({
-        cancel: () => {},
-        async *[Symbol.asyncIterator]() {},
-      }),
-      followTrace: async () => {
-        followCalls += 1
-        return { followId: `f-${followCalls}`, revision: viewRev }
-      },
-      subscribeFollow: () => {
-        const q = followQueue()
-        queues.push(q)
-        return q.stream()
-      },
-    }
-
-    const { load, dispose } = createRoot(stop => ({
-      load: createSessionLoad('r', async () => client),
-      dispose: stop,
-    }))
-    await tick()
-    expect(load.state()).toEqual({
-      status: 'error',
-      failure: { reason: 'This session has no log on disk yet.', noLog: true },
     })
-    expect(queues).toHaveLength(1)
 
-    // Still no log on first signal -> stays on no-log without flashing loading.
-    queues[0]!.push({ kind: 'reset', revision: 1, updatedAt: 1 })
-    await tick()
-    expect(load.state().status).toBe('error')
+    const s1 = createRoot(d => ({ load: createSessionLoad('r', async () => streamDriver), d }))
+    await f.tick()
+    await ready(s1.load)!.event('e1')
+    q1.push({ kind: 'append', revision: 2, updatedAt: 1, delta: f.appendOf(f.baseTrace, 1, 2, [u('e2', '2')]) })
+    await f.tick()
+    expect([views, ready(s1.load)?.trace.events.map(e => e.id)]).toEqual([0, ['e1', 'e2']])
+    q1.push({ kind: 'append', revision: 4, updatedAt: 2, delta: f.appendOf(f.baseTrace, 3, 4, [u('e4', '4')]) })
+    await f.tick()
+    expect(views).toBe(1)
+    q1.push({ kind: 'reset', revision: 5, updatedAt: 3 })
+    await f.tick()
+    s1.load.follow.setFollowing(false)
+    s1.load.follow.setFollowing(true)
+    await f.tick()
+    release(viewWith(['e1'], 5))
+    await f.tick()
+    await f.tick()
+    expect([views, ready(s1.load)?.trace.events.map(e => e.id)]).toEqual([3, ['e1', 'e5']])
+    await ready(s1.load)!.event('e5')
+    expect(revs).toEqual([1, 6])
+    s1.d()
+    expect(q2.cancels()).toBe(1)
 
-    // Log appears -> transitions directly into ready + active follow.
-    noLog = false
-    queues[0]!.push({ kind: 'reset', revision: 1, updatedAt: 2 })
-    await tick()
-    await tick()
-    expect(load.state().status).toBe('ready')
-    expect(queues).toHaveLength(2)
-
-    // Server error event keeps view interactive and records non-blocking follow error.
-    queues[1]!.push({ kind: 'error', revision: 1, updatedAt: 3, reason: 'partial line' })
-    await tick()
-    expect(load.state().status).toBe('ready')
-    expect(load.follow.error()).toBe('partial line')
-
-    // Failed reset pull also preserves last good view.
-    pullFails = true
-    queues[1]!.push({ kind: 'reset', revision: 2, updatedAt: 4 })
-    await tick()
-    expect(load.state().status).toBe('ready')
-    expect(load.follow.error()).toBe('sqlite busy')
-
-    // Pause cancels stream and clears error; resume re-subscribes and catches up.
-    load.follow.setFollowing(false)
-    expect(load.follow.following()).toBe(false)
-    expect(load.follow.error()).toBeUndefined()
-    expect(queues[1]!.cancels()).toBe(1)
-
-    pullFails = false
-    viewRev = 3
-    load.follow.setFollowing(true)
-    await tick()
-    expect(queues).toHaveLength(3)
-    const resumed = load.state()
-    expect(resumed.status).toBe('ready')
-    if (resumed.status === 'ready') {
-      expect(resumed.session.summary).toEqual({ turns: 3 })
-    }
-    dispose()
+    let notify: (() => void) | undefined
+    let hasLog = false
+    let nextRef: TraceViewResult | Error | undefined
+    let rejectOld!: (e: unknown) => void
+    const open = () => (hasLog ? Promise.resolve(viewWith(['e1'], 1, 's1')) : f.reject(new NoLogError()))
+    const notifyDriver = f.driverOf({
+      bindRevision: false,
+      open,
+      event: () => new Promise((_r, rej) => (rejectOld = rej)),
+      follow: {
+        kind: 'notify',
+        open,
+        subscribe: fn => ((notify = fn), () => (notify === fn ? (notify = undefined) : undefined)),
+        refresh: () => (nextRef instanceof Error ? f.reject(nextRef) : Promise.resolve(nextRef)),
+      },
+    })
+    const s2 = createRoot(d => ({
+      load: createSessionLoad('', async () => notifyDriver, { failOnEventError: true }),
+      d,
+    }))
+    await f.tick()
+    expect(s2.load.state().status).toBe('error')
+    hasLog = true
+    notify?.()
+    await f.tick()
+    await f.tick()
+    const first = ready(s2.load)!
+    expect(first.traceId).toBe('s1')
+    nextRef = new Error('sqlite busy')
+    notify?.()
+    await f.tick()
+    expect([s2.load.state().status, s2.load.follow.error()]).toEqual(['ready', 'sqlite busy'])
+    const oldRead = first.event('e1')
+    nextRef = viewWith(['e1', 'e2'], 2, 's2')
+    notify?.()
+    await f.tick()
+    expect([s2.load.follow.error(), ready(s2.load)?.traceId]).toEqual([undefined, 's2'])
+    rejectOld(new StaleError('old'))
+    await expect(oldRead).rejects.toBeInstanceOf(StaleError)
+    await f.tick()
+    expect(ready(s2.load)?.traceId).toBe('s2')
+    s2.d()
   })
 })

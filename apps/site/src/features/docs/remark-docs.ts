@@ -4,101 +4,69 @@ import type { MdxJsxFlowElement } from 'mdast-util-mdx-jsx'
 import { visit } from 'unist-util-visit'
 
 const REPOSITORY_BLOB = 'https://github.com/PerfectPan/estela/blob/main'
-// Keep paired with the literal `docs.docs.files` globs in `source.ts`.
+// Keep paired with `docs.docs.files` in `source.ts`.
 const INCLUDED_DOC = /^docs\/(?:guide|reference|architecture)\/[^/]+(?:\.zh-CN)?\.md$/
-
-interface EstelaImgAttrs {
-  width?: string
-  height?: string
-}
 
 declare module 'mdast' {
   interface Data {
-    estelaImgAttrs?: EstelaImgAttrs
+    estelaImgAttrs?: { width?: string; height?: string }
   }
 }
 
 function toRepoDocPath(filePath: string): string {
-  const normalized = filePath.replaceAll('\\', '/')
-  const marker = '/docs/'
-  const index = normalized.lastIndexOf(marker)
-  if (index !== -1) {
-    return normalized.slice(index + 1)
-  }
-  if (normalized.startsWith('docs/')) {
-    return normalized
-  }
-  return `docs/${normalized.replace(/^\/+/, '')}`
+  const norm = filePath.replaceAll('\\', '/')
+  const idx = norm.lastIndexOf('/docs/')
+  return idx !== -1 ? norm.slice(idx + 1) : norm.startsWith('docs/') ? norm : `docs/${norm.replace(/^\/+/, '')}`
 }
 
-// Paired with `docs.docs.files` in `source.ts`.
-function isIncludedDoc(repoPath: string): boolean {
-  return repoPath === 'docs/design/README.md' || INCLUDED_DOC.test(repoPath)
-}
-
-function docSiteUrl(repoPath: string): string {
-  const withoutDocs = repoPath.slice('docs/'.length)
-  const withoutExt = withoutDocs.replace(/(?:\.zh-CN)?\.md$/, '')
-  const slugPath = withoutExt.endsWith('/README') ? withoutExt.slice(0, -'/README'.length) : withoutExt
-  return `/docs/${slugPath}/`
-}
-
-/**
- * Rewrites a markdown link target from a doc under `docs/` to its site URL when the target is an included doc,
- * or to its `github.com/PerfectPan/estela/blob/main/...` URL otherwise. Absolute URLs and `#anchors` stay.
- * @internal
- */
+/** @internal */
 export function rewriteDocLink(href: string, docFilePath: string): string {
-  if (href === '' || href.startsWith('#') || href.startsWith('//') || /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(href)) {
+  if (!href || href.startsWith('#') || href.startsWith('//') || /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(href)) {
     return href
   }
-  const hashIndex = href.indexOf('#')
-  const rawPath = hashIndex === -1 ? href : href.slice(0, hashIndex)
-  const hash = hashIndex === -1 ? '' : href.slice(hashIndex)
-  if (rawPath === '') {
+  const hashIdx = href.indexOf('#')
+  const [rawPath, hash] = hashIdx === -1 ? [href, ''] : [href.slice(0, hashIdx), href.slice(hashIdx)]
+  if (!rawPath) {
     return href
   }
-  const currentRepoPath = toRepoDocPath(docFilePath)
-  const resolved = path.posix.normalize(path.posix.join(path.posix.dirname(currentRepoPath), rawPath))
+  const resolved = path.posix.normalize(path.posix.join(path.posix.dirname(toRepoDocPath(docFilePath)), rawPath))
   if (resolved.startsWith('..')) {
     return href
   }
-  if (isIncludedDoc(resolved)) {
-    return `${docSiteUrl(resolved)}${hash}`
+  if (resolved === 'docs/design/README.md' || INCLUDED_DOC.test(resolved)) {
+    const slug = resolved
+      .slice(5)
+      .replace(/(?:\.zh-CN)?\.md$/, '')
+      .replace(/\/README$/, '')
+    return `/docs/${slug}/${hash}`
   }
   return `${REPOSITORY_BLOB}/${resolved}${hash}`
 }
 
-function readAttr(tag: string, name: string): string | undefined {
-  const match = new RegExp(`\\b${name}\\s*=\\s*"([^"]*)"`, 'i').exec(tag)
-  return match?.[1]
-}
+const readAttr = (tag: string, name: string) => new RegExp(`\\b${name}\\s*=\\s*"([^"]*)"`, 'i').exec(tag)?.[1]
 
 function parseImgHtml(value: string): Image | undefined {
-  const trimmed = value.trim()
-  if (!/^<img\b[^>]*>$/i.test(trimmed)) {
-    return undefined
-  }
-  const src = readAttr(trimmed, 'src')
-  if (!src) {
-    return undefined
-  }
-  return {
-    type: 'image',
-    url: src,
-    alt: readAttr(trimmed, 'alt') ?? '',
-    data: {
-      estelaImgAttrs: {
-        width: readAttr(trimmed, 'width'),
-        height: readAttr(trimmed, 'height'),
-      },
-    },
-  }
+  const s = value.trim()
+  const src = /^<img\b[^>]*>$/i.test(s) ? readAttr(s, 'src') : undefined
+  return src
+    ? {
+        type: 'image',
+        url: src,
+        alt: readAttr(s, 'alt') ?? '',
+        data: { estelaImgAttrs: { width: readAttr(s, 'width'), height: readAttr(s, 'height') } },
+      }
+    : undefined
 }
 
-function replaceHtmlWithImage(parent: Parents, index: number, imgNode: Image): void {
-  // Narrowing of a known mdast Parents union so image vs block-paragraph placement stays type-safe without casts.
+function replaceHtmlWithImage(parent: Parents, index: number, img: Image): void {
   if (
+    parent.type === 'blockquote'
+    || parent.type === 'listItem'
+    || parent.type === 'footnoteDefinition'
+    || parent.type === 'mdxJsxFlowElement'
+  ) {
+    parent.children[index] = { type: 'paragraph', children: [img] }
+  } else if (
     parent.type === 'root'
     || parent.type === 'paragraph'
     || parent.type === 'heading'
@@ -110,78 +78,48 @@ function replaceHtmlWithImage(parent: Parents, index: number, imgNode: Image): v
     || parent.type === 'linkReference'
     || parent.type === 'mdxJsxTextElement'
   ) {
-    parent.children[index] = imgNode
-    return
-  }
-  if (
-    parent.type === 'blockquote'
-    || parent.type === 'listItem'
-    || parent.type === 'footnoteDefinition'
-    || parent.type === 'mdxJsxFlowElement'
-  ) {
-    parent.children[index] = { type: 'paragraph', children: [imgNode] }
+    parent.children[index] = img
   }
 }
 
-function setStringAttr(attributes: MdxJsxFlowElement['attributes'], name: string, value: string): void {
-  if (!attributes.some(attr => attr.type === 'mdxJsxAttribute' && attr.name === name)) {
-    attributes.push({ type: 'mdxJsxAttribute', name, value })
-  }
-}
-
-function isHtmlComment(value: string): boolean {
-  return /^<!--[\s\S]*-->$/.test(value.trim())
-}
-
-/**
- * Runs before Fumadocs' `remarkHeading` and `remarkImage`: removes the top-level `# ` heading (already rendered
- * by `DocsTitle`), rewrites relative links, and turns raw `<img>` HTML into mdast image nodes so Vite bundles them.
- */
 export function remarkDocsPre() {
   return (tree: Root, file: { path?: string }) => {
     if (!file.path) {
       throw new Error('remarkDocsPre expected a file path to resolve relative links')
     }
     const docFilePath = file.path
-    const firstH1 = tree.children.findIndex(child => child.type === 'heading' && child.depth === 1)
+    const firstH1 = tree.children.findIndex(c => c.type === 'heading' && c.depth === 1)
     if (firstH1 !== -1) {
       tree.children.splice(firstH1, 1)
     }
     visit(tree, (node, index, parent) => {
       if (node.type === 'link') {
         node.url = rewriteDocLink(node.url, docFilePath)
-        return
-      }
-      if (node.type === 'html' && index !== undefined && parent) {
-        if (isHtmlComment(node.value)) {
-          return
+      } else if (node.type === 'html' && index !== undefined && parent && !/^<!--[\s\S]*-->$/.test(node.value.trim())) {
+        const img = parseImgHtml(node.value)
+        if (img) {
+          replaceHtmlWithImage(parent, index, img)
+        } else {
+          const loc =
+            node.position?.start.line !== undefined ? `${docFilePath}:${node.position.start.line}` : docFilePath
+          throw new Error(`unexpected raw HTML in ${loc}: ${node.value.trim()}`)
         }
-        const imgNode = parseImgHtml(node.value)
-        if (imgNode) {
-          replaceHtmlWithImage(parent, index, imgNode)
-          return
-        }
-        const line = node.position?.start.line
-        const location = line !== undefined ? `${docFilePath}:${line}` : docFilePath
-        throw new Error(`unexpected raw HTML in ${location}: ${node.value.trim()}`)
       }
     })
   }
 }
 
-/** Runs after `remarkImage` to restore `width` and `height` attributes on converted `<img>` elements. */
 export function remarkDocsPost() {
+  const setAttr = (attrs: MdxJsxFlowElement['attributes'], name: string, value: string | undefined) => {
+    if (value && !attrs.some(a => a.type === 'mdxJsxAttribute' && a.name === name)) {
+      attrs.push({ type: 'mdxJsxAttribute', name, value })
+    }
+  }
   return (tree: Root) => {
     visit(tree, 'mdxJsxFlowElement', node => {
-      if (node.name !== 'img' || !node.data?.estelaImgAttrs) {
-        return
-      }
-      const { width, height } = node.data.estelaImgAttrs
-      if (width) {
-        setStringAttr(node.attributes, 'width', width)
-      }
-      if (height) {
-        setStringAttr(node.attributes, 'height', height)
+      if (node.name === 'img' && node.data?.estelaImgAttrs) {
+        setAttr(node.attributes, 'width', node.data.estelaImgAttrs.width)
+        setAttr(node.attributes, 'height', node.data.estelaImgAttrs.height)
       }
     })
   }

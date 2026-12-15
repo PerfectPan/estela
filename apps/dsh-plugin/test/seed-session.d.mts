@@ -1,34 +1,17 @@
-export interface SeedSessionOptions {
+export type SeededSession = { id: string; logPath: string; lastSeq: number; lastTurn: number }
+export type SeededLargeSession = SeededSession & { longest: { callId: string; length: number; tailMarker: string } }
+export function seedSession(o: {
   home: string
   cwd: string
   title?: string
   userText?: string
   repeats?: number
   fixturePath?: string
-}
-
-export interface SeededSession {
-  id: string
-  logPath: string
-  sessionDir: string
-  eventCount: number
-  lastSeq: number
-  lastTurn: number
-}
-
-export interface AppendTurnOptions {
-  startSeq: number
-  turn: number
-  userText: string
-  assistantText?: string
-}
-
-export interface AppendedTurn {
-  lastSeq: number
-  lastTurn: number
-  addedEvents: number
-}
-
-export function encodeWorkspaceDir(cwd: string): string
-export function seedSession(options: SeedSessionOptions): SeededSession
-export function appendTurnFrame(logPath: string, options: AppendTurnOptions): AppendedTurn
+}): SeededSession
+export function seedLargeSession(o: {
+  home: string
+  cwd: string
+  targetBytes: number
+  title?: string
+}): SeededLargeSession
+export function appendTurnFrame(logPath: string, o: { startSeq: number; turn: number; userText: string }): void

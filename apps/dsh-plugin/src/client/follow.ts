@@ -1,25 +1,11 @@
-import type { ClientSessions, SessionBindingLike, SessionEventWindowLike } from './types.ts'
+import type { ClientSessions, SessionEventWindowLike } from './types.ts'
 
-/**
- * Settle window past dsh's `LIVE_WRITE_BATCH_MAX_DELAY_MS` (200 ms in `dsh-session-persistence-jsonl`)
- * so durable events pushed on `/api/remote.mux` have flushed to disk before `session/open` stats them.
- * @internal
- */
+/** @internal Settle window past dsh's 200 ms write-batch delay before `session/open` stats disk. */
 export const DSH_FLUSH_SETTLE_MS = 260
-/**
- * Single trailing retry delay if `session/open` saw the old stamp right after a durable event.
- * @internal
- */
+/** @internal Single trailing retry delay if `session/open` saw the old stamp right after a durable event. */
 export const TRAILING_RETRY_MS = 400
-/**
- * Active-run-only tick for subagent log writes while the parent `eventSource` is quiet.
- * @internal
- */
+/** @internal Active-run-only tick for subagent log writes while the parent `eventSource` is quiet. */
 export const SUBAGENT_TICK_MS = 2_500
-
-const MIN_COOLDOWN_MS = 500
-const MAX_COOLDOWN_MS = 15_000
-const THROTTLE_FACTOR = 4
 
 export interface SessionFollowerOptions {
   readonly settleMs?: number
@@ -31,15 +17,14 @@ export interface SessionFollowerOptions {
   readonly now?: () => number
 }
 
-export interface SessionFollower {
-  subscribe(onUpdate: () => void): () => void
-  /** Marks a host refresh as in flight so ticks coalesce behind it and respect its post-refresh cooldown. */
-  beginRefresh(): void
-  /** Records the elapsed refresh duration and whether `session/open` observed a new stamp. */
-  noteRefresh(durationMs: number, changed: boolean): void
-  /** Balances `beginRefresh()` when a refresh exits with a non-no-log error. */
-  cancelRefresh(): void
-}
+type TimerState =
+  | { readonly kind: 'idle' }
+  | { readonly kind: 'settle' | 'retry'; readonly handle: ReturnType<typeof setTimeout> }
+type PendingQueue = { readonly queued: false } | { readonly queued: true; readonly minDelay: number }
+type DurableState =
+  | { readonly kind: 'none' }
+  | { readonly kind: 'pending'; readonly at: number }
+  | { readonly kind: 'retried' }
 
 function safeCall<T>(fn: () => T): T | undefined {
   try {
@@ -49,198 +34,139 @@ function safeCall<T>(fn: () => T): T | undefined {
   }
 }
 
-function isDurableWindowChange(window: SessionEventWindowLike): boolean {
-  switch (window.change.kind) {
-    case 'prepend':
-      return false
-    case 'append':
-      return window.change.entries.some(entry => entry.type === 'event')
-    case 'settle-assistant':
-      return true
-    case 'replace':
-      return window.entries.length > 0
-  }
-}
+const isDurableChange = (win: SessionEventWindowLike): boolean =>
+  win.change.kind === 'settle-assistant'
+  || (win.change.kind === 'append' && win.change.entries.some(e => e.type === 'event'))
+  || (win.change.kind === 'replace' && win.entries.length > 0)
 
-function lookupBinding(sessions: ClientSessions | undefined, sessionId: string): SessionBindingLike | undefined {
-  if (!sessions) {
-    return undefined
-  }
-  return safeCall(() => sessions.binding(sessionId))
-}
-
-/**
- * Subscribes to dsh's retained `SessionBinding` (`eventSource` + `session`) to drive live updates
- * in Estela View without custom WebSockets or idle polling. Every callback and disposer is wrapped
- * so no exception can ever escape into dsh.
- */
+/** Subscribes to dsh's retained `SessionBinding` to drive live updates without custom sockets or idle polling. */
 export function createSessionFollower(
   sessions: ClientSessions | undefined,
   sessionId: string,
-  options: SessionFollowerOptions = {},
-): SessionFollower | undefined {
-  const binding = lookupBinding(sessions, sessionId)
+  opts: SessionFollowerOptions = {},
+) {
+  const binding = sessions ? safeCall(() => sessions.binding(sessionId)) : undefined
   if (!binding) {
     return undefined
   }
-
-  const settleMs = options.settleMs ?? DSH_FLUSH_SETTLE_MS
-  const trailingRetryMs = options.trailingRetryMs ?? TRAILING_RETRY_MS
-  const subagentTickMs = options.subagentTickMs ?? SUBAGENT_TICK_MS
-  const minCooldownMs = options.minCooldownMs ?? MIN_COOLDOWN_MS
-  const maxCooldownMs = options.maxCooldownMs ?? MAX_COOLDOWN_MS
-  const throttleFactor = options.throttleFactor ?? THROTTLE_FACTOR
-  const now = options.now ?? (() => Date.now())
+  const settleMs = opts.settleMs ?? DSH_FLUSH_SETTLE_MS
+  const trailingRetryMs = opts.trailingRetryMs ?? TRAILING_RETRY_MS
+  const subagentTickMs = opts.subagentTickMs ?? SUBAGENT_TICK_MS
+  const [minCd, maxCd, factor] = [opts.minCooldownMs ?? 500, opts.maxCooldownMs ?? 15_000, opts.throttleFactor ?? 4]
+  const now = opts.now ?? (() => Date.now())
 
   let activeListener: (() => void) | undefined
-  let settleTimer: ReturnType<typeof setTimeout> | undefined
-  let retryTimer: ReturnType<typeof setTimeout> | undefined
+  let timer: TimerState = { kind: 'idle' }
   let subagentTimer: ReturnType<typeof setInterval> | undefined
-  let lastRefreshMs = 0
-  let lastFinishedAt: number | undefined
-  let lastDurableAt: number | undefined
-  let lastEmitAt: number | undefined
-  let inFlightRefreshes = 0
-  let pendingAfterRefresh = false
-  let pendingMinDelay = Number.POSITIVE_INFINITY
-  let retryArmed = false
+  let [lastRefreshMs, inFlight] = [0, 0]
+  let [lastFinishedAt, lastEmitAt]: [number | undefined, number | undefined] = [undefined, undefined]
+  let pending: PendingQueue = { queued: false }
+  let durable: DurableState = { kind: 'none' }
 
-  function clearSettleTimer(): void {
-    if (settleTimer !== undefined) {
-      clearTimeout(settleTimer)
-      settleTimer = undefined
+  const clearTimer = (): void => {
+    if (timer.kind !== 'idle') {
+      clearTimeout(timer.handle)
+      timer = { kind: 'idle' }
     }
   }
-
-  function clearRetryTimer(): void {
-    if (retryTimer !== undefined) {
-      clearTimeout(retryTimer)
-      retryTimer = undefined
-    }
-  }
-
-  function clearSubagentTimer(): void {
+  const clearSubagent = (): void => {
     if (subagentTimer !== undefined) {
       clearInterval(subagentTimer)
       subagentTimer = undefined
     }
   }
-
-  function adaptiveCooldown(): number {
-    if (lastRefreshMs <= 0) {
-      return 0
-    }
-    return Math.max(minCooldownMs, Math.min(maxCooldownMs, Math.ceil(lastRefreshMs * throttleFactor)))
-  }
-
-  function emitNow(): void {
-    const listener = activeListener
-    if (listener) {
+  const cooldown = (): number =>
+    lastRefreshMs <= 0 ? 0 : Math.max(minCd, Math.min(maxCd, Math.ceil(lastRefreshMs * factor)))
+  const emitNow = (): void => {
+    if (activeListener) {
       lastEmitAt = now()
-      safeCall(listener)
+      safeCall(activeListener)
     }
+  }
+  const armTimer = (kind: 'settle' | 'retry', delay: number): void => {
+    timer = { kind, handle: setTimeout(() => ((timer = { kind: 'idle' }), emitNow()), delay) }
   }
 
   function schedule(minDelay: number): void {
     if (!activeListener) {
       return
     }
-    if (inFlightRefreshes > 0) {
-      pendingAfterRefresh = true
-      pendingMinDelay = Math.min(pendingMinDelay, Math.max(0, minDelay))
+    if (inFlight > 0) {
+      const clamped = Math.max(0, minDelay)
+      pending = { queued: true, minDelay: pending.queued ? Math.min(pending.minDelay, clamped) : clamped }
       return
     }
-    clearRetryTimer()
-    const cooldown = adaptiveCooldown()
+    if (timer.kind === 'retry') {
+      clearTimer()
+    }
+    if (timer.kind === 'settle') {
+      return
+    }
     const anchor =
       lastFinishedAt !== undefined && lastEmitAt !== undefined
         ? Math.max(lastFinishedAt, lastEmitAt)
         : (lastFinishedAt ?? lastEmitAt)
-    const remaining = anchor === undefined ? 0 : Math.max(0, anchor + cooldown - now())
-    const delay = Math.max(minDelay, remaining)
-    if (settleTimer !== undefined) {
-      return
-    }
+    const delay = Math.max(minDelay, anchor === undefined ? 0 : Math.max(0, anchor + cooldown() - now()))
     if (delay === 0) {
       emitNow()
-      return
+    } else {
+      armTimer('settle', delay)
     }
-    settleTimer = setTimeout(() => {
-      settleTimer = undefined
-      emitNow()
-    }, delay)
   }
 
   function drainPending(): boolean {
-    if (!pendingAfterRefresh) {
+    if (!pending.queued) {
       return false
     }
-    const minDelay = Number.isFinite(pendingMinDelay) ? pendingMinDelay : 0
-    pendingAfterRefresh = false
-    pendingMinDelay = Number.POSITIVE_INFINITY
+    const { minDelay } = pending
+    pending = { queued: false }
     schedule(minDelay)
     return true
   }
 
-  function syncRunningTick(running: boolean): void {
+  const markDurable = (): void => ((durable = { kind: 'pending', at: now() }), schedule(settleMs))
+  const syncTick = (running: boolean): void => {
     if (running && activeListener) {
-      if (subagentTimer === undefined) {
-        subagentTimer = setInterval(() => {
-          schedule(0)
-        }, subagentTickMs)
-      }
+      subagentTimer ??= setInterval(() => schedule(0), subagentTickMs)
     } else {
-      clearSubagentTimer()
+      clearSubagent()
     }
   }
 
   return {
-    subscribe(onUpdate) {
+    subscribe(onUpdate: () => void): () => void {
       activeListener = onUpdate
-      lastDurableAt = undefined
+      durable = { kind: 'none' }
       lastEmitAt = undefined
-      pendingAfterRefresh = false
-      pendingMinDelay = Number.POSITIVE_INFINITY
-      retryArmed = false
-
-      const initialEvents = safeCall(() => binding.eventSource.getSnapshot())
-      let lastEventRev = initialEvents?.revision
-      const initialSession = safeCall(() => binding.session.getSnapshot())
-      let lastRunning = initialSession?.running ?? false
-      let lastOpenState = initialSession?.openState
-
-      syncRunningTick(lastRunning)
+      pending = { queued: false }
+      let lastEventRev = safeCall(() => binding.eventSource.getSnapshot())?.revision
+      const initial = safeCall(() => binding.session.getSnapshot())
+      let [lastRunning, lastOpenState] = [initial?.running ?? false, initial?.openState]
+      syncTick(lastRunning)
 
       const offEvents = safeCall(() =>
         binding.eventSource.subscribe(() => {
-          const window = safeCall(() => binding.eventSource.getSnapshot())
-          if (!window || window.revision === lastEventRev) {
-            return
-          }
-          lastEventRev = window.revision
-          if (isDurableWindowChange(window)) {
-            lastDurableAt = now()
-            retryArmed = false
-            schedule(settleMs)
+          const win = safeCall(() => binding.eventSource.getSnapshot())
+          if (win && win.revision !== lastEventRev) {
+            lastEventRev = win.revision
+            if (isDurableChange(win)) {
+              markDurable()
+            }
           }
         }),
       )
-
       const offSession = safeCall(() =>
         binding.session.subscribe(() => {
           const snap = safeCall(() => binding.session.getSnapshot())
           if (!snap) {
             return
           }
-          syncRunningTick(snap.running)
+          syncTick(snap.running)
           if (snap.running !== lastRunning) {
-            const wasRunning = lastRunning
+            const ended = lastRunning && !snap.running
             lastRunning = snap.running
-            if (wasRunning && !snap.running) {
-              // Run ended and `session/flush` drained buffered writes to disk.
-              lastDurableAt = now()
-              retryArmed = false
-              schedule(settleMs)
+            if (ended) {
+              markDurable()
             }
           }
           if (snap.openState !== lastOpenState) {
@@ -261,11 +187,9 @@ export function createSessionFollower(
         if (activeListener === onUpdate) {
           activeListener = undefined
         }
-        pendingAfterRefresh = false
-        pendingMinDelay = Number.POSITIVE_INFINITY
-        clearSettleTimer()
-        clearRetryTimer()
-        clearSubagentTimer()
+        pending = { queued: false }
+        clearTimer()
+        clearSubagent()
         if (offEvents) {
           safeCall(offEvents)
         }
@@ -275,62 +199,34 @@ export function createSessionFollower(
       }
     },
 
-    beginRefresh() {
-      inFlightRefreshes += 1
-      clearSettleTimer()
-      clearRetryTimer()
-    },
+    beginRefresh: (): void => ((inFlight += 1), clearTimer()),
 
-    noteRefresh(durationMs, changed) {
-      if (inFlightRefreshes > 0) {
-        inFlightRefreshes -= 1
-      }
+    noteRefresh(durationMs: number, changed: boolean): void {
+      inFlight = Math.max(0, inFlight - 1)
       const finishedAt = now()
       lastFinishedAt = finishedAt
       if (changed) {
         lastRefreshMs = Math.max(0, durationMs)
       }
-      if (inFlightRefreshes > 0) {
+      if (inFlight > 0) {
         return
       }
-      // If a durable notification landed within the settle window before the check started, its
-      // 200 ms flush batch may still be pending even when an earlier write changed the stamp.
-      const unsettled =
-        lastDurableAt !== undefined && (lastEmitAt === undefined || lastEmitAt < lastDurableAt + settleMs)
-      if (unsettled) {
-        const remainingSettle = Math.max(0, lastDurableAt! + settleMs - finishedAt)
-        pendingAfterRefresh = false
-        pendingMinDelay = Number.POSITIVE_INFINITY
-        schedule(remainingSettle)
-        return
-      }
-      if (changed) {
-        lastDurableAt = undefined
-        retryArmed = false
-        clearRetryTimer()
+      if (durable.kind === 'pending' && (lastEmitAt === undefined || lastEmitAt < durable.at + settleMs)) {
+        pending = { queued: false }
+        schedule(Math.max(0, durable.at + settleMs - finishedAt))
+      } else if (changed) {
+        durable = { kind: 'none' }
+        clearTimer()
         drainPending()
-        return
-      }
-      if (drainPending()) {
-        return
-      }
-      if (lastDurableAt !== undefined && !retryArmed && activeListener) {
-        lastDurableAt = undefined
-        retryArmed = true
-        clearRetryTimer()
-        const delay = Math.max(trailingRetryMs, adaptiveCooldown())
-        retryTimer = setTimeout(() => {
-          retryTimer = undefined
-          emitNow()
-        }, delay)
+      } else if (!drainPending() && durable.kind === 'pending' && activeListener) {
+        durable = { kind: 'retried' }
+        clearTimer()
+        armTimer('retry', Math.max(trailingRetryMs, cooldown()))
       }
     },
 
-    cancelRefresh() {
-      if (inFlightRefreshes > 0) {
-        inFlightRefreshes -= 1
-      }
-      if (inFlightRefreshes === 0) {
+    cancelRefresh(): void {
+      if ((inFlight = Math.max(0, inFlight - 1)) === 0) {
         drainPending()
       }
     },

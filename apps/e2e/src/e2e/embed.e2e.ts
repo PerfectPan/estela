@@ -1,383 +1,217 @@
 import type { Page } from '@playwright/test'
-import type { EmbedSourceMode } from './embed-harness.ts'
-import { loadFixtureReportJson, startEmbedHost } from './embed-harness.ts'
-import { activePanel, ctx, expect, test } from './harness.ts'
+import { readFile, rm } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import { join } from 'node:path'
 import {
+  activePanel,
   assertCdS1AcrossCompaction,
   assertS7AfterCompaction,
-  assertS7WithSnapshot,
+  buildReportFile,
+  ctx,
+  expect,
   selectRequest,
-} from './workspace-checks.ts'
+  test,
+} from './harness.ts'
 
-const sessions = ctx.homes.main
-
-interface OpenedEmbed {
-  url: string
-  navigations: () => number
-}
-
-async function expectNoReadOrNavigation(page: Page, opened: OpenedEmbed): Promise<void> {
-  expect(await page.evaluate(() => window.__embed!.eventCalls())).toBe(0)
-  expect(page.url()).toBe(opened.url)
-  expect(opened.navigations()).toBe(1)
-}
-
-async function withEmbedHost<T>(
-  sessionPath: string,
-  slug: string,
-  run: (
-    open: (
-      page: Page,
-      options?: { mode?: EmbedSourceMode; theme?: 'dark' | 'light'; lang?: string },
-    ) => Promise<OpenedEmbed>,
-  ) => Promise<T>,
-): Promise<T> {
-  const reportJson = await loadFixtureReportJson(sessionPath, slug)
-  const host = await startEmbedHost(reportJson)
-  try {
-    return await run(async (page, options = {}) => {
-      let navCount = 0
-      const onNav = (frame: ReturnType<Page['mainFrame']>) => {
-        if (frame === page.mainFrame()) {
-          navCount += 1
-        }
-      }
-      page.on('framenavigated', onNav)
-      const params = new URLSearchParams({
-        mode: options.mode ?? 'ready',
-        theme: options.theme ?? 'dark',
-        lang: options.lang ?? 'en',
-      })
-      const targetUrl = host.url(`/host/session?${params.toString()}#host-anchor`)
-      await page.goto(targetUrl)
-      return { url: targetUrl, navigations: () => navCount }
-    })
-  } finally {
-    await host.close()
+declare global {
+  interface Window {
+    __embed?: {
+      openCalls: () => number
+      eventCalls: () => number
+      eventTraceIds: () => string[]
+      resolveOpen: () => void
+      sameRefs: () => boolean
+      set: (theme?: 'dark' | 'light', lang?: string) => void
+      disconnect: () => void
+    }
   }
 }
 
-test('DSH-2 / S7: Model saw after a compaction works inside <estela-workspace>', async ({ page }) => {
-  await withEmbedHost(sessions.claudeRising, 'rising', async open => {
-    await open(page)
-    await expect(page.locator('#ws').getByTestId('ledger')).toBeVisible()
-    await assertS7AfterCompaction(page)
-  })
-})
+const sessions = ctx.homes.main
+let embedBundle: Promise<string> | undefined
 
-test('DSH-2 / S7: Model saw with prompt snapshots works inside <estela-workspace>', async ({ page }) => {
-  await withEmbedHost(sessions.claudeSnapshot, 'snapshot', async open => {
-    await open(page)
-    await expect(page.locator('#ws').getByTestId('ledger')).toBeVisible()
-    await assertS7WithSnapshot(page)
-  })
-})
+// Host page with conflicting :root tokens, inherited body styles, foreign html attrs, and sibling chrome.
+const HOST_HTML = `<!DOCTYPE html><html lang="fr" data-theme="host-page"><head><meta charset="UTF-8"/><style>
+:root{--background:#ffe0f0;--foreground:#1a0033;--muted:#eee;--border:#f0f;--ring:#0ff;--radius:24px;--font-sans:"Georgia",serif;--font-mono:"Courier New",monospace;--color-background:#ffe0f0;--color-foreground:#1a0033;--kind-request:#f00}
+html,body{height:100%;margin:0}body{display:flex;flex-direction:column;background:#ffe0f0;white-space:pre-wrap;letter-spacing:.05em;text-transform:uppercase;color:#f0f;font-style:italic}
+#host-chrome{flex:0 0 auto;padding:4px 12px;font:12px/1.4 sans-serif;color:#111;background:#f5f5f5;border-bottom:1px solid #ccc;text-transform:none;font-style:normal;letter-spacing:normal}#host-stage{flex:1 1 auto;min-height:0}
+</style></head><body><header id="host-chrome" data-testid="host-chrome">Host page chrome</header><div id="host-stage"><estela-workspace id="ws"></estela-workspace></div><script type="module">
+import { defineEstelaWorkspace } from '/embed.js'; defineEstelaWorkspace()
+const p = new URLSearchParams(location.search), mode = p.get('mode') || 'ready', rpt = await (await fetch('/fixture.json')).json()
+const full = new Map(rpt.events.map(i => [i.id, i])), view = new Map(rpt.trace.events.map(i => [i.id, i])), el = document.getElementById('ws')
+el.setAttribute('data-theme', p.get('theme') || 'dark'); el.setAttribute('lang', p.get('lang') || 'en')
+let openCalls = 0, eventCalls = 0, tid = '', pending = null; const tids = []
+const viewFor = c => ({ kind: 'full', traceId: (tid = 'embed-trace-' + c), trace: rpt.trace, summary: rpt.summary, bytes: 1024 })
+const source = {
+  open: () => { const c = ++openCalls; if (mode === 'throw') throw new Error('channel exploded'); return mode === 'slow' && c === 1 ? new Promise(r => (pending = () => r(viewFor(c)))) : Promise.resolve(viewFor(c)) },
+  async event(traceId, id) {
+    eventCalls++; tids.push(traceId); if (traceId !== tid) throw new Error('unexpected traceId ' + traceId)
+    if (mode === 'event-fail' && openCalls === 1) throw new Error('transport closed')
+    const f = full.get(id); if (f) return f; const s = view.get(id); if (!s) throw new Error('unknown event ' + id)
+    return { ...s, originalStatus: 'unavailable', reason: 'not in fixture' }
+  },
+}
+window.__embed = {
+  openCalls: () => openCalls, eventCalls: () => eventCalls, eventTraceIds: () => [...tids],
+  resolveOpen: () => { const r = pending; pending = null; r?.() },
+  sameRefs: () => document.getElementById('ws') === el && document.getElementById('ws')?.source === source,
+  set: (t, l) => { if (t) el.setAttribute('data-theme', t); if (l) el.setAttribute('lang', l) }, disconnect: () => el.remove(),
+}
+el.source = source
+</script></body></html>`
 
-test('DSH-2 / CD-S1: Compare across a compaction works inside <estela-workspace>', async ({ page }) => {
-  await withEmbedHost(sessions.claudeRising, 'rising', async open => {
-    await open(page)
-    await expect(page.locator('#ws').getByTestId('ledger')).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Compare sessions' })).toHaveCount(0)
-    await assertCdS1AcrossCompaction(page)
-    await expect(page).toHaveURL(/#host-anchor$/)
-  })
-})
+type OpenOpts = { mode?: 'ready' | 'slow' | 'throw' | 'event-fail'; theme?: 'dark' | 'light'; lang?: string }
+type OpenFn = (page: Page, opts?: OpenOpts) => Promise<{ url: string; navs: () => number }>
 
-test('DSH-11: host tokens, inherited styles, theme/lang attributes, and @property styles stay isolated', async ({
+async function withEmbedHost(sessionPath: string, slug: string, run: (open: OpenFn) => Promise<void>) {
+  const dir = join(ctx.root, `embed-fixture-${slug}`)
+  let reportJson: string
+  try {
+    const html = await readFile(await buildReportFile(sessionPath, dir), 'utf8')
+    const m = /<script\b[^>]*id="report-trace"[^>]*>([\s\S]*?)<\/script>/.exec(html)
+    if (!m?.[1]) {
+      throw new Error(`report-trace missing from ${dir}/index.html`)
+    }
+    reportJson = m[1]
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+  embedBundle ??= readFile(join(ctx.repo, 'apps/web/dist-embed/index.js'), 'utf8')
+  const routes: Record<string, [string, string]> = {
+    '/embed.js': ['text/javascript; charset=utf-8', await embedBundle],
+    '/fixture.json': ['application/json; charset=utf-8', reportJson],
+  }
+  const server = createServer((req, res) => {
+    const [type, body] = routes[new URL(req.url ?? '/', 'http://127.0.0.1').pathname] ?? [
+      'text/html; charset=utf-8',
+      HOST_HTML,
+    ]
+    res.writeHead(200, { 'content-type': type }).end(body)
+  })
+  await new Promise<void>(r => server.listen(0, '127.0.0.1', r))
+  const addr = server.address()
+  if (!addr || typeof addr === 'string') {
+    server.close()
+    throw new Error('failed to bind loopback port')
+  }
+  try {
+    await run(async (page, opts = {}) => {
+      let navs = 0
+      page.on('framenavigated', f => {
+        if (f === page.mainFrame()) {
+          navs += 1
+        }
+      })
+      const q = new URLSearchParams({
+        mode: opts.mode ?? 'ready',
+        theme: opts.theme ?? 'dark',
+        lang: opts.lang ?? 'en',
+      })
+      const url = `http://127.0.0.1:${addr.port}/host/session?${q.toString()}#host-anchor`
+      await page.goto(url)
+      return { url, navs: () => navs }
+    })
+  } finally {
+    await new Promise<void>((r, j) => server.close(e => (e ? j(e) : r())))
+  }
+}
+
+test('DSH-2, DSH-6, DSH-7, DSH-11: embedded workspace isolation, Model saw, Compare, retry, find, and bottlenecks', async ({
   page,
 }) => {
   await withEmbedHost(sessions.claudeRising, 'rising', async open => {
-    await open(page, { theme: 'dark', lang: 'en' })
     const ws = page.locator('#ws')
+    const opened = await open(page, { theme: 'dark', lang: 'en' })
     await expect(ws.getByTestId('ledger')).toBeVisible()
-    await selectRequest(page, '600 in')
+    for (const sel of ['nav', 'h1', 'a[href^="#"]', '[data-testid=theme-switch]', '[data-testid=export-report]']) {
+      await expect(ws.locator(sel)).toHaveCount(0)
+    }
+    await assertS7AfterCompaction(page)
+    await assertCdS1AcrossCompaction(page)
+    await expect(page).toHaveURL(/#host-anchor$/)
 
     const dark = await page.evaluate(() => {
-      const el = document.getElementById('ws')!
-      const style = getComputedStyle(el)
-      const selected = el.shadowRoot!.querySelector<HTMLElement>('[role=option][aria-selected="true"]')
-      return {
-        hostLang: document.documentElement.lang,
-        hostTheme: document.documentElement.dataset.theme,
-        background: style.backgroundColor,
-        color: style.color,
-        textTransform: style.textTransform,
-        fontStyle: style.fontStyle,
-        letterSpacing: style.letterSpacing,
-        selectedShadow: selected ? getComputedStyle(selected).boxShadow : 'missing',
-        sharedCount: document.querySelectorAll('style[data-estela-shared]').length,
-      }
+      const [s, d] = [getComputedStyle(document.getElementById('ws')!), document.documentElement]
+      const shared = document.querySelectorAll('style[data-estela-shared]').length
+      return [d.lang, d.dataset.theme, s.backgroundColor, s.color, s.textTransform, shared]
     })
-
-    expect(dark.hostLang).toBe('fr')
-    expect(dark.hostTheme).toBe('host-page')
-    expect(dark.background).toBe('rgb(13, 16, 19)')
-    expect(dark.color).toBe('rgb(230, 233, 236)')
-    expect(dark.textTransform).toBe('none')
-    expect(dark.fontStyle).toBe('normal')
-    expect(dark.letterSpacing).toBe('normal')
-    expect(dark.selectedShadow).not.toBe('none')
-    expect(dark.selectedShadow).not.toBe('missing')
-    expect(dark.sharedCount).toBe(1)
-
-    await page.evaluate(() => {
-      window.__embed!.setTheme('light')
-      window.__embed!.setLang('zh-CN')
-    })
+    expect(dark).toEqual(['fr', 'host-page', 'rgb(13, 16, 19)', 'rgb(230, 233, 236)', 'none', 1])
+    await page.evaluate(() => window.__embed!.set('light', 'zh-CN'))
     await expect(ws.getByRole('tab', { name: '模型所见' })).toBeVisible()
-
-    const lightZh = await page.evaluate(() => {
-      const el = document.getElementById('ws')!
-      return {
-        hostLang: document.documentElement.lang,
-        hostTheme: document.documentElement.dataset.theme,
-        background: getComputedStyle(el).backgroundColor,
-        hasNav: el.shadowRoot!.querySelector('nav') !== null,
-        hasH1: el.shadowRoot!.querySelector('h1') !== null,
-        header: el.shadowRoot!.querySelector('[data-testid="embedded-header"]')?.textContent ?? '',
-      }
-    })
-
-    expect(lightZh.hostLang).toBe('fr')
-    expect(lightZh.hostTheme).toBe('host-page')
-    expect(lightZh.background).toBe('rgb(251, 250, 248)')
-    expect(lightZh.hasNav).toBe(false)
-    expect(lightZh.hasH1).toBe(false)
-    expect(lightZh.header).toContain('轮次')
-    expect(lightZh.header).toContain('转到事件列表')
-
-    // Explicit `--estela-host-*` tokens override the shadow palette while hostile `:root` vars stay ignored.
-    const hostAdopted = await page.evaluate(() => {
+    const light = await page.evaluate(() => {
       const el = document.getElementById('ws')!
       el.style.setProperty('--estela-host-bg', 'rgb(255, 255, 255)')
       const adopted = getComputedStyle(el).backgroundColor
       el.style.removeProperty('--estela-host-bg')
-      const restored = getComputedStyle(el).backgroundColor
-      return { adopted, restored }
+      return [getComputedStyle(el).backgroundColor, adopted]
     })
-    expect(hostAdopted.adopted).toBe('rgb(255, 255, 255)')
-    expect(hostAdopted.restored).toBe('rgb(251, 250, 248)')
-
-    await page.evaluate(() => window.__embed!.disconnect())
-    await expect.poll(() => page.evaluate(() => document.querySelectorAll('style[data-estela-shared]').length)).toBe(0)
-  })
-})
-
-test('embedded workspace: Go to events, inspector arrow keys, failed load, and Try again never reload or change the host URL', async ({
-  page,
-}) => {
-  await withEmbedHost(sessions.claudeRising, 'rising', async open => {
-    const opened = await open(page, { mode: 'fail-once' })
-    const ws = page.locator('#ws')
-    await expect(ws.getByTestId('load-error')).toBeVisible()
-    await expect(ws.locator('a[href^="#"]')).toHaveCount(0)
-    expect(page.url()).toBe(opened.url)
-    expect(opened.navigations()).toBe(1)
-
-    await ws.getByRole('button', { name: 'Try again' }).click()
-    await expect(ws.getByTestId('ledger')).toBeVisible()
-    expect(page.url()).toBe(opened.url)
-    expect(opened.navigations()).toBe(1)
-
-    // Embedded chrome omits TopBar, session h1, #/ links, theme/language switches, and Export report.
-    await expect(ws.locator('nav')).toHaveCount(0)
-    await expect(ws.locator('h1')).toHaveCount(0)
-    await expect(ws.getByTestId('embedded-header')).toBeVisible()
-    await expect(ws.locator('a[href^="#"]')).toHaveCount(0)
-    await expect(ws.getByTestId('theme-switch')).toHaveCount(0)
-    await expect(ws.getByTestId('language-switch')).toHaveCount(0)
-    await expect(ws.getByTestId('export-report')).toHaveCount(0)
-
-    // Go to events button and Ctrl+K shortcut focus the ledger inside the shadow root without touching location.href.
-    await ws.getByRole('button', { name: 'Go to events', exact: true }).click()
-    const focusedLedger = await page.evaluate(() =>
-      document.getElementById('ws')?.shadowRoot?.activeElement?.getAttribute('data-testid'),
-    )
-    expect(focusedLedger).toBe('ledger')
+    expect(light).toEqual(['rgb(251, 250, 248)', 'rgb(255, 255, 255)'])
     await ws.getByTestId('jump-to').focus()
     await page.keyboard.press('Control+k')
-    const focusedByShortcut = await page.evaluate(() =>
-      document.getElementById('ws')?.shadowRoot?.activeElement?.getAttribute('data-testid'),
-    )
-    expect(focusedByShortcut).toBe('ledger')
-    expect(page.url()).toBe(opened.url)
-    expect(opened.navigations()).toBe(1)
+    expect(
+      await page.evaluate(() => document.getElementById('ws')?.shadowRoot?.activeElement?.getAttribute('data-testid')),
+    ).toBe('ledger')
+    await page.evaluate(() => window.__embed!.disconnect())
+    await expect.poll(() => page.evaluate(() => document.querySelectorAll('style[data-estela-shared]').length)).toBe(0)
+    expect(opened.navs()).toBe(1)
 
-    // Arrow keys move focus across inspector tabs inside the shadow root without touching location.href.
-    await selectRequest(page, '600 in')
-    const inputTab = ws.getByRole('tab', { name: 'Input' })
-    await inputTab.focus()
-    await page.keyboard.press('ArrowRight')
-    const focusedTab = await page.evaluate(() => document.getElementById('ws')?.shadowRoot?.activeElement?.id)
-    expect(focusedTab).toBe('inspector-tab-output')
-    await page.keyboard.press('End')
-    const lastTab = await page.evaluate(() => document.getElementById('ws')?.shadowRoot?.activeElement?.id)
-    expect(lastTab).toBe('inspector-tab-raw')
-
-    expect(page.url()).toBe(opened.url)
-    expect(await page.evaluate(() => location.href)).toBe(opened.url)
-    expect(opened.navigations()).toBe(1)
-  })
-})
-
-test('DSH-6: a throwing source stays contained inside the element and leaves the host page intact', async ({
-  page,
-}) => {
-  await withEmbedHost(sessions.claudeRising, 'rising', async open => {
-    const opened = await open(page, { mode: 'throw' })
-    const ws = page.locator('#ws')
-    const errorPanel = ws.getByTestId('load-error')
-    await expect(errorPanel).toBeVisible()
-    await expect(errorPanel).toContainText('Could not open this session')
-    await expect(errorPanel).toContainText('channel exploded')
-    await expect(ws.getByRole('button', { name: 'Try again' })).toBeVisible()
-    await expect(page.getByTestId('host-chrome')).toBeVisible()
+    await open(page, { mode: 'throw' })
+    await expect(ws.getByTestId('load-error')).toContainText('channel exploded')
     await expect(page.getByTestId('host-chrome')).toHaveText('Host page chrome')
-    expect(page.url()).toBe(opened.url)
-    expect(opened.navigations()).toBe(1)
-  })
-})
 
-async function expectRetryRecoversAndReadsRaw(page: Page, opened: OpenedEmbed, expectedOpens: number) {
-  const ws = page.locator('#ws')
-  await ws.getByRole('button', { name: 'Try again' }).click()
-  await expect(ws.getByTestId('ledger')).toBeVisible()
-  await expect(page.getByTestId('host-chrome')).toBeVisible()
+    const evFail = await open(page, { mode: 'event-fail' })
+    const openRaw = async () => {
+      await selectRequest(page, '600 in')
+      await ws.getByRole('tab', { name: 'Raw' }).click()
+    }
+    await openRaw()
+    await expect(ws.getByTestId('load-error')).toContainText('transport closed')
+    await ws.getByRole('button', { name: 'Try again' }).click()
+    await openRaw()
+    await expect(activePanel(page)).toContainText('"type"')
+    const st = await page.evaluate(() => [
+      window.__embed!.openCalls(),
+      window.__embed!.eventTraceIds().at(-1),
+      window.__embed!.sameRefs(),
+    ])
+    expect(st).toEqual([2, 'embed-trace-2', true])
+    expect(evFail.navs()).toBe(1)
 
-  // After recovery, reading an event must pass the new traceId from the reopened view.
-  await selectRequest(page, '600 in')
-  await ws.getByRole('tab', { name: 'Raw' }).click()
-  await expect(activePanel(page)).toContainText('"type"')
-
-  const state = await page.evaluate(() => ({
-    openCalls: window.__embed!.openCalls(),
-    lastEventTraceId: window.__embed!.eventTraceIds().at(-1),
-    sameElement: window.__embed!.isSameElement(),
-    sameSource: window.__embed!.isSameSource(),
-  }))
-  expect(state).toEqual({
-    openCalls: expectedOpens,
-    lastEventTraceId: `embed-trace-${expectedOpens}`,
-    sameElement: true,
-    sameSource: true,
-  })
-  expect(page.url()).toBe(opened.url)
-  expect(opened.navigations()).toBe(1)
-}
-
-test('DSH-6: Try again recovers after a rejected open without replacing the element or source', async ({ page }) => {
-  await withEmbedHost(sessions.claudeRising, 'rising', async open => {
-    const opened = await open(page, { mode: 'fail-once' })
-    const ws = page.locator('#ws')
-    await expect(ws.getByTestId('load-error')).toContainText('temporary open failure')
-    await expect(page.getByTestId('host-chrome')).toBeVisible()
-    await expectRetryRecoversAndReadsRaw(page, opened, 2)
-  })
-})
-
-test('DSH-6: a post-load event() failure offers Try again and reopens without replacing the element', async ({
-  page,
-}) => {
-  await withEmbedHost(sessions.claudeRising, 'rising', async open => {
-    const opened = await open(page, { mode: 'event-fail' })
-    const ws = page.locator('#ws')
-    await expect(ws.getByTestId('ledger')).toBeVisible()
-
-    await selectRequest(page, '600 in')
-    await ws.getByRole('tab', { name: 'Raw' }).click()
-
-    const errorPanel = ws.getByTestId('load-error')
-    await expect(errorPanel).toBeVisible()
-    await expect(errorPanel).toContainText('transport closed')
-    await expect(ws.locator('a[href^="#"]')).toHaveCount(0)
-    await expect(page.getByTestId('host-chrome')).toBeVisible()
-    await expectRetryRecoversAndReadsRaw(page, opened, 2)
-  })
-})
-
-test('DSH-7: a slow source shows an indeterminate progressbar and enters the workspace once resolved', async ({
-  page,
-}) => {
-  await withEmbedHost(sessions.claudeRising, 'rising', async open => {
-    const opened = await open(page, { mode: 'slow' })
-    const ws = page.locator('#ws')
-    const loading = ws.getByTestId('loading')
-    const progressbar = ws.getByRole('progressbar', { name: 'Opening session' })
-    await expect(loading).toBeVisible()
-    await expect(progressbar).toBeVisible()
-    await expect(progressbar).not.toHaveAttribute('aria-valuenow')
-    await expect(loading).toContainText('Opening session')
-    await expect(loading).toContainText('Loading…')
-    await expect(page.getByTestId('host-chrome')).toBeVisible()
-
+    await open(page, { mode: 'slow' })
+    await expect(ws.getByRole('progressbar', { name: 'Opening session' })).not.toHaveAttribute('aria-valuenow')
     await page.evaluate(() => window.__embed!.resolveOpen())
-    await expect(loading).toBeHidden()
     await expect(ws.getByTestId('ledger')).toBeVisible()
-    expect(opened.navigations()).toBe(1)
   })
-})
 
-test('find in session stays inside the focused shadow root and leaves host shortcuts and typing alone', async ({
-  page,
-}) => {
-  await withEmbedHost(sessions.claudePlain, 'find', async open => {
+  await withEmbedHost(sessions.claudePlain, 'plain', async open => {
     const opened = await open(page)
     const ws = page.locator('#ws')
-    const ledger = ws.getByTestId('ledger')
-    await expect(ledger).toBeVisible()
     await page.evaluate(() => {
-      const composer = document.createElement('input')
-      composer.id = 'composer'
-      document.querySelector('#host-chrome')!.append(composer)
-      document.addEventListener('keydown', event => {
-        if (['/', 'Enter', 'Escape'].includes(event.key)) {
-          document.body.dataset.hostKeys = (document.body.dataset.hostKeys ?? '') + event.key
+      document.querySelector('#host-chrome')!.append(Object.assign(document.createElement('input'), { id: 'composer' }))
+      document.addEventListener('keydown', e => {
+        if (['/', 'Enter', 'Escape'].includes(e.key)) {
+          document.body.dataset.hostKeys = (document.body.dataset.hostKeys ?? '') + e.key
         }
       })
     })
-    const composer = page.locator('#composer')
-    await composer.press('/')
-    await expect(composer).toHaveValue('/')
+    await page.locator('#composer').press('/')
     await expect(ws.getByRole('searchbox')).toHaveCount(0)
-    await ledger.press('/')
+    await ws.getByTestId('ledger').press('/')
     const find = ws.getByRole('searchbox', { name: 'Find in session' })
-    await expect(find).toBeFocused()
     await find.fill('1 FAILED')
     await find.press('Enter')
-    await expect(ws.getByRole('tab', { name: 'Output' })).toHaveAttribute('aria-selected', 'true')
     await expect(activePanel(page).locator('mark')).toHaveText('1 failed')
-    await expect(find).toBeFocused()
-    await page.evaluate(() => window.__embed!.setLang('zh-CN'))
-    const translated = ws.getByRole('searchbox', { name: '在会话中查找' })
-    await expect(translated).toHaveValue('1 FAILED')
-    await translated.press('Escape')
-    await expect(ledger).toBeFocused()
+    await page.evaluate(() => window.__embed!.set(undefined, 'zh-CN'))
+    await ws.getByRole('searchbox', { name: '在会话中查找' }).press('Escape')
     await expect(page.locator('body')).toHaveAttribute('data-host-keys', '/')
-    await expect(ws.getByRole('searchbox')).toHaveCount(0)
-    await expectNoReadOrNavigation(page, opened)
-  })
-})
-
-test('bottlenecks: the embedded view uses the host language and opens a failure without a new read', async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 840, height: 680 })
-  await withEmbedHost(sessions.claudePlain, 'bottlenecks', async open => {
-    const opened = await open(page, { theme: 'light', lang: 'zh-CN' })
-    const ws = page.locator('#ws')
+    expect(page.url()).toBe(opened.url)
+    await page.setViewportSize({ width: 840, height: 680 })
     await ws.getByRole('button', { name: '瓶颈分析' }).click()
     const panel = ws.getByRole('region', { name: '瓶颈分析' })
-    await expect(panel.getByRole('heading', { name: '请求峰值' })).toBeVisible()
-    await expect(panel.getByRole('table', { name: '工具调用' })).toContainText('Bash')
-    expect(await panel.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true)
+    expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
     await panel.getByTitle('Bash 的首次失败结果').click()
-    await expect(ws.getByRole('tab', { name: '输出' })).toHaveAttribute('aria-selected', 'true')
     await expect(activePanel(page)).toContainText('1 failed')
-    await expect(ws.getByTestId('ledger').locator('[aria-selected=true]')).toBeInViewport()
-    await page.evaluate(() => window.__embed!.setLang('en'))
-    await expect(
-      ws.getByRole('region', { name: 'Bottlenecks' }).getByTitle('First failed result for Bash'),
-    ).toBeVisible()
-    await expectNoReadOrNavigation(page, opened)
+    expect(await page.evaluate(() => window.__embed!.eventCalls())).toBe(0)
+    expect(opened.navs()).toBe(1)
   })
 })

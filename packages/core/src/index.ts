@@ -1,41 +1,17 @@
+export * from './protocol.ts'
 export {
   buildReport,
   loadedReport,
   REPORT_LOCALES,
+  REPORT_MAX_BYTES,
+  REPORT_MAX_EVENTS,
   type ReportLocale,
   type ReportSettings,
   type ReportTrace,
 } from './report/build.ts'
-export {
-  injectReportData,
-  jsonSafe,
-  REPORT_DATA_PLACEHOLDER,
-  REPORT_ELEMENT_ID,
-  reportCspMeta,
-  reportFilename,
-  scriptSafe,
-} from './report/html.ts'
-export {
-  CURRENT_TRACE_ID,
-  LoadCancelledError,
-  SnapshotChangedError,
-  TraceStore,
-  type EventDetail,
-  type EventRead,
-  type ExpectedFileStamp,
-  type FileStamp,
-  type LoadedEvents,
-  type LoadedTrace,
-  type LoadHandle,
-  type LoadOpts,
-  type LoadProgress,
-  type ResolvedSession,
-  type TraceRedaction,
-  type TraceRefreshResult,
-  type TraceRefreshUpdate,
-  type TraceStoreDeps,
-  type TraceViewAppend,
-  type TraceViewResult,
-  type WatchedTarget,
-} from './store/trace-store.ts'
+export * from './report/html.ts'
+export { isSafeLaneId } from './store/cache.ts'
+export { stampsMatch } from './store/source-check.ts'
+export * from './store/trace-store.ts'
 export { TraceIds } from './trace/ids.ts'
+export { applyTraceAppend } from './trace/view-delta.ts'

@@ -1,19 +1,11 @@
-/**
- * The read-side file system the trace-side code needs, shaped like the session platform's
- * `fs` (`@rivus/agent-kit`): the shell passes `createNodePlatform().fs`, tests pass an
- * in-memory stand-in. `stat` defaults to not following a symlink at `path`; callers that
- * compare a file against a stamp taken at load time pass `{ followSymlinks: true }`.
- */
-export interface SessionFs {
+export type SessionFs = {
   stat: (
     path: string,
     options?: { followSymlinks?: boolean },
   ) => Promise<{ kind: string; size: number; mtimeMs: number } | undefined>
-  /** `range.end` is exclusive. */
   read: (path: string, range?: { start: number; end?: number }) => AsyncIterable<Uint8Array>
 }
 
-/** The whole range as one byte array. */
 export async function readRange(
   fs: SessionFs,
   path: string,
@@ -26,10 +18,18 @@ export async function readRange(
     length += chunk.byteLength
   }
   const out = new Uint8Array(length)
-  let at = 0
-  for (const chunk of chunks) {
-    out.set(chunk, at)
-    at += chunk.byteLength
+  for (let at = 0, i = 0; i < chunks.length; i++) {
+    out.set(chunks[i]!, at)
+    at += chunks[i]!.byteLength
   }
   return out
+}
+
+export async function isCanonicalTraceFile(path: string, fs: SessionFs): Promise<boolean> {
+  const info = await fs.stat(path, { followSymlinks: true })
+  if (!info || info.kind !== 'file') {
+    return false
+  }
+  const head = new TextDecoder().decode(await readRange(fs, path, { start: 0, end: Math.min(info.size, 4096) }))
+  return /"schema"\s*:\s*"estela"/.test(head.slice(0, 2000))
 }

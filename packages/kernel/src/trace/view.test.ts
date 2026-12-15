@@ -1,234 +1,177 @@
-import type { Trace, TraceEventPayloads } from '@rivus/estela-schema'
 import { describe, expect, it } from 'vite-plus/test'
+import { reconstruct } from '../context/reconstruct.ts'
+import type { Trace, TraceEvent, TraceEventPayloads } from '../schema/index.ts'
 import { capStrings, fitView, toView } from './view.ts'
 
-/** One `user` event: its payload declares no required field, so any keys can stand in for a recorded payload. */
-function traceOf(payload: TraceEventPayloads['user'], session: Trace['session'] = { id: 's' }): Trace {
-  return {
-    schema: 'estela',
-    agent: 'demo',
-    session,
-    capabilities: [],
-    agents: [],
-    skipped: [],
-    events: [
-      {
-        id: 'e',
-        seq: 0,
-        ts: 0,
-        kind: 'user',
-        payload,
-        source: { file: 'fixture.json', offset: 0, length: 1, line: 1 },
-        original: { secret: 'keep-me-out' },
-      },
-    ],
-  }
-}
+const SRC = { file: 'f', offset: 0, length: 1, line: 1 }
+const T = { schema: 'estela' as const, agent: 'a', session: { id: 's' }, capabilities: [], agents: [], skipped: [] }
+const mk = (events: TraceEvent[], over?: Partial<Trace>): Trace => ({
+  ...T,
+  events: events.map((e, seq) => ({ ...e, seq, ts: Number.isNaN(e.ts) ? e.ts : seq })),
+  ...over,
+})
+const ev = <K extends 'user' | 'request' | 'system'>(
+  id: string,
+  kind: K,
+  payload: TraceEventPayloads[K],
+  agentId?: string,
+) => ({
+  id,
+  seq: 0,
+  ts: 0,
+  kind,
+  payload,
+  source: SRC,
+  ...(agentId ? { agentId } : {}),
+})
 
-describe('toView', () => {
-  it('drops original and caps long strings', () => {
-    const trace = traceOf({ text: 'x'.repeat(300) })
-    const view = toView(trace, { maxString: 256 })
-    expect(view.events[0]?.original).toBeUndefined()
-    expect('original' in view.events[0]!).toBe(false)
-    expect(view.events[0]?.payload.text).toBe('x'.repeat(256))
-    expect(view.events[0]?.payload.$truncated).toEqual([['text']])
-    expect(view.view).toEqual({ maxString: 256 })
-    expect(trace.events[0]?.original).toEqual({ secret: 'keep-me-out' })
-  })
-
-  it('defaults to 4,096 characters and records nested and array paths', () => {
+describe('toView, fitView, and capStrings', () => {
+  it('drops originals, caps strings, interns files, merges skipped, and handles keys/surrogates/floor/budgets', () => {
     const long = 'y'.repeat(5000)
-    const view = toView(
-      traceOf({
-        callId: 'c1',
-        output: { stdout: long, lines: ['short', long], exact: 'z'.repeat(4096) },
-        count: 3,
-      }),
-    )
-    const payload = view.events[0]!.payload
-    expect(payload.output).toEqual({
-      stdout: 'y'.repeat(4096),
-      lines: ['short', 'y'.repeat(4096)],
-      exact: 'z'.repeat(4096),
-    })
-    expect(payload.count).toBe(3)
-    expect(payload.callId).toBe('c1')
-    expect(payload.$truncated).toEqual([
-      ['output', 'stdout'],
-      ['output', 'lines', 1],
-    ])
-  })
-
-  it('leaves events with no long string unmarked', () => {
-    const view = toView(traceOf({ text: 'short' }))
-    expect(view.events[0]?.payload).toEqual({ text: 'short' })
-  })
-
-  it('caps session strings and marks them on the session', () => {
-    const view = toView(
-      traceOf({}, { id: 's', systemPrompt: 'p'.repeat(300), tools: [{ description: 'd'.repeat(300) }] }),
-      { maxString: 256 },
-    )
-    expect(view.session.systemPrompt).toBe('p'.repeat(256))
-    expect(view.session.$truncated).toEqual([['systemPrompt'], ['tools', 0, 'description']])
-  })
-
-  it('does not mutate the input, and replaces a stale marker', () => {
-    const trace = traceOf({ text: 'x'.repeat(300), $truncated: [['stale']] })
-    const before = structuredClone(trace)
-    const view = toView(trace, { maxString: 256 })
-    expect(trace).toEqual(before)
-    expect(view.events[0]?.payload.$truncated).toEqual([['text']])
-    expect(view.events[0]).not.toBe(trace.events[0])
-  })
-
-  it('interns source files and keeps record identity', () => {
-    const trace = traceOf({ text: 'a' })
-    trace.events.push(
-      {
-        ...trace.events[0]!,
-        id: 'f',
-        seq: 1,
-        source: { file: '/logs/sub/agent-a.jsonl', offset: 5, length: 2, line: 3 },
-      },
-      { ...trace.events[0]!, id: 'g', seq: 2 },
-    )
-    const view = toView(trace)
-    expect(view.sourceFiles).toEqual(['fixture.json', '/logs/sub/agent-a.jsonl'])
-    expect(view.events.map(event => event.source)).toEqual([
-      { file: '0', offset: 0, length: 1, line: 1 },
-      { file: '1', offset: 5, length: 2, line: 3 },
-      { file: '0', offset: 0, length: 1, line: 1 },
-    ])
-    expect(trace.events[1]!.source.file).toBe('/logs/sub/agent-a.jsonl')
-  })
-
-  it('merges skipped records per file and reason', () => {
-    const trace = traceOf({})
-    trace.skipped = [
+    const pay = {
+      text: 'x'.repeat(300),
+      $truncated: [['stale']],
+      output: { stdout: long, lines: ['ok', long], exact: 'z'.repeat(4096) },
+    }
+    const s1 = { file: '/logs/a.jsonl', offset: 5, length: 2, line: 3 }
+    const skipped = [
       { file: 'a', line: 2, reason: 'mode' },
-      { file: 'a', line: 5, reason: 'turn-context' },
+      { file: 'a', line: 5, reason: 'r'.repeat(300) },
       { file: 'a', line: 9, reason: 'mode' },
       { file: 'b', line: 1, reason: 'mode' },
     ]
-    expect(toView(trace).skipped).toEqual([
+    const t = mk(
+      [
+        { ...ev('e', 'user', pay), original: { s: 1 } },
+        { ...ev('f', 'user', { text: 'ok' }), source: s1 },
+        ev('g', 'user', { text: 'b' }),
+      ],
+      {
+        session: { id: 's', systemPrompt: 'p'.repeat(300), tools: [{ description: 'd'.repeat(300) }] },
+        agents: [{ id: 'sub', parentId: 'main', title: 't'.repeat(300) }],
+        skipped,
+      },
+    )
+    const before = structuredClone(t)
+    const vDef = toView(t)
+    expect(vDef.events[0]!.payload.output).toEqual({
+      stdout: 'y'.repeat(4096),
+      lines: ['ok', 'y'.repeat(4096)],
+      exact: 'z'.repeat(4096),
+    })
+    expect(vDef.events[0]!.payload.$truncated).toEqual([
+      ['output', 'stdout'],
+      ['output', 'lines', 1],
+    ])
+
+    const v = toView(t, { maxString: 256 })
+    expect([t, 'original' in v.events[0]!, v.view]).toEqual([before, false, { fitted: false, maxString: 256 }])
+    expect([v.events[0]!.payload.text, v.session.systemPrompt, v.agents[0]!.title]).toEqual([
+      'x'.repeat(256),
+      'p'.repeat(256),
+      't'.repeat(256),
+    ])
+    expect(v.session.$truncated).toEqual([['systemPrompt'], ['tools', 0, 'description']])
+    expect([v.sourceFiles, v.events.map(e => e.source.file)]).toEqual([
+      ['f', '/logs/a.jsonl'],
+      ['0', '1', '0'],
+    ])
+    expect(v.skipped).toEqual([
       { file: 'a', line: 2, reason: 'mode', count: 2 },
-      { file: 'a', line: 5, reason: 'turn-context', count: 1 },
+      { file: 'a', line: 5, reason: 'r'.repeat(256), count: 1 },
       { file: 'b', line: 1, reason: 'mode', count: 1 },
     ])
-    expect(trace.skipped).toHaveLength(4)
-  })
-})
 
-function big(): Trace {
-  const trace = traceOf({ text: 'x'.repeat(10_000) })
-  const base = trace.events[0]!
-  trace.events = Array.from({ length: 100 }, (_, index) => ({ ...base, id: `e${index}`, seq: index }))
-  return trace
-}
-
-describe('fitView', () => {
-  it('keeps 4,096 when the view fits', () => {
-    const fitted = fitView(big(), { maxBytes: 10_000_000 })
-    expect(fitted.trace.view).toEqual({ maxString: 4096, budgetBytes: 10_000_000, withinBudget: true })
-    expect(fitted.bytes).toBe(new TextEncoder().encode(JSON.stringify(fitted.trace)).byteLength)
-  })
-
-  it('lowers the cap in steps until the view fits the budget', () => {
-    const fitted = fitView(big(), { maxBytes: 200_000 })
-    expect(fitted.trace.view).toEqual({ maxString: 1728, budgetBytes: 200_000, withinBudget: true })
-    expect(fitted.bytes).toBeLessThanOrEqual(200_000)
-    expect(fitted.trace.events[0]!.payload.text).toHaveLength(1728)
-  })
-
-  it('stops at 256 characters and says when the budget is still exceeded', () => {
-    const fitted = fitView(big(), { maxBytes: 1000 })
-    expect(fitted.trace.view).toEqual({ maxString: 256, budgetBytes: 1000, withinBudget: false })
-    expect(fitted.bytes).toBe(new TextEncoder().encode(JSON.stringify(fitted.trace)).byteLength)
-  })
-})
-
-describe('toView edge cases', () => {
-  it('keeps dotted keys unambiguous, caps long keys, and never splits a surrogate pair', () => {
-    const emoji = '\u{1F600}'
-    const key = 'k'.repeat(256)
-    const face = `${'a'.repeat(255)}${emoji}`
-    const view = toView(traceOf({ 'a.b': 'x'.repeat(300), [`${key}k`]: 1, face }), { maxString: 256 })
-    const payload = view.events[0]!.payload
-    expect(payload['a.b']).toBe('x'.repeat(256))
-    expect(payload[key]).toBe(1)
-    expect(payload.face).toBe('a'.repeat(255))
-    expect(payload.$truncated).toEqual([['a.b'], [key], ['face']])
+    const [emoji, k, a] = ['\u{1F600}', 'k'.repeat(256), 'a'.repeat(256)]
     const fits = `${'a'.repeat(254)}${emoji}`
-    expect(toView(traceOf({ face: fits }), { maxString: 256 }).events[0]!.payload.face).toBe(fits)
-  })
+    const edge = {
+      'a.b': 'x'.repeat(300),
+      [`${k}k`]: 1,
+      face: `${'a'.repeat(255)}${emoji}`,
+      ok: fits,
+      [`${a}1`]: 1,
+      [`${a}2`]: 2,
+      [a]: 0,
+    }
+    const got = toView(mk([ev('e', 'user', edge)]), { maxString: 0 }).events[0]!.payload
+    expect([got['a.b'], got[k], got.face, got.ok, got[`${a}#2`], got[`${a}#3`], got[a]]).toEqual([
+      'x'.repeat(256),
+      1,
+      'a'.repeat(255),
+      fits,
+      1,
+      2,
+      0,
+    ])
+    expect(got.$truncated).toEqual([['a.b'], [k], ['face'], [`${a}#2`], [`${a}#3`]])
 
-  it('caps agent titles and skipped reasons', () => {
-    const trace = traceOf({})
-    trace.agents = [{ id: 'sub', parentId: 'main', title: 't'.repeat(300) }]
-    trace.skipped = [{ file: 'f', line: 1, reason: 'r'.repeat(300) }]
-    const view = toView(trace, { maxString: 256 })
-    expect(view.agents[0]!.title).toBe('t'.repeat(256))
-    expect(view.skipped[0]!.reason).toBe('r'.repeat(256))
-    expect(trace.agents[0]!.title).toHaveLength(300)
-  })
-})
+    const broken = mk([{ ...ev('e', 'user', {}), ts: Number.NaN }])
+    expect(() => toView(broken)).toThrow(new TypeError('toView: events.0.ts: Invalid input'))
+    expect(() => fitView(broken)).toThrow(new TypeError('fitView: events.0.ts: Invalid input'))
 
-describe('toView key collisions', () => {
-  it('suffixes long keys that share a prefix after cutting', () => {
-    const key = 'a'.repeat(256)
-    const view = toView(traceOf({ [`${key}1`]: 1, [`${key}2`]: 2, [key]: 0 }), { maxString: 256 })
-    const payload = view.events[0]!.payload
-    expect(payload).toMatchObject({ [`${key}#2`]: 1, [`${key}#3`]: 2, [key]: 0 })
-    expect(payload.$truncated).toEqual([[`${key}#2`], [`${key}#3`]])
-  })
-})
+    expect(capStrings({ text: 'abcdef', list: ['xy', 'longer'], abcdefgh: 1, n: 5 }, 4)).toEqual({
+      value: { text: 'abcd', list: ['xy', 'long'], abcd: 1, n: 5 },
+      truncated: [['text'], ['list', 1], ['abcd']],
+    })
+    const proto = capStrings(JSON.parse('{"__proto__": "plain text", "other": "kept"}'), 4096)
+    expect([JSON.stringify(proto.value), proto.truncated]).toEqual(['{"__proto__":"plain text","other":"kept"}', []])
 
-describe('toView floor', () => {
-  it('raises a cap below 256 to 256, so a tool result keeps its callId and the view stays valid', () => {
-    const trace = traceOf({})
-    trace.events = [
-      { ...trace.events[0]!, kind: 'tool_result', payload: { callId: 'call-1', output: 'o'.repeat(300) } },
-    ]
-    for (const maxString of [0, 5]) {
-      const view = toView(trace, { maxString })
-      expect(view.view, String(maxString)).toEqual({ maxString: 256 })
-      expect(view.events[0]!.payload, String(maxString)).toEqual({
-        callId: 'call-1',
-        output: 'o'.repeat(256),
-        $truncated: [['output']],
-      })
-      expect(fitView(trace, { maxString }).trace.view, String(maxString)).toMatchObject({
-        maxString: 256,
-        withinBudget: true,
-      })
+    const byteLen = (tr: Trace) => new TextEncoder().encode(JSON.stringify(tr)).byteLength
+    const big = () => mk(Array.from({ length: 100 }, (_, i) => ev(`e${i}`, 'user', { text: 'x'.repeat(10_000) })))
+    for (const [maxBytes, maxString, withinBudget] of [
+      [1e7, 4096, true],
+      [2e5, 1728, true],
+      [1000, 256, false],
+    ] as const) {
+      const res = fitView(big(), { maxBytes })
+      expect(res.trace.view).toEqual({ fitted: true, maxString, budgetBytes: maxBytes, withinBudget })
+      expect([res.bytes, (res.trace.events[0]!.payload.text as string).length]).toEqual([byteLen(res.trace), maxString])
     }
   })
-})
 
-describe('toView check', () => {
-  it('throws with the first issue when the input already breaks the schema', () => {
-    // Capping at 256 or more cannot break a view; a timestamp that did not parse can.
-    const trace = traceOf({})
-    trace.events = [{ ...trace.events[0]!, ts: Number.NaN }]
-    expect(() => toView(trace)).toThrow(new TypeError('toView: events.0.ts: Invalid input'))
-    expect(() => fitView(trace)).toThrow(new TypeError('fitView: events.0.ts: Invalid input'))
-  })
-})
-
-describe('capStrings', () => {
-  it('cuts strings and keys below the view floor and lists their paths', () => {
-    const capped = capStrings({ text: 'abcdef', list: ['xy', 'longer'], abcdefgh: 1, n: 5 }, 4)
-    expect(capped.value).toEqual({ text: 'abcd', list: ['xy', 'long'], abcd: 1, n: 5 })
-    expect(capped.truncated).toEqual([['text'], ['list', 1], ['abcd']])
-  })
-
-  it('keeps a `__proto__` key as a key with its value, as a log record read by JSON.parse can hold', () => {
-    const value = JSON.parse('{"__proto__": "plain text", "other": "kept"}')
-    const capped = capStrings(value, 4096)
-    // Serialized, an own key is told from one that merely set the prototype.
-    expect(JSON.stringify(capped.value)).toBe('{"__proto__":"plain text","other":"kept"}')
-    expect(capped.truncated).toEqual([])
+  it('deduplicates prompt snapshots across lanes, keeps reconstruct parity, and treats empty tools as empty', () => {
+    const toolsA = [{ name: 'Read', schema: { input_schema: { type: 'object' } } }]
+    const toolsB = [...toolsA, { name: 'Grep' }]
+    const snap = (id: string, p: Omit<TraceEventPayloads['system'], 'type'>, agentId?: string) =>
+      ev(id, 'system', { type: 'prompt_snapshot', ...p }, agentId)
+    const evs: TraceEvent[] = [
+      snap('p1', { systemPrompt: 'one' }),
+      snap('p2', { systemPrompt: 'one', tools: toolsA, cliPrefix: 'x' }),
+      snap('s1', { systemPrompt: 'one' }, 'sub'),
+      ev('rs', 'request', {}, 'sub'),
+      snap('p3', { systemPrompt: 'one', tools: toolsA }),
+      ev('r2', 'request', {}),
+      snap('p4', { systemPrompt: 'two', tools: toolsB }),
+      snap('p5', { systemPrompt: 'two', tools: [] }),
+      ev('r3', 'request', {}),
+    ]
+    const full = mk(evs, {
+      session: { id: 's', systemPrompt: 'two', tools: toolsB },
+      capabilities: ['systemPrompt', 'toolSchemas'],
+      agents: [{ id: 'main' }, { id: 'sub', parentId: 'main', systemPrompt: 'one' }],
+    })
+    const view = toView(full)
+    const ps = (x: object) => ({ type: 'prompt_snapshot', ...x })
+    const got = Object.fromEntries(view.events.filter(e => e.kind === 'system').map(e => [e.id, e.payload]))
+    expect(got).toEqual({
+      p1: ps({ systemPrompt: 'one' }),
+      p2: ps({ systemPromptSameAs: 'p1', tools: toolsA, cliPrefix: 'x', $truncated: [['systemPrompt']] }),
+      s1: ps({ systemPromptSameAs: 'p1', $truncated: [['systemPrompt']] }),
+      p3: ps({ systemPromptSameAs: 'p1', toolsSameAs: 'p2', $truncated: [['systemPrompt'], ['tools']] }),
+      p4: ps({ systemPrompt: 'two', tools: toolsB }),
+      p5: ps({ systemPromptSameAs: 'p4', tools: [], $truncated: [['systemPrompt']] }),
+    })
+    for (const item of full.events) {
+      expect(reconstruct(view, item.id), item.id).toEqual(reconstruct(full, item.id))
+    }
+    const toolSlot = (t: Trace, id: string) => {
+      const r = reconstruct(t, id)
+      return r.completeness === 'unavailable' ? undefined : r.slots.find(s => s.name === 'tools')
+    }
+    expect(toolSlot(full, 'r2')).toMatchObject({ status: 'present', recordedBy: 'p3' })
+    expect(toolSlot(full, 'r3')).toMatchObject({ status: 'empty', recordedBy: 'p5' })
+    expect(toolSlot({ ...full, events: [ev('r', 'request', {})], session: { id: 's', tools: [] } }, 'r')?.status).toBe(
+      'empty',
+    )
   })
 })

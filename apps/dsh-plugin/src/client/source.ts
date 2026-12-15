@@ -1,24 +1,17 @@
 import { NoLogError, StaleError, type WorkspaceSource } from '@rivus/estela-web/embed'
 import { CHANNEL } from '../contract/channel.ts'
-import {
-  decodeEventDetail,
-  decodeReportExport,
-  decodeTraceView,
-  decodeTraceViewOrDelta,
-} from '../contract/view-codec.ts'
+import * as vc from '../contract/view-codec.ts'
 import { createSessionFollower, type SessionFollowerOptions } from './follow.ts'
 import type { ClientRpc, ClientRpcFailure, ClientRpcResult, ClientSessions } from './types.ts'
 
-/** @internal Maps a `/estela` channel refusal to the error class `<estela-workspace>` expects. */
+/** @internal */
 export function mapChannelFailure(failure: ClientRpcFailure): Error {
-  const message = failure.message.length > 0 ? failure.message : failure.code
-  if (failure.code === 'estela/no-log') {
-    return new NoLogError(message)
-  }
-  if (failure.code === 'estela/stale') {
-    return new StaleError(message)
-  }
-  return new Error(message)
+  const msg = failure.message || failure.code
+  return failure.code === 'estela/no-log'
+    ? new NoLogError(msg)
+    : failure.code === 'estela/stale'
+      ? new StaleError(msg)
+      : new Error(msg)
 }
 
 function unwrapResult<T>(result: ClientRpcResult<T>): T {
@@ -28,32 +21,19 @@ function unwrapResult<T>(result: ClientRpcResult<T>): T {
   return result.value
 }
 
-const MAX_OPEN_STALE_RETRIES = 3
-
 function downloadHtmlFile(filename: string, html: string): void {
-  const blob = new Blob([html], { type: 'text/html;charset=utf-8' })
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = filename
+  const url = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }))
+  const link = Object.assign(document.createElement('a'), { href: url, download: filename })
   link.style.display = 'none'
   document.body.append(link)
   try {
     link.click()
   } finally {
     link.remove()
-    // Defer revocation so browsers reading the blob URL asynchronously after `click()` complete the download.
     setTimeout(() => URL.revokeObjectURL(url), 1_000)
   }
 }
 
-/**
- * Builds the `WorkspaceSource` for one dsh session over `ctx.connection.rpc`, plus optional live
- * follow via `ctx.sessions.binding(sessionId)`.
- * Every `open()` opens the session anew before requesting the view so retries and stale reloads
- * pick up newly created or rewritten logs; `refresh(current)` skips `trace/view` when `session/open`
- * returns the unchanged `traceId` and otherwise requests an incremental delta (`sinceTraceId`).
- */
 export function createEstelaSource(
   rpc: ClientRpc,
   sessionId: string,
@@ -64,15 +44,14 @@ export function createEstelaSource(
 
   async function fetchView<T>(
     sinceTraceId: string | undefined,
-    decode: (payload: unknown) => Promise<T>,
+    decode: (p: unknown) => Promise<T>,
   ): Promise<T | undefined> {
     const startedAt = Date.now()
     follower?.beginRefresh()
-    let noted = false
-    const isNoted = (): boolean => noted
+    const state = { noted: false }
     const note = (changed: boolean): void => {
-      if (!isNoted()) {
-        noted = true
+      if (!state.noted) {
+        state.noted = true
         follower?.noteRefresh(Date.now() - startedAt, changed)
       }
     }
@@ -85,53 +64,42 @@ export function createEstelaSource(
           }
           throw mapChannelFailure(openedRes.error)
         }
-        const traceId = openedRes.value.traceId
+        const { traceId } = openedRes.value
         if (sinceTraceId !== undefined && traceId === sinceTraceId) {
           note(false)
           return undefined
         }
-        const view = await rpc.call(CHANNEL, 'trace/view', {
-          traceId,
-          ...(sinceTraceId === undefined ? {} : { sinceTraceId }),
-        })
+        const payload = sinceTraceId === undefined ? { traceId } : { traceId, sinceTraceId }
+        const view = await rpc.call(CHANNEL, 'trace/view', payload)
         if (view.ok) {
           const decoded = await decode(view.value)
           note(true)
           return decoded
         }
-        if (view.error.code === 'estela/stale' && attempt < MAX_OPEN_STALE_RETRIES) {
+        if (view.error.code === 'estela/stale' && attempt < 3) {
           continue
         }
         throw mapChannelFailure(view.error)
       }
     } finally {
-      if (!isNoted()) {
+      if (!state.noted) {
         follower?.cancelRefresh()
       }
     }
   }
 
   return {
-    async open() {
-      return (await fetchView(undefined, decodeTraceView))!
-    },
-
-    refresh(current) {
-      return fetchView(current.traceId, decodeTraceViewOrDelta)
-    },
-
-    async event(traceId, id) {
-      return await decodeEventDetail(unwrapResult(await rpc.call(CHANNEL, 'trace/event', { traceId, id })))
-    },
-
+    open: async () => (await fetchView(undefined, vc.decodeTraceView))!,
+    refresh: current => fetchView(current.traceId, vc.decodeTraceViewOrDelta),
+    event: async (traceId, id) =>
+      vc.decodeEventDetail(unwrapResult(await rpc.call(CHANNEL, 'trace/event', { traceId, id }))),
     async exportReport(traceId, locale) {
-      const { filename, html, truncated, events, total } = decodeReportExport(
+      const { html, ...meta } = vc.decodeReportExport(
         unwrapResult(await rpc.call(CHANNEL, 'trace/report', { traceId, locale })),
       )
-      downloadHtmlFile(filename, html)
-      return { filename, truncated, events, total }
+      downloadHtmlFile(meta.filename, html)
+      return meta
     },
-
     ...(follower ? { subscribe: (onUpdate: () => void) => follower.subscribe(onUpdate) } : {}),
   }
 }

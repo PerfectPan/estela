@@ -1,256 +1,116 @@
-import type { ListSessionsResult, SessionListRow } from '@rivus/estela-rpc'
-import type { SessionQuery } from '../catalog/rows.ts'
+import type { ListSessionsResult, SessionListRow } from '@rivus/estela-core'
 import type * as z from 'zod/mini'
+import { compact } from '@rivus/estela-kernel'
+import { pick } from 'es-toolkit/object'
+import type { SessionQuery } from '../catalog/rows.ts'
 import type { listSessionsInput } from './inputs.ts'
-import {
-  iso,
-  jsonChars,
-  pageWithin,
-  PATH_CHARS,
-  PROMPT_CHARS,
-  put,
-  putShown,
-  shown,
-  TITLE_CHARS,
-  type CutPath,
-  type Redaction,
-} from './bounds.ts'
+import * as b from './bounds.ts'
 
-/**
- * What the session tools read from the session catalog. A `cwd` in the query keeps only the sessions recorded in
- * that directory: the catalog compares it with each row's recorded working directory, which never leaves it.
- * `redact` is applied to titles, projects, and prompts before the catalog shortens them, always.
- */
-export interface SessionSource {
+export type SessionSource = {
   listSessions: (query: SessionQuery, redact: (text: string) => string) => Promise<ListSessionsResult>
 }
-
 type SessionFilters = z.output<typeof listSessionsInput>
-
-/** The filters of one page: the tool's input, plus `query` for the search tool. */
-type PageFilters = SessionFilters & { query?: string }
-
-/** One session in `estela_list_sessions` and `estela_search_sessions`. A count that is absent is not recorded. */
-interface SessionItem {
-  traceId: string
-  agent: string
-  title?: string
-  project?: string
-  /** With `~` for the home directory. */
-  cwd?: string
-  startedAt?: string
-  lastActiveAt: string
-  sizeBytes: number
-  firstPrompt?: string
-  /** `pending`: the counts are not computed yet; `failed`: the session could not be read (`error`). */
-  summary: 'ready' | 'pending' | 'failed'
-  turns?: number
-  requests?: number
-  inputTokens?: number
-  outputTokens?: number
-  durationMs?: number
-  compactions?: number
-  subagents?: number
-  failedTools?: number
-  /**
-   * List price of the session's priced requests at `SessionPage.pricesVersion`; absent when none is priced or the
-   * summary is not done. Never 0 for "unknown".
-   */
-  costUsd?: number
-  /**
-   * Requests the cost leaves out (no usage, no model, or no price); 0 when every request is priced or there are none.
-   * Absent while the summary is pending or failed, or when the reader gives no request usage to price.
-   */
-  unpricedRequests?: number
-  error?: { reason: string; file?: string; line?: number }
-  /** Fields cut to their bound, as paths. */
-  truncated?: CutPath[]
-}
-
-export interface SessionPage {
-  sessions: SessionItem[]
-  /** Sessions that match, over every page. */
-  total: number
-  offset: number
-  /** Present when more sessions match: pass it as `offset`. */
-  nextOffset?: number
-  /**
-   * Sessions that pass every other filter but whose counts were still not computed after the wait, so
-   * `hasCompaction` or `hasFailedTools` could not test them. They are not in `sessions` or `total`; ask again later.
-   */
-  unsummarized?: number
-  /** Every agent the server reads, with its session count. */
-  agents: { id: string; sessions: number }[]
-  /** The price snapshot every session item's `costUsd` is priced at. */
-  pricesVersion: string
-}
-
 type Verdict = 'match' | 'no' | 'unsummarized'
 
-const COUNTS = [
-  'turns',
-  'requests',
-  'inputTokens',
-  'outputTokens',
-  'durationMs',
-  'compactions',
-  'subagents',
-  'failedTools',
-  'costUsd',
-  'unpricedRequests',
-] as const
+const flagVerdict = (
+  row: SessionListRow,
+  pickVal: (r: Extract<SessionListRow, { state: 'ready' }>) => number | undefined,
+  wanted: boolean | undefined,
+): Verdict =>
+  wanted === undefined
+    ? 'match'
+    : row.state !== 'ready'
+      ? row.state === 'pending'
+        ? 'unsummarized'
+        : 'no'
+      : pickVal(row) !== undefined && pickVal(row)! > 0 === wanted
+        ? 'match'
+        : 'no'
 
-function flagVerdict(row: SessionListRow, value: number | undefined, wanted: boolean | undefined): Verdict {
-  if (wanted === undefined) {
-    return 'match'
-  }
-  if (row.error) {
+function verdict(row: SessionListRow, f: SessionFilters): Verdict {
+  if (
+    (f.agent !== undefined && row.agent !== f.agent)
+    || (f.project !== undefined && !(row.project ?? '').toLowerCase().includes(f.project.toLowerCase()))
+    || (f.since !== undefined && row.lastActiveAt < Date.parse(f.since))
+    || (f.until !== undefined && (row.startedAt ?? row.lastActiveAt) > Date.parse(f.until))
+  ) {
     return 'no'
   }
-  if (row.pending) {
-    return 'unsummarized'
-  }
-  if (value === undefined) {
-    return 'no'
-  }
-  return value > 0 === wanted ? 'match' : 'no'
+  const c = flagVerdict(row, r => r.compactions, f.hasCompaction)
+  const fl = flagVerdict(row, r => r.failedTools, f.hasFailedTools)
+  return c === 'no' || fl === 'no' ? 'no' : c === 'unsummarized' || fl === 'unsummarized' ? 'unsummarized' : 'match'
 }
 
-// The working-directory filter is not tested here: the catalog answers it against each row's recorded directory.
-function verdict(row: SessionListRow, filters: SessionFilters): Verdict {
-  if (filters.agent !== undefined && row.agent !== filters.agent) {
-    return 'no'
-  }
-  if (filters.project !== undefined && !(row.project ?? '').toLowerCase().includes(filters.project.toLowerCase())) {
-    return 'no'
-  }
-  if (filters.since !== undefined && row.lastActiveAt < Date.parse(filters.since)) {
-    return 'no'
-  }
-  if (filters.until !== undefined && (row.startedAt ?? row.lastActiveAt) > Date.parse(filters.until)) {
-    return 'no'
-  }
-  const compaction = flagVerdict(row, row.compactions, filters.hasCompaction)
-  const failed = flagVerdict(row, row.failedTools, filters.hasFailedTools)
-  if (compaction === 'no' || failed === 'no') {
-    return 'no'
-  }
-  return compaction === 'unsummarized' || failed === 'unsummarized' ? 'unsummarized' : 'match'
-}
-
-function itemOf(row: SessionListRow, redaction: Redaction): SessionItem {
-  const truncated: CutPath[] = []
-  const item: SessionItem = {
-    traceId: row.traceId,
-    agent: row.agent,
-    lastActiveAt: iso(row.lastActiveAt),
-    sizeBytes: row.sizeBytes,
-    summary: row.error ? 'failed' : row.pending ? 'pending' : 'ready',
-  }
-  putShown(item, 'title', row.title, TITLE_CHARS, ['title'], truncated, redaction)
-  putShown(item, 'project', row.project, TITLE_CHARS, ['project'], truncated, redaction)
-  putShown(item, 'cwd', row.cwd, PATH_CHARS, ['cwd'], truncated, redaction)
-  put(item, 'startedAt', row.startedAt === undefined ? undefined : iso(row.startedAt))
-  // The catalog shortens the prompt for its preview after redacting it; it is cut further here.
-  putShown(item, 'firstPrompt', row.firstPrompt, PROMPT_CHARS, ['firstPrompt'], truncated, redaction)
-  for (const key of COUNTS) {
-    put(item, key, row[key])
-  }
-  if (row.error) {
-    const reason = shown(row.error.reason, PROMPT_CHARS, redaction)
-    if (reason.cut) {
-      truncated.push(['error', 'reason'])
-    }
-    const error: NonNullable<SessionItem['error']> = { reason: reason.text }
-    putShown(error, 'file', row.error.file, PATH_CHARS, ['error', 'file'], truncated, redaction)
-    put(error, 'line', row.error.line)
-    item.error = error
-  }
-  if (truncated.length > 0) {
-    item.truncated = truncated
-  }
-  return redaction.value(item)
-}
-
-/**
- * A flag filter waits this long, at most, for the counts of the sessions it cannot test yet (a first start
- * summarizes every session in the background); those still missing are reported as `unsummarized`.
- */
-const SUMMARY_WAIT_MS = 5000
-const WAIT_STEP_MS = 100
-
-/** Matching rows, and the trace ids of the rows a flag filter could not test yet. */
-function sortRows(
-  listed: ListSessionsResult,
-  filters: PageFilters,
-): { rows: SessionListRow[]; unsummarized: string[] } {
-  const found = filters.query === undefined ? undefined : new Set(listed.matches ?? [])
-  const rows: SessionListRow[] = []
-  const unsummarized: string[] = []
-  for (const row of listed.rows) {
-    if (found && !found.has(row.traceId)) {
-      continue
-    }
-    const seen = verdict(row, filters)
-    if (seen === 'match') {
-      rows.push(row)
-    } else if (seen === 'unsummarized') {
-      unsummarized.push(row.traceId)
-    }
-  }
-  return { rows, unsummarized }
-}
-
-/**
- * Sessions newest activity first, filtered, one page. With `query`, only the sessions the index (or, without one,
- * the same rule in memory) finds by title and the user's prompts; with `cwd`, only the sessions the catalog
- * recorded in that directory. Each item is redacted before it is measured.
- */
 export async function listSessionPage(
   source: SessionSource,
-  filters: PageFilters,
-  redaction: Redaction,
-  waitMs = SUMMARY_WAIT_MS,
-): Promise<SessionPage> {
-  const deadline = Date.now() + waitMs
-  const asked: SessionQuery = {
-    promptsOnly: true,
-    ...(filters.query === undefined ? {} : { query: filters.query }),
-    ...(filters.cwd === undefined ? {} : { cwd: filters.cwd }),
+  filters: SessionFilters & { query?: string },
+  r: b.Redaction,
+  waitMs = 5000,
+) {
+  const sortRows = (listed: ListSessionsResult) => {
+    const found = filters.query === undefined ? undefined : new Set(listed.matches ?? [])
+    const [rows, unsummarized]: [SessionListRow[], string[]] = [[], []]
+    for (const row of listed.rows) {
+      const seen = !found || found.has(row.traceId) ? verdict(row, filters) : 'no'
+      if (seen === 'match') {
+        rows.push(row)
+      } else if (seen === 'unsummarized') {
+        unsummarized.push(row.traceId)
+      }
+    }
+    return { rows, unsummarized }
   }
-  let listed = await source.listSessions(asked, redaction.text)
-  const known = listed.agents.map(agent => agent.id)
+  const deadline = Date.now() + waitMs
+  const asked: SessionQuery = compact({ promptsOnly: true as const, query: filters.query, cwd: filters.cwd })
+  let listed = await source.listSessions(asked, r.text)
+  const known = listed.agents.map(a => a.id)
   if (filters.agent !== undefined && !known.includes(filters.agent)) {
     throw new TypeError(`unknown agent ${JSON.stringify(filters.agent)}; this server reads ${known.join(', ')}`)
   }
-  let sorted = sortRows(listed, filters)
+  let sorted = sortRows(listed)
   while (sorted.unsummarized.length > 0 && Date.now() < deadline) {
-    // The flag filters need counts: summarize those sessions first, and look again shortly.
-    await source.listSessions({ first: sorted.unsummarized.slice(0, 500), ...asked }, redaction.text)
-    await new Promise(resolve => setTimeout(resolve, WAIT_STEP_MS))
-    listed = await source.listSessions(asked, redaction.text)
-    sorted = sortRows(listed, filters)
+    await source.listSessions({ first: sorted.unsummarized.slice(0, 500), ...asked }, r.text)
+    await new Promise(resolve => setTimeout(resolve, 100))
+    listed = await source.listSessions(asked, r.text)
+    sorted = sortRows(listed)
   }
-  const { rows } = sorted
-  const unsummarized = sorted.unsummarized.length
-  const offset = filters.offset ?? 0
-  const base: SessionPage = {
-    sessions: [],
-    total: rows.length,
-    offset,
-    agents: listed.agents.map(agent => ({ id: agent.id, sessions: agent.count })),
+  const base = compact({
+    total: sorted.rows.length,
+    unsummarized: sorted.unsummarized.length || undefined,
+    agents: listed.agents.map(a => ({ id: a.id, sessions: a.count })),
     pricesVersion: listed.pricesVersion,
-  }
-  if (unsummarized > 0) {
-    base.unsummarized = unsummarized
-  }
-  const page = pageWithin(
-    rows,
-    { offset, limit: filters.limit ?? 20 },
-    row => itemOf(row, redaction),
-    jsonChars(base) + jsonChars({ nextOffset: rows.length }),
-  )
-  const out: SessionPage = { ...base, sessions: page.items }
-  put(out, 'nextOffset', page.nextOffset)
-  return out
+  })
+  return b.paginate(base, 'sessions', sorted.rows, filters, 20, row => {
+    const cut: b.CutPath[] = []
+    const c = (v: string | undefined, max: number, path: b.CutPath) => b.clip(v, max, path, cut, r)
+    const head = {
+      traceId: row.traceId,
+      agent: row.agent,
+      title: c(row.title, b.TITLE_CHARS, ['title']),
+      project: c(row.project, b.TITLE_CHARS, ['project']),
+      cwd: c(row.cwd, b.PATH_CHARS, ['cwd']),
+      startedAt: row.startedAt === undefined ? undefined : b.iso(row.startedAt),
+      lastActiveAt: b.iso(row.lastActiveAt),
+      sizeBytes: row.sizeBytes,
+      firstPrompt: c(row.firstPrompt, b.PROMPT_CHARS, ['firstPrompt']),
+      summary: row.state,
+    }
+    const extra =
+      row.state === 'ready'
+        ? {
+            ...pick(row, b.SUMMARY_NUMBERS),
+            costUsd: row.cost?.status === 'priced' ? row.cost.usd : undefined,
+            unpricedRequests: row.cost?.unpricedRequests,
+          }
+        : row.state === 'failed'
+          ? {
+              error: compact({
+                reason: c(row.error.reason, b.PROMPT_CHARS, ['error', 'reason'])!,
+                file: c(row.error.file, b.PATH_CHARS, ['error', 'file']),
+                line: row.error.line,
+              }),
+            }
+          : {}
+    return b.withCut(compact({ ...head, ...extra }), cut)
+  })
 }

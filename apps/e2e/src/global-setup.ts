@@ -8,7 +8,6 @@ import { buildFixtureHome } from './fixture-home.ts'
 import { prepareRun, repo } from './prepare-run.ts'
 
 export interface SmokeContext extends Run, FixtureHome {
-  /** `XDG_CACHE_HOME` for the session index, inside the temp dir. */
   cache: string
 }
 

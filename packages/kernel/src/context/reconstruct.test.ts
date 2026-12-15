@@ -1,307 +1,280 @@
 import { readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { Trace, TraceEventPayloads } from '@rivus/estela-schema'
-import { assertTrace, isTrace } from '@rivus/estela-schema'
+import type { TranscriptEventKind } from '@rivus/agent-kit/transcript'
 import { describe, expect, it } from 'vite-plus/test'
+import type { ContextSlot, ReconstructResult, Trace, TraceEvent, TraceEventPayloads } from '../schema/index.ts'
+import { assertTrace, isTrace } from '../schema/index.ts'
+import { toView } from '../trace/view.ts'
+import { slotEventIds } from '../utils.ts'
+import { diffContext, type ContextDiff, type ContextDiffResult } from './diff.ts'
 import { reconstruct } from './reconstruct.ts'
 
-const fixturePath = join(dirname(fileURLToPath(import.meta.url)), '../../test/fixtures/compaction.trace.json')
-
-async function demoTrace(): Promise<Trace> {
-  const value: unknown = JSON.parse(await readFile(fixturePath, 'utf8'))
-  assertTrace(value, fixturePath)
-  return value
+type Body = { [K in TranscriptEventKind]: { kind: K; payload: TraceEventPayloads[K] } }[TranscriptEventKind]
+type Ex = { agentId?: string; shadowedBy?: string }
+const SRC = { file: 'f', offset: 0, length: 1, line: 1 }
+const CAPS: Trace['capabilities'] = ['requests', 'usage', 'compaction', 'subagents']
+const T = {
+  schema: 'estela' as const,
+  agent: 'a',
+  session: { id: 's' },
+  capabilities: [] as Trace['capabilities'],
+  agents: [],
+  skipped: [],
 }
+const fixture = join(dirname(fileURLToPath(import.meta.url)), '../../test/fixtures/compaction.trace.json')
+
+const okRec = (r: ReconstructResult) => {
+  if (r.completeness === 'unavailable') {
+    throw new Error('unavailable')
+  }
+  return r
+}
+const okDiff = (d: ContextDiff): ContextDiffResult => {
+  if (d.status !== 'compared') {
+    throw new Error(`rejected: ${d.reason}`)
+  }
+  return d
+}
+const slot = (r: ReconstructResult, n: ContextSlot['name']) => okRec(r).slots.find(s => s.name === n)!
+// One object per line: every own entry as `key=value` in key order, so a wide expectation stays one line.
+const oneLine = (o: object) =>
+  Object.entries(o)
+    .map(([k, v]) => `${k}=${String(v)}`)
+    .join(' ')
+const meta = (t: Trace, ids: string[]) =>
+  ids.map(id =>
+    okRec(reconstruct(t, id))
+      .slots.slice(0, 2)
+      .map(s => ('recordedBy' in s && s.recordedBy ? `${s.status}:${s.recordedBy}` : s.status))
+      .join('/'),
+  )
+const ev = (id: string, body: Body, ex?: Ex): TraceEvent => ({ id, seq: 0, ts: 0, source: SRC, ...ex, ...body })
+const u = (id: string, text: string, ex?: Ex) => ev(id, { kind: 'user', payload: { text } }, ex)
+const req = (id: string, n?: number, ex?: Ex) =>
+  ev(id, { kind: 'request', payload: n === undefined ? {} : { usage: { inputTokens: n } } }, ex)
+const snap = (id: string, p: TraceEventPayloads['system'], ex?: Ex) =>
+  ev(id, { kind: 'system', payload: { type: 'prompt_snapshot', ...p } }, ex)
+const mk = (events: TraceEvent[] = [], o?: Partial<Trace>): Trace => ({
+  ...T,
+  agents: [{ id: 'main' }],
+  ...o,
+  events: events.map((e, seq) => ({ ...e, seq, ts: seq, source: { ...SRC, line: seq + 1 } })),
+})
 
 describe('reconstruct', () => {
-  it('drops shadowed events after compaction, keeps them in the archive', async () => {
-    const trace: unknown = JSON.parse(await readFile(fixturePath, 'utf8'))
-    expect(isTrace(trace)).toBe(true)
-    if (!isTrace(trace)) {
-      return
-    }
-
-    const before = reconstruct(trace, 'e3')
-    expect(before.visibleIds).toContain('e3')
-    expect(before.completeness).toBe('partial')
-
-    const after = reconstruct(trace, 'e6')
-    expect(after.visibleIds).not.toContain('e3')
-    expect(after.visibleIds).not.toContain('e4')
-    expect(after.visibleIds).toContain('e5')
-    expect(trace.events.map(e => e.id)).toContain('e3')
-
-    const request = reconstruct(trace, 'e7')
-    expect(request.tokens?.map(count => [count.from, count.tokens])).toEqual([
-      ['request.inputTokens', 30],
-      ['compaction.postTokens', 100],
+  it('handles compaction shadowing, slots, recorded tokens, and keeps the archive', async () => {
+    const raw: unknown = JSON.parse(await readFile(fixture, 'utf8'))
+    expect(isTrace(raw)).toBe(true)
+    assertTrace(raw, fixture)
+    const at = (id: string) => okRec(reconstruct(raw, id))
+    const [e3, e4, e6, e7] = [at('e3'), at('e4'), at('e6'), at('e7')]
+    expect([e3.completeness, e3.visibleIds.includes('e3')]).toEqual(['partial', true])
+    expect([e4.removedIds, e4.tokens, slot(e4, 'summary').status]).toEqual([[], [], 'empty'])
+    expect(['e5', 'e3', 'e4'].map(id => e6.visibleIds.includes(id))).toEqual([true, false, false])
+    expect([raw.events.some(e => e.id === 'e3'), e7.removedIds, e7.unavailable]).toEqual([
+      true,
+      ['e3', 'e4'],
+      ['system', 'tools'],
     ])
-  })
-
-  it('fills slots, recorded token counts, and the events compaction removed', async () => {
-    const trace = await demoTrace()
-    const request = reconstruct(trace, 'e7')
-    expect(request.slots).toEqual([
-      { name: 'system', status: 'unavailable', eventIds: [] },
-      { name: 'tools', status: 'unavailable', eventIds: [] },
+    expect(e7.slots).toEqual([
+      { name: 'system', status: 'unavailable' },
+      { name: 'tools', status: 'unavailable' },
       { name: 'summary', status: 'present', eventIds: ['e5'] },
-      { name: 'messages', status: 'empty', eventIds: [] },
+      { name: 'messages', status: 'empty' },
       { name: 'currentTurn', status: 'present', eventIds: ['e2', 'e6'] },
     ])
-    expect(request.tokens).toEqual([
+    expect(e7.tokens).toEqual([
       { slots: ['system', 'tools', 'summary', 'messages', 'currentTurn'], tokens: 30, from: 'request.inputTokens' },
       { slots: ['system', 'tools', 'summary', 'messages'], tokens: 100, from: 'compaction.postTokens' },
     ])
-    expect(request.removedIds).toEqual(['e3', 'e4'])
-    expect(request.unavailable).toEqual(['system', 'tools'])
-
-    const before = reconstruct(trace, 'e4')
-    expect(before.removedIds).toEqual([])
-    expect(before.tokens).toEqual([])
-    expect(before.slots?.find(item => item.name === 'summary')?.status).toBe('empty')
   })
 
-  it('stays on the event lane and records no count the agent did not log', () => {
-    const source = { file: 'f', offset: 0, length: 1, line: 1 }
-    const trace: Trace = {
-      schema: 'estela',
-      agent: 'test',
-      session: { id: 's' },
-      capabilities: ['requests'],
-      agents: [{ id: 'main' }, { id: 'sub', parentId: 'main' }],
-      events: [
-        { id: 'p', seq: 0, ts: 0, kind: 'user', payload: { text: 'go' }, source: { ...source, line: 1 } },
-        { id: 'k', seq: 1, ts: 1, kind: 'compaction', payload: { postTokens: 5 }, source: { ...source, line: 2 } },
-        {
-          id: 'sp',
-          seq: 2,
-          ts: 2,
-          kind: 'user',
-          agentId: 'sub',
-          payload: { text: 'task' },
-          source: { ...source, line: 3 },
-        },
-        { id: 'sr', seq: 3, ts: 3, kind: 'request', agentId: 'sub', payload: {}, source: { ...source, line: 4 } },
-        { id: 'mr', seq: 4, ts: 4, kind: 'request', payload: {}, source: { ...source, line: 5 } },
-      ],
-      skipped: [],
-    }
-    const sub = reconstruct(trace, 'sr')
-    expect(sub.visibleIds).toEqual(['sp', 'sr'])
-    expect(sub.tokens).toEqual([])
-    expect(sub.slots?.find(item => item.name === 'summary')?.status).toBe('unavailable')
-    const main = reconstruct(trace, 'mr')
-    expect(main.visibleIds).toEqual(['p', 'k', 'mr'])
+  it('isolates lanes, gates systemPrompt, handles promptless turns, missing events, and latest snapshots', () => {
+    const subEx = { agentId: 'sub' }
+    const agents = [
+      { id: 'main' },
+      { id: 'sub', parentId: 'main' },
+      { id: 'own', parentId: 'main', systemPrompt: 'sub' },
+    ]
+    const evs: TraceEvent[] = [
+      u('p', 'go'),
+      ev('k', { kind: 'compaction', payload: { postTokens: 5 } }),
+      ev('st', { kind: 'tool_call', payload: { callId: 'c', name: 'task' } }, subEx),
+      ev('sa', { kind: 'assistant', payload: {} }, subEx),
+      req('sr', undefined, subEx),
+      req('or', undefined, { agentId: 'own' }),
+      req('mr'),
+    ]
+    const t = mk(evs, {
+      session: { id: 's', systemPrompt: 'main' },
+      capabilities: ['requests', 'systemPrompt'],
+      agents,
+    })
+    const sub = okRec(reconstruct(t, 'sr'))
+    expect([
+      sub.visibleIds,
+      sub.tokens,
+      slotEventIds(slot(sub, 'currentTurn')),
+      slotEventIds(slot(sub, 'messages')),
+    ]).toEqual([['st', 'sa', 'sr'], [], ['st', 'sa'], []])
+    expect([
+      slot(sub, 'system').status,
+      slot(sub, 'summary').status,
+      slot(reconstruct(t, 'or'), 'system').status,
+    ]).toEqual(['unavailable', 'unavailable', 'present'])
+    const main = okRec(reconstruct(t, 'mr'))
+    expect([main.visibleIds, slot(main, 'system').status]).toEqual([['p', 'k', 'mr'], 'present'])
     expect(main.tokens).toEqual([
       { slots: ['system', 'tools', 'summary', 'messages'], tokens: 5, from: 'compaction.postTokens' },
     ])
-  })
 
-  it('reports system unavailable unless the agent declares and recorded a system prompt', () => {
-    const base = {
-      schema: 'estela' as const,
-      agent: 'test',
-      session: { id: 's' },
-      capabilities: [] as Trace['capabilities'],
-      agents: [],
-      events: [
-        {
-          id: 's1',
-          seq: 0,
-          ts: 1,
-          kind: 'system' as const,
-          payload: { text: 'hint' },
-          source: { file: 'f', offset: 0, length: 1, line: 1 },
-        },
-      ],
-      skipped: [],
-    }
-    expect(reconstruct(base, 's1').unavailable).toContain('system')
-    expect(reconstruct({ ...base, session: { id: 's', systemPrompt: 'p' } }, 's1').unavailable).toContain('system')
-    expect(
-      reconstruct({ ...base, capabilities: ['systemPrompt'], session: { id: 's', systemPrompt: 'p' } }, 's1')
-        .unavailable,
-    ).not.toContain('system')
-  })
+    const noPrompt = okRec(reconstruct(mk([ev('a', { kind: 'assistant', payload: {} }), req('r')]), 'r'))
+    expect([slotEventIds(slot(noPrompt, 'messages')), slot(noPrompt, 'currentTurn').status]).toEqual([['a'], 'empty'])
+    const sys = mk([ev('s1', { kind: 'system', payload: { text: 'hint' } })], { agents: [] })
+    expect(reconstruct(sys, 's1').unavailable).toContain('system')
+    expect(reconstruct({ ...sys, session: { id: 's', systemPrompt: 'p' } }, 's1').unavailable).toContain('system')
+    expect(reconstruct(mk(), 'missing')).toMatchObject({ completeness: 'unavailable', unavailable: ['event'] })
 
-  it('does not invent a missing event', () => {
-    const result = reconstruct(
-      {
-        schema: 'estela',
-        agent: 'test',
-        session: { id: 's' },
-        capabilities: [],
-        agents: [],
-        events: [],
-        skipped: [],
-      },
-      'missing',
-    )
-    expect(result.completeness).toBe('unavailable')
-    expect(result.unavailable).toContain('event')
-  })
-
-  it("starts a subagent turn at the lane start and needs the lane's own system prompt", () => {
-    const source = { file: 'f', offset: 0, length: 1, line: 1 }
-    const trace: Trace = {
-      schema: 'estela',
-      agent: 'test',
-      session: { id: 's', systemPrompt: 'main prompt' },
-      capabilities: ['systemPrompt'],
-      agents: [
-        { id: 'main' },
-        { id: 'sub', parentId: 'main' },
-        { id: 'own', parentId: 'main', systemPrompt: 'sub prompt' },
-      ],
-      events: [
-        {
-          id: 'st',
-          seq: 0,
-          ts: 0,
-          kind: 'tool_call',
-          agentId: 'sub',
-          payload: { callId: 'c-task', name: 'task' },
-          source: { ...source, line: 1 },
-        },
-        { id: 'sa', seq: 1, ts: 1, kind: 'assistant', agentId: 'sub', payload: {}, source: { ...source, line: 2 } },
-        { id: 'sr', seq: 2, ts: 2, kind: 'request', agentId: 'sub', payload: {}, source: { ...source, line: 3 } },
-        { id: 'or', seq: 3, ts: 3, kind: 'request', agentId: 'own', payload: {}, source: { ...source, line: 4 } },
-        { id: 'mr', seq: 4, ts: 4, kind: 'request', payload: {}, source: { ...source, line: 5 } },
-      ],
-      skipped: [],
-    }
-    const sub = reconstruct(trace, 'sr')
-    expect(sub.slots?.find(item => item.name === 'currentTurn')?.eventIds).toEqual(['st', 'sa'])
-    expect(sub.slots?.find(item => item.name === 'messages')?.eventIds).toEqual([])
-    expect(sub.slots?.find(item => item.name === 'system')?.status).toBe('unavailable')
-    expect(reconstruct(trace, 'or').slots?.find(item => item.name === 'system')?.status).toBe('present')
-    expect(reconstruct(trace, 'mr').slots?.find(item => item.name === 'system')?.status).toBe('present')
-  })
-
-  it('keeps the main lane without a prompt out of the current turn', () => {
-    const source = { file: 'f', offset: 0, length: 1, line: 1 }
-    const trace: Trace = {
-      schema: 'estela',
-      agent: 'test',
-      session: { id: 's' },
-      capabilities: [],
-      agents: [{ id: 'main' }],
-      events: [
-        { id: 'a', seq: 0, ts: 0, kind: 'assistant', payload: {}, source: { ...source, line: 1 } },
-        { id: 'r', seq: 1, ts: 1, kind: 'request', payload: {}, source: { ...source, line: 2 } },
-      ],
-      skipped: [],
-    }
-    const result = reconstruct(trace, 'r')
-    expect(result.slots?.find(item => item.name === 'messages')?.eventIds).toEqual(['a'])
-    expect(result.slots?.find(item => item.name === 'currentTurn')?.status).toBe('empty')
-  })
-  it('keeps the session system prompt when the snapshots record tools only, as a Codex rollout does', () => {
-    const source = { file: 'f', offset: 0, length: 1, line: 1 }
-    const trace: Trace = {
-      schema: 'estela',
+    const codex = mk([req('r0'), snap('t1', { tools: [{ name: 'a' }] }), req('r1')], {
       agent: 'codex',
       session: { id: 's', systemPrompt: 'Be precise.', tools: [{ name: 'a' }] },
       capabilities: ['systemPrompt', 'toolSchemas'],
-      agents: [{ id: 'main' }],
-      events: [
-        { id: 'r0', seq: 0, ts: 0, kind: 'request', payload: {}, source },
-        {
-          id: 't1',
-          seq: 1,
-          ts: 1,
-          kind: 'system',
-          payload: { type: 'prompt_snapshot', tools: [{ name: 'a' }] },
-          source: { ...source, line: 2 },
-        },
-        { id: 'r1', seq: 2, ts: 2, kind: 'request', payload: {}, source: { ...source, line: 3 } },
-      ],
-      skipped: [],
-    }
-    const prompt = (id: string) =>
-      (reconstruct(trace, id).slots ?? []).slice(0, 2).map(item => [item.status, item.recordedBy])
-    expect(prompt('r0')).toEqual([
-      ['present', undefined],
-      ['unavailable', undefined],
-    ])
-    expect(prompt('r1')).toEqual([
-      ['present', undefined],
-      ['present', 't1'],
-    ])
-  })
+    })
+    expect(meta(codex, ['r0', 'r1'])).toEqual(['present/unavailable', 'present/present:t1'])
 
-  it('takes the system prompt and tools from the latest snapshot at or before the event on its lane', () => {
-    const source = { file: 'f', offset: 0, length: 1, line: 1 }
-    const snap = (
-      id: string,
-      seq: number,
-      payload: TraceEventPayloads['system'],
-      agentId?: string,
-    ): Trace['events'][number] => ({
-      id,
-      seq,
-      ts: seq,
-      kind: 'system',
-      ...(agentId ? { agentId } : {}),
-      payload: { type: 'prompt_snapshot', ...payload },
-      source: { ...source, line: seq + 1 },
-    })
-    const request = (id: string, seq: number, agentId?: string): Trace['events'][number] => ({
-      id,
-      seq,
-      ts: seq,
-      kind: 'request',
-      ...(agentId ? { agentId } : {}),
-      payload: {},
-      source: { ...source, line: seq + 1 },
-    })
-    const trace: Trace = {
-      schema: 'estela',
-      agent: 'test',
-      // Session fields hold the latest snapshot; they must not leak to earlier events.
+    const sEvs = [
+      req('r0'),
+      snap('s1', { systemPrompt: 'one' }),
+      req('r1'),
+      snap('s2', { systemPrompt: 'one', tools: [{ name: 'a' }] }),
+      snap('u1', { systemPrompt: 'sub' }, subEx),
+      req('ru', undefined, subEx),
+      req('rb', undefined, { agentId: 'bare' }),
+      snap('s3', { systemPrompt: 'two', tools: [{ name: 'b' }] }),
+      req('r2'),
+    ]
+    const st = mk(sEvs, {
       session: { id: 's', systemPrompt: 'two', tools: [{ name: 'b' }] },
       capabilities: ['systemPrompt', 'toolSchemas'],
       agents: [{ id: 'main' }, { id: 'sub', parentId: 'main', systemPrompt: 'sub' }, { id: 'bare', parentId: 'main' }],
-      events: [
-        request('r0', 0),
-        snap('s1', 1, { systemPrompt: 'one' }),
-        request('r1', 2),
-        snap('s2', 3, { systemPrompt: 'one', tools: [{ name: 'a' }] }),
-        snap('u1', 4, { systemPrompt: 'sub' }, 'sub'),
-        request('ru', 5, 'sub'),
-        request('rb', 6, 'bare'),
-        snap('s3', 7, { systemPrompt: 'two', tools: [{ name: 'b' }] }),
-        request('r2', 8),
+    })
+    expect(meta(st, ['r0', 'r1', 's2', 'r2', 'ru', 'rb']).join(',')).toBe(
+      'unavailable/unavailable,present:s1/unavailable,present:s2/present:s2,present:s3/present:s3,present:u1/unavailable,unavailable/unavailable',
+    )
+    expect(reconstruct(st, 'r1').unavailable).toEqual(['tools', 'summary'])
+  })
+})
+
+describe('diffContext', () => {
+  it('tracks compaction, symmetry, self-diff, unavailable slots, subagents, rejections, and prompt/tool changes', () => {
+    const [sh, subEx] = [{ shadowedBy: 'k' }, { agentId: 'sub' }]
+    const a = (id: string, ex?: Ex) => ev(id, { kind: 'assistant', payload: { text: id } }, ex)
+    const t = mk(
+      [
+        u('p1', 'first', sh),
+        req('r1', 100, sh),
+        a('a1', sh),
+        u('p2', 'second', sh),
+        u('sp', 'task', subEx),
+        req('sr1', 10, subEx),
+        a('sa1', subEx),
+        req('r2', 200, sh),
+        a('a2', sh),
+        req('sr2', undefined, subEx),
+        ev('k', { kind: 'compaction', payload: { trigger: 'auto', preTokens: 250, postTokens: 40 } }),
+        ev('sum', { kind: 'user', payload: { text: 'summary', compactSummary: true } }),
+        u('p3', 'third'),
+        req('r3', 60),
+        a('a3'),
       ],
-      skipped: [],
+      { capabilities: CAPS, agents: [{ id: 'main' }, { id: 'sub', parentId: 'main' }] },
+    )
+    const d = okDiff(diffContext(t, 'r2', 'r3'))
+    expect([d.compacted, d.compactionIds, d.left, d.entered]).toEqual([
+      t.events.filter(e => e.shadowedBy === 'k').map(e => e.id),
+      ['k'],
+      ['p1', 'a1', 'p2'],
+      ['k', 'sum', 'p3'],
+    ])
+    expect(d.inputTokens).toEqual({ status: 'both', before: 200, after: 60, delta: -140 })
+    const sl = (n: string) => d.slots.find(s => s.name === n)
+    expect(oneLine(sl('summary')!)).toBe(
+      'name=summary change=compared before=empty after=present added=k,sum removed= unchanged=',
+    )
+    expect(sl('currentTurn')).toMatchObject({ added: ['p3'], removed: ['p2'], unchanged: [] })
+    expect(sl('messages')).toMatchObject({ before: 'present', after: 'empty', removed: ['p1', 'a1'] })
+    expect(diffContext(t, 'r3', 'r2')).toEqual(d)
+
+    const self = okDiff(diffContext(t, 'r3', 'r3'))
+    expect(self).toMatchObject({ entered: [], left: [], compacted: [], compactionIds: [], inputTokens: { delta: 0 } })
+    expect(self.slots.every(s => s.change !== 'compared' || (!s.added.length && !s.removed.length))).toBe(true)
+
+    const plain = okDiff(diffContext(t, 'r1', 'r2'))
+    expect([plain.system.change, plain.tools.change]).toEqual(['unavailable', 'unavailable'])
+    expect(plain.slots.slice(0, 2).map(s => `${s.name}:${s.change}:${s.before}:${s.after}`)).toEqual([
+      'system:unavailable:unavailable:unavailable',
+      'tools:unavailable:unavailable:unavailable',
+    ])
+
+    const sub = okDiff(diffContext(t, 'sr1', 'sr2'))
+    expect(sub).toMatchObject({
+      lane: 'sub',
+      entered: ['sa1'],
+      compacted: [],
+      compactionIds: [],
+      inputTokens: { status: 'incomplete', before: 10, after: undefined },
+    })
+    expect(sub.slots.find(s => s.name === 'summary')).toMatchObject({ before: 'empty', after: 'empty' })
+    expect([diffContext(t, 'r2', 'sr2'), diffContext(t, 'r2', 'nope')].map(oneLine)).toEqual([
+      'status=rejected reason=different-lanes lanes=main,sub',
+      'status=rejected reason=event-not-found missing=nope',
+    ])
+
+    const [read, shell] = [
+      { name: 'Read', description: 'Read a file' },
+      { type: 'function', function: { name: 'shell' } },
+    ]
+    const pt = mk(
+      [
+        snap('s1', { systemPrompt: 'one', tools: [read] }),
+        req('r1', 1),
+        snap('s2', { systemPrompt: 'one', tools: [read] }),
+        req('r2', 2),
+        snap('s3', { systemPrompt: 'two', tools: [shell] }),
+        req('r3', 3),
+        snap('s4', { systemPrompt: 'two', tools: [{ description: 'no name' }] }),
+        req('r4', 4),
+      ],
+      { capabilities: ['systemPrompt', 'toolSchemas'] },
+    )
+    for (const s of [pt, toView(pt)]) {
+      expect(okDiff(diffContext(s, 'r1', 'r2'))).toMatchObject({
+        system: { change: 'same' },
+        tools: { change: 'same' },
+      })
+      expect(okDiff(diffContext(s, 'r2', 'r3'))).toMatchObject({
+        system: { change: 'changed' },
+        tools: { change: 'changed', names: { added: ['shell'], removed: ['Read'] } },
+      })
+      expect(okDiff(diffContext(s, 'r3', 'r4'))).toMatchObject({
+        system: { change: 'same' },
+        tools: { change: 'changed' },
+      })
     }
-    const prompt = (id: string) =>
-      (reconstruct(trace, id).slots ?? []).slice(0, 2).map(item => [item.status, item.recordedBy])
-    expect(prompt('r0')).toEqual([
-      ['unavailable', undefined],
-      ['unavailable', undefined],
-    ])
-    expect(prompt('r1')).toEqual([
-      ['present', 's1'],
-      ['unavailable', undefined],
-    ])
-    expect(prompt('s2')).toEqual([
-      ['present', 's2'],
-      ['present', 's2'],
-    ])
-    expect(prompt('r2')).toEqual([
-      ['present', 's3'],
-      ['present', 's3'],
-    ])
-    expect(prompt('ru')).toEqual([
-      ['present', 'u1'],
-      ['unavailable', undefined],
-    ])
-    expect(prompt('rb')).toEqual([
-      ['unavailable', undefined],
-      ['unavailable', undefined],
-    ])
-    expect(reconstruct(trace, 'r1').unavailable).toEqual(['tools', 'summary'])
+    const long = 'x'.repeat(400)
+    const cut = toView(
+      mk(
+        [
+          snap('s1', { systemPrompt: `${long}a` }),
+          req('r1', 1),
+          snap('s2', { systemPrompt: `${long}b` }),
+          req('r2', 2),
+        ],
+        { capabilities: ['systemPrompt'] },
+      ),
+      { maxString: 256 },
+    )
+    expect(okDiff(diffContext(cut, 'r1', 'r2')).system).toEqual({ change: 'changed' })
   })
 })

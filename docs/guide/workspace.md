@@ -136,7 +136,7 @@ When no request in a turn or session pairs output tokens with its own duration, 
 
 On the local dev server (and in `@rivus/dsh-estela`), an open workspace follows a running session by default so new turns, requests, tool calls, compactions, subagents, and cost updates appear without reloading the page.
 
-- **Pause and resume:** Use the **Live** / **Paused** button in the ledger toolbar. Pausing stops refreshes and releases file watchers once no tab is following; clicking it again resumes watching and catches up on writes made while paused. Static `file://` reports show no follow control.
+- **Pause and resume:** Use the **Live** / **Paused** button in the ledger toolbar. Pausing stops refreshes and releases file watchers once no tab is following; clicking it again resumes watching and catches up on writes made while paused.
 - **UI state and scroll preservation:** Live updates keep your active filter chip, layout (**Turns** or **Agents**), **Dim hidden** switch, collapsed or expanded groups, timeline brush range, selected event, inspector tab, and Compare pick. When following and pinned at the bottom of the ledger (and not inspecting an earlier event), new rows auto-tail into view; when scrolled up or inspecting an earlier row, scroll position does not jump.
 - **Transient read errors:** If a background read hits a partial mid-write line or a temporary lock, the open workspace stays interactive on its last good snapshot and the **Live** button flags the error in its tooltip until a later read succeeds.
 

@@ -1,6 +1,6 @@
 > 中文阅读版。以英文原文 docs/development/adding-an-agent.md 为准。
 
-<!-- source-blob: 24a81f0a3e93abe737a85199f4a2aa753354c5a2 -->
+<!-- source-blob: 6eb2a9752d2c47ce84cfc14ec6a7d1ef25ad93c9 -->
 
 # 添加代理
 
@@ -40,33 +40,28 @@
 ### 升级套件依赖
 
 1. 更新 `pnpm-workspace.yaml` 中的 `'@rivus/agent-kit'`，并运行 `pnpm install` 刷新 `pnpm-lock.yaml`。由于 `@rivus/agent-kit` 位于 `minimumReleaseAgeExclude`，npm 发布后即可立即安装。
-2. 如果套件发布更改了任何 `TranscriptEvent` 负载结构或新增了 Estela 需要读取的字段，在同一个 PR 中更新 `packages/schema/src/types.ts` 和 `packages/schema/src/payloads.test.ts`。
+2. 如果套件发布更改了任何 `TranscriptEvent` 负载结构或新增了 Estela 需要读取的字段，在同一个 PR 中更新 `packages/kernel/src/schema/types.ts` 和 `packages/kernel/src/schema/payloads.test.ts`。
 
 ### 接入服务端适配器元数据
 
 `packages/server/src/sessions/adapters.ts` 会自动将每个导出 `.sessions` 的内置套件提供方加载到 `builtinAdapters`。检查该文件中的两张表：
 
 - `PRODUCT_NAMES`：当套件适配器的 `displayName` 只是原始 id 而非产品名时添加条目（例如 `opencode: 'OpenCode'`）。
-- `DATABASE_AGENTS`（`keepsSessionsInDatabase`）：当该代理将所有会话作为行保存在单个 SQLite 数据库中，且其 `lastActiveAt` 会随该会话的每次写入而更新时加入其代理 id——目录会将 session id 放入 trace id，并以各会话自身的 `lastActiveAt` 而非共享数据库时间戳作为缓存键，从而避免写入单个会话使其他会话的缓存摘要失效。`packages/server/test/conformance.test.ts` 会校验 `keepsSessionsInDatabase(agent)` 与适配器事件是否携带 `source.sqlite` 保持一致。
+- `DATABASE_AGENTS`（`keepsSessionsInDatabase`）：当该代理将所有会话作为行保存在单个 SQLite 数据库中，且其 `lastActiveAt` 会随该会话的每次写入而更新时加入其代理 id——目录会将 session id 放入 trace id，并以各会话自身的 `lastActiveAt` 而非共享数据库时间戳作为缓存键，从而避免写入单个会话使其他会话的缓存摘要失效。`packages/server/test/catalog.test.ts` 针对 OpenCode、ZCode 和 DimCode 检查写入单个会话不会影响其他会话的缓存摘要。
 
-### 复制一致性测试夹具并注册套件
+### 复制一致性测试夹具并加入一致性校验测试
 
-1. 将套件读取器的一致性测试夹具复制到 `fixtures/sessions/<agent>/conformance/`（保留代理原有文件名）。如果读取器会拒绝未知格式代次，也一并添加 `fixtures/sessions/<agent>/unknown-generation/` 夹具。
-2. 在 `packages/server/test/support/conformance-suites.ts` 中注册该代理（未知代次用例注册在 `packages/server/test/conformance.test.ts` 中）：
-   - 添加 `ConformanceSession[]` 列表，列出每条夹具的路径、`records` 数量、`capabilities`，按需填写 `files`（子代理附属日志）和 `sessionId` / `recordKeys`（SQLite 数据库或压缩日志）。
-   - 将 `[agent, sessions]` 加入 `SUITES`。`covers every built-in adapter` 测试会强制要求每个内置适配器都出现在 `SUITES` 中。
-   - 若发现根目录位于一致性目录的子目录中，添加到 `DISCOVERY_ROOTS`；若测试超大文件拒绝行为，添加到 `OVERSIZED`。
-   - 若有未知代次夹具，添加到 `packages/server/test/conformance.test.ts` 中的 `unknown generations fail loud on the repo fixtures`。
+1. 将套件读取器的一致性测试夹具复制到 `fixtures/sessions/<agent>/conformance/`（保留代理原有文件名）。如果读取器会拒绝未知格式代次，也一并添加 `fixtures/sessions/<agent>/unknown-generation/` 夹具；`apps/e2e/src/fixture-home.ts` 会把 Claude Code 的该夹具复制到合成主目录中供 S4 使用。
+2. 在 `packages/server/test/estela-server.test.ts` 的 `FIXTURES` 表中加入该代理的会话：每个会话一条，写明夹具路径；数据库则写明文件和 session id。该测试会加载每个会话，并检查目录摘要等于内核的 `fold` 和 `priceTrace` 结果；同时更新其中写死的会话数量。
 
 ### 添加 Web 界面与站点元数据
 
 | 位置 | 文件 | 需要添加的内容 |
 |---|---|---|
-| Web 显示名称 | `apps/web/src/lib/agent-names.ts` | `AGENT_NAMES[<id>]`：英文产品名称（不翻译）。 |
-| Web 代理徽标 | `apps/web/src/components/agent-mark.tsx` | `LETTER[<id>]`：1–2 个字母标记。 |
+| Web 显示名称与徽标 | `apps/web/src/components/common.tsx` | `AGENTS[<id>]`：英文产品名称（不翻译）与 1–2 个字母标记。 |
 | Web 主题颜色 | `apps/web/src/styles.css` | 在深色（`:root, html[data-theme="dark"]`）与浅色（`html[data-theme="light"]`）令牌块中添加 `--agent-<id>`。 |
 | 站点代理列表 | `apps/site/src/content/agents.ts` | 包含 `id`、`name`、`paths` 和主目录覆盖变量 `home` 的条目。 |
-| 站点代理网格 | `apps/site/src/landing/agents-grid.tsx` | 检查底部注释 `<li>` 的跨列类名（`sm:col-span-2 lg:col-span-4`），当前假设十二个代理在每个断点都恰好填满整行。 |
+| 站点代理网格 | `apps/site/src/landing/sections.tsx` | 检查底部注释 `<li>` 的跨列类名（`sm:col-span-2 lg:col-span-2`），当前对应十八个代理在第五行的剩余格位。 |
 | 站点主题颜色 | `apps/site/src/styles.css` | 在浅色（`:root`）与深色（`.dark`）令牌块中添加 `--agent-<id>`。 |
 | 站点代理数量文案 | `apps/site/src/i18n/dictionary.en.ts`、`apps/site/src/i18n/dictionary.zh-CN.ts` | 若落地页文案提及支持的代理数量，同步更新。 |
 
@@ -95,9 +90,9 @@ node scripts/lint-scripts.mjs
 pnpm lint
 pnpm typecheck
 pnpm test
-pnpm --filter @rivus/estela-schema run duplicates
-pnpm --filter @rivus/estela-schema run knip
-pnpm --filter @rivus/estela-schema run knip:production
+pnpm --filter @rivus/estela-kernel run duplicates
+pnpm --filter @rivus/estela-kernel run knip
+pnpm --filter @rivus/estela-kernel run knip:production
 pnpm build
 node scripts/check-budgets.mjs
 ```

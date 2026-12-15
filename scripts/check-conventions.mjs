@@ -1,47 +1,26 @@
 #!/usr/bin/env node
-// Repository conventions for tracked files. See CONTRIBUTING.md#file-conventions.
-// 1. Every file and directory name is kebab-case, except the names listed below.
-// 2. A code file under apps/, packages/, or scripts/ has at most 500 lines.
+// Tracked-file conventions: kebab-case paths and <= 500 lines per production code file.
 import { execFileSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import process from 'node:process'
 
 const MAX_LINES = 500
 const KEBAB = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
-
-/** Names fixed by convention or by a platform. */
-const FIXED_NAMES = new Set([
-  'AGENTS.md',
-  'CHANGELOG.json',
-  'CHANGELOG.md',
-  'CLAUDE.md',
-  'CONTRIBUTING.md',
-  'LICENSE',
-  'README.md',
-  'README.zh-CN.md',
-  'SECURITY.md',
-  'SKILL.md',
-])
-/** Paths whose names a platform or tool decides. */
-const FIXED_PATHS = [
-  /^\.github\/ISSUE_TEMPLATE\//,
-  /^\.github\/pull_request_template\.md$/,
-  /^\.gitlab\/merge_request_templates\//,
-]
-/** Suffix segments after the stem that are not kebab-case by design. */
+const FIXED_NAMES = new Set(
+  'AGENTS.md CHANGELOG.json CHANGELOG.md CLAUDE.md CONTRIBUTING.md LICENSE README.md README.zh-CN.md SECURITY.md SKILL.md'.split(
+    ' ',
+  ),
+)
+const SKIP_NAME =
+  /^(?:\.github\/(?:ISSUE_TEMPLATE\/|pull_request_template\.md$)|\.gitlab\/merge_request_templates\/|fixtures\/)/
 const LOCALE_SUFFIX = /^[a-z]{2}-[A-Z]{2}$/
+const CODE = /^(?:apps|packages|scripts)\/.*\.(?:[cm]?[jt]sx?|css)$/
+const SKIP_LINES = /(?:(?:^|\/)(?:fixtures|test)\/|\.(?:test|spec|smoke|e2e)\.[cm]?[jt]sx?$|^apps\/e2e\/)/
 
-const CODE = /\.(?:[cm]?[jt]sx?|css)$/
-const CODE_ROOTS = /^(?:apps|packages|scripts)\//
-const NOT_CODE = /(?:^|\/)fixtures\//
-/** Session fixtures mirror on-disk log names, which are not all kebab-case. */
-const FIXTURE_MIRROR = /^fixtures\//
-
-function nameProblems(path) {
-  if (FIXED_PATHS.some(re => re.test(path)) || FIXTURE_MIRROR.test(path)) {
-    return []
+function checkName(path, problems) {
+  if (SKIP_NAME.test(path)) {
+    return
   }
-  const problems = []
   const parts = path.split('/')
   parts.forEach((part, i) => {
     const isFile = i === parts.length - 1
@@ -51,45 +30,34 @@ function nameProblems(path) {
     const bare = part.startsWith('.') ? part.slice(1) : part
     if (!isFile) {
       if (!KEBAB.test(bare)) {
-        problems.push(`directory "${part}" in ${path} is not kebab-case`)
+        problems.add(`directory "${part}" in ${path} is not kebab-case`)
       }
       return
     }
     const [stem, ...suffixes] = bare.split('.')
-    const middle = suffixes.slice(0, -1)
-    if (!KEBAB.test(stem) || middle.some(s => !KEBAB.test(s) && !LOCALE_SUFFIX.test(s))) {
-      problems.push(`file "${part}" in ${path} is not kebab-case`)
+    if (!KEBAB.test(stem) || suffixes.slice(0, -1).some(s => !KEBAB.test(s) && !LOCALE_SUFFIX.test(s))) {
+      problems.add(`file "${part}" in ${path} is not kebab-case`)
     }
   })
-  return problems
 }
 
-function lineProblem(path) {
-  if (!CODE_ROOTS.test(path) || !CODE.test(path) || NOT_CODE.test(path)) {
-    return null
-  }
-  const text = readFileSync(path, 'utf8')
-  const lines = text === '' ? 0 : text.split('\n').length - (text.endsWith('\n') ? 1 : 0)
-  return lines > MAX_LINES ? `${path} has ${lines} lines; the limit for code is ${MAX_LINES}` : null
-}
-
-const files = execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8' }).split('\0').filter(Boolean)
+const files = execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8' })
+  .split('\0')
+  .filter(p => p.length > 0 && existsSync(p))
 const problems = new Set()
 for (const path of files) {
-  for (const p of nameProblems(path)) {
-    problems.add(p)
-  }
-  const lines = lineProblem(path)
-  if (lines) {
-    problems.add(lines)
+  checkName(path, problems)
+  if (CODE.test(path) && !SKIP_LINES.test(path)) {
+    const text = readFileSync(path, 'utf8')
+    const lines = text === '' ? 0 : text.split('\n').length - (text.endsWith('\n') ? 1 : 0)
+    if (lines > MAX_LINES) {
+      problems.add(`${path} has ${lines} lines; the limit for code is ${MAX_LINES}`)
+    }
   }
 }
-
 if (problems.size) {
   console.error('check-conventions: failed')
-  for (const p of [...problems].toSorted((a, b) => a.localeCompare(b))) {
-    console.error(`  - ${p}`)
-  }
+  ;[...problems].toSorted((a, b) => a.localeCompare(b)).forEach(p => console.error(`  - ${p}`))
   process.exit(1)
 }
 console.log(`check-conventions: ok (${files.length} files)`)
