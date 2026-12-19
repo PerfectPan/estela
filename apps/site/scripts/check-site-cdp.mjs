@@ -145,7 +145,12 @@ export function createCdp(ws) {
     if (entry) {
       pending.delete(msg.id)
       clearTimeout(entry.t)
-      return void (msg.error ? entry.reject(new Error(msg.error.message)) : entry.resolve(msg.result))
+      if (msg.error) {
+        entry.reject(new Error(msg.error.message))
+      } else {
+        entry.resolve(msg.result)
+      }
+      return
     }
     listeners.get(msg.method)?.forEach(fn => fn(msg.params))
   })

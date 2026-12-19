@@ -323,7 +323,13 @@ describe('appearance & observeViewHeight', () => {
       getAttribute: n => attrs.get(n) ?? null,
       setAttribute: (n, v) => (attrs.set(n, v), void (writes += 1)),
       style: {
-        setProperty: (n, v) => void (v === null ? styles.delete(n) : styles.set(n, v)),
+        setProperty: (n, v) => {
+          if (v === null) {
+            styles.delete(n)
+          } else {
+            styles.set(n, v)
+          }
+        },
         removeProperty: n => (styles.delete(n), ''),
       },
     }
@@ -454,9 +460,21 @@ describe('appearance & observeViewHeight', () => {
         constructor(cb: () => void) {
           list.push(cb)
         }
-        observe = (t: unknown) => void (track && observed.add(t))
-        unobserve = (t: unknown) => void (track && observed.delete(t))
-        disconnect = () => void (track && (disconnected = true))
+        observe = (t: unknown) => {
+          if (track) {
+            observed.add(t)
+          }
+        }
+        unobserve = (t: unknown) => {
+          if (track) {
+            observed.delete(t)
+          }
+        }
+        disconnect = () => {
+          if (track) {
+            disconnected = true
+          }
+        }
       }
     vi.stubGlobal('getComputedStyle', (n: FakeEl) => n.computed)
     vi.stubGlobal('ResizeObserver', makeObs(resizes, true))
