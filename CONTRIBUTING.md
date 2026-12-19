@@ -117,24 +117,26 @@ The repository publishes two independent packages: `@rivus/estela` (the CLI, bun
   reaches this repository in the next run. `rangeStrategy: "bump"` updates declared ranges and regenerates the pnpm
   lockfile through `pnpm install`.
 
-  The catch-all groups separate minor/patch updates from majors. Later rules give `vite-plus` its own toolchain
-  group and `@rivus/agent-kit` a group of its own, so a kit release is reviewed separately from routine
-  updates; if a package adopts an Effect entry, add `effect` to that group.
+  The catch-all groups separate minor/patch updates from majors. A later rule gives `@rivus/agent-kit` a group of its
+  own, so a kit release is reviewed separately from routine updates; if a package adopts an Effect entry, add `effect`
+  to that group.
 
   Node upgrades remain deliberate: `engines`, `devEngines.runtime`, workflow runtime versions extracted from
   `pnpm/setup` (`github-actions` / `node-version`), and major `@types/node` updates are disabled.
   `@perfectpan/lint-config` stays disabled because it is a Git dependency whose upgrades need accompanying code fixes.
-  `vitest`, `@vitest/**`, `@voidzero-dev/vite-plus-core`, and `rolldown` are disabled because their pins follow
-  `vite-plus` (see [Pull Request Gates](#pull-request-gates)), so the maintainer moves them in the `vite-plus`
-  toolchain PR. That also stops OSV security PRs for `rolldown`: only the release audit (`--audit-level=high`)
+  `vite-plus`, `vite`, `vitest`, `@vitest/**`, `@voidzero-dev/vite-plus-core`, and `rolldown` are disabled because
+  they move together as one release unit (see [Pull Request Gates](#pull-request-gates)) and are upgraded manually
+  with `vp migrate`. That also stops OSV security PRs for `rolldown`: only the release audit (`--audit-level=high`)
   catches a rolldown advisory, and the fix arrives through a vite-plus upgrade.
 
   Lock-file maintenance runs on the first day of each month from 00:00 to 06:59 in Asia/Shanghai.
 
   Renovate opens a **Dependency Dashboard** issue through `config:recommended`; use its checkboxes to retry or
-  recreate an update. npm security findings come from Renovate's OSV checks (`osvVulnerabilityAlerts`), and
-  `vulnerabilityAlerts.rangeStrategy: "bump"` keeps security fixes on the tested `pnpm install` path. Security PRs
-  can bypass release-age and schedule limits. OSV checks do not prove that Renovate can read GitHub Dependabot alerts.
+  recreate an update. npm security findings come from Renovate's OSV checks (`osvVulnerabilityAlerts`),
+  `vulnerabilityAlerts.rangeStrategy: "bump"` keeps security fixes on the tested `pnpm install` path, and
+  `vulnerabilityAlerts.minimumReleaseAge: "2 days"` stays above `pnpm-workspace.yaml`'s one-day install policy so
+  lockfile generation does not fail on brand-new releases. Security PRs still bypass the weekly schedule. OSV checks
+  do not prove that Renovate can read GitHub Dependabot alerts.
 
   GitHub Actions minor and patch updates have their own group, separate from npm. Each Actions major update is
   reviewed separately. Workflows keep their major-version action tags; automatic merging is disabled for all
