@@ -1,9 +1,9 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
-    "github>PerfectPan/renovate-config",
-    "github>PerfectPan/renovate-config:vite-plus-manual",
-    "github>PerfectPan/renovate-config:lock-file-maintenance"
+    "github>PerfectPan/lint-config//renovate/default",
+    "github>PerfectPan/lint-config//renovate/vite-plus-manual",
+    "github>PerfectPan/lint-config//renovate/lock-file-maintenance"
   ],
   "prBodyNotes": [
     "Bot PRs carry no changeset. The lockfile counts as what the CLI ships, so an npm update needs a patch changeset for @rivus/estela added by the reviewer before merging, per [Release Intent](https://github.com/PerfectPan/estela/blob/main/CONTRIBUTING.md#release-intent)."
