@@ -1,5 +1,11 @@
 # @rivus/dsh-estela
 
+## 0.4.1
+
+### Patch Changes
+
+- [#244](https://github.com/PerfectPan/estela/pull/244) [`af7e769`](https://github.com/PerfectPan/estela/commit/af7e76958c05534069d6b54b21ee4ee9a320e84b) Thanks [@PerfectPan](https://github.com/PerfectPan)! - Consolidate internal packages into three layers (`kernel`, `core`, `server`), adopt discriminated unions across trace/view/session/UI state, and slim bundled CLI, web, and dsh-plugin outputs without changing external behavior.
+
 ## 0.4.0
 
 ### Minor Changes
