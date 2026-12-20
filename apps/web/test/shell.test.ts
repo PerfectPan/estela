@@ -3,10 +3,10 @@ import type { EventDetail, ListSessionsQuery, ListSessionsResult, ReportTrace } 
 import { createRoot } from 'solid-js'
 import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vite-plus/test'
 import type * as z from 'zod/mini'
-import { baseTrace, hitOf } from '../../test/support/fixtures.ts'
-import { parseReportTrace, type reportTraceSchema } from './report.ts'
-import { comparisonHash, parseRoute } from './router.ts'
-import { createSessionStore } from './session-store.ts'
+import { parseReportTrace, type reportTraceSchema } from '../src/shell/report.ts'
+import { comparisonHash, parseRoute } from '../src/shell/router.ts'
+import { createSessionStore } from '../src/shell/session-store.ts'
+import { baseTrace, hitOf } from './support/fixtures.ts'
 
 const list = vi.fn<(method: string, query: ListSessionsQuery) => Promise<ListSessionsResult>>()
 const sharedState = async () => ({ on: () => () => {}, value: () => ({ revision: 0, pending: 0 }) })

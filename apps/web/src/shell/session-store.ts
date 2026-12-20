@@ -7,6 +7,7 @@ import {
   type SessionListRow,
   type SessionsSignal,
 } from '@rivus/estela-core'
+import { compact } from '@rivus/estela-kernel'
 import { batch, createSignal, onCleanup } from 'solid-js'
 import { messageOf } from '@/lib/event-text.ts'
 import { scopedClient } from './client.ts'
@@ -103,10 +104,10 @@ export function createSessionStore() {
     try {
       const first = wanted
       wanted = []
-      const req: ListSessionsQuery = {
-        ...(revision !== undefined ? { since: revision } : {}),
-        ...(first.length ? { first } : {}),
-      }
+      const req: ListSessionsQuery = compact({
+        since: revision,
+        first: first.length ? first : undefined,
+      })
       const result = await listSessions(req)
       if (!lifetime.signal.aborted) {
         apply(result)

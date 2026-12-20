@@ -13,12 +13,12 @@ const stubbedDom = vi.hoisted(() => {
 })
 
 import { NoLogError, StaleError } from '@rivus/estela-web/embed'
-import * as ch from '../contract/channel.ts'
-import * as ap from './appearance.ts'
-import * as fl from './follow.ts'
-import { createEstelaSource, mapChannelFailure } from './source.ts'
-import type * as T from './types.ts'
-import { observeViewHeight } from './view-height.ts'
+import * as ap from '../src/client/appearance.ts'
+import * as fl from '../src/client/follow.ts'
+import { createEstelaSource, mapChannelFailure } from '../src/client/source.ts'
+import type * as T from '../src/client/types.ts'
+import { observeViewHeight } from '../src/client/view-height.ts'
+import * as ch from '../src/contract/channel.ts'
 
 afterEach(() => vi.useRealTimers())
 afterAll(() => {
@@ -35,7 +35,7 @@ const viewOf = (traceId = 'trace-1', revision?: number): TraceViewResult => ({
   traceId,
   summary: {},
   bytes: 10,
-  ...(revision === undefined ? {} : { revision }),
+  revision,
   trace: { ...TRACE_BASE, agents: [{ id: 'main' }], events: [], skipped: [] },
 })
 const srcPos = { file: '0', offset: 0, length: 10, line: 1 }

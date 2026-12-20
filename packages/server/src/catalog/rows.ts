@@ -313,20 +313,22 @@ export async function discoverRows(
               state.total = (state.total ?? 0) + files
               report()
             }
+            const recordReadFailure = async (target: SessionRef, error: SessionListError & { _tag: 'ReadFailed' }) => {
+              if (target.path === root) {
+                rootUnreadable(root, error.message, errnoCode(error.cause))
+              }
+              const probed = await statOf(target.path)
+              failed.push({ target, error, ...(probed ? { mtimeMs: probed.mtimeMs } : {}) })
+              if (probed?.kind !== 'dir') {
+                tick()
+              }
+            }
             for await (const item of state.adapter.discover(platform, root, { onTotal })) {
               if (isSessionHead(item)) {
                 heads.push(item)
                 tick()
               } else if (item.error._tag === 'ReadFailed') {
-                const target = item.ref
-                if (target.path === root) {
-                  rootUnreadable(root, item.error.message, errnoCode(item.error.cause))
-                }
-                const probed = await statOf(target.path)
-                failed.push({ target, error: item.error, ...(probed ? { mtimeMs: probed.mtimeMs } : {}) })
-                if (probed?.kind !== 'dir') {
-                  tick()
-                }
+                await recordReadFailure(item.ref, item.error)
               }
             }
           } catch (error) {

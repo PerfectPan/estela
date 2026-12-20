@@ -114,6 +114,54 @@ function contextShapeOf(stored: string): number[] | undefined {
   }
 }
 
+function parseStoredSummary(stored: unknown, version: number): StoredSummary | undefined {
+  const row = z.safeParse(summaryRow, stored).data
+  if (row?.summary_version !== version) {
+    return undefined
+  }
+  const summary: StoredSummary = {}
+  for (const [col, key] of SUMMARY_COLUMNS) {
+    if (row[col] !== null) {
+      summary[key] = row[col]
+    }
+  }
+  const shape = row.context_shape === null ? undefined : contextShapeOf(row.context_shape)
+  const cost: StoredSummary['cost'] =
+    row.cost_prices === null
+      ? undefined
+      : row.cost_usd !== null
+        ? { status: 'priced', prices: row.cost_prices, usd: row.cost_usd, unpriced: row.cost_unpriced ?? 0 }
+        : row.cost_unpriced !== null
+          ? { status: 'none', prices: row.cost_prices, unpriced: row.cost_unpriced }
+          : { status: 'no-usage', prices: row.cost_prices }
+  return compact({ ...summary, contextShape: shape, cost })
+}
+
+function searchSessions(sql: (text: string) => StatementSync, query: string): string[] | undefined {
+  const text = query.replace(/\p{Cc}/gu, ' ').trim()
+  if (!text) {
+    return undefined
+  }
+  try {
+    if (Array.from(text).length < 3) {
+      const pattern = `%${text.toLowerCase().replace(/[\\%_]/g, m => `\\${m}`)}%`
+      // Two plain `?` parameters: early Node 24 releases (24.0) cannot bind a positional argument to `?1`.
+      return traceIdsOf(
+        sql(
+          `SELECT trace_id FROM sessions WHERE casefold(title) LIKE ? ESCAPE '\\' OR trace_id IN (SELECT trace_id FROM prompts WHERE casefold(text) LIKE ? ESCAPE '\\') ORDER BY last_active_at DESC`,
+        ).all(pattern, pattern),
+      )
+    }
+    return traceIdsOf(
+      sql(
+        `SELECT sessions.trace_id AS trace_id FROM search JOIN sessions ON sessions.id = search.rowid WHERE search MATCH ? ORDER BY sessions.last_active_at DESC`,
+      ).all(`"${text.replaceAll('"', '""')}"`),
+    )
+  } catch (error) {
+    return isTransient(error) ? undefined : []
+  }
+}
+
 export function openSessionIndex(options: OpenIndexOptions): SessionIndexHandle {
   const file = options.file ?? sessionIndexFile(options.env ?? process.env, options.homeDir ?? homedir())
   if (options.enabled === false) {
@@ -158,28 +206,7 @@ export function openSessionIndex(options: OpenIndexOptions): SessionIndexHandle 
     }
   }
   const content = createContentIndex(sql, tx, version)
-  const summaryOf = (stored: unknown): StoredSummary | undefined => {
-    const row = z.safeParse(summaryRow, stored).data
-    if (row?.summary_version !== version) {
-      return undefined
-    }
-    const summary: StoredSummary = {}
-    for (const [col, key] of SUMMARY_COLUMNS) {
-      if (row[col] !== null) {
-        summary[key] = row[col]
-      }
-    }
-    const shape = row.context_shape === null ? undefined : contextShapeOf(row.context_shape)
-    const cost: StoredSummary['cost'] =
-      row.cost_prices === null
-        ? undefined
-        : row.cost_usd !== null
-          ? { status: 'priced', prices: row.cost_prices, usd: row.cost_usd, unpriced: row.cost_unpriced ?? 0 }
-          : row.cost_unpriced !== null
-            ? { status: 'none', prices: row.cost_prices, unpriced: row.cost_unpriced }
-            : { status: 'no-usage', prices: row.cost_prices }
-    return compact({ ...summary, contextShape: shape, cost })
-  }
+  const summaryOf = (stored: unknown): StoredSummary | undefined => parseStoredSummary(stored, version)
   const drop = (found: readonly unknown[]): void => {
     for (const id of found.flatMap(r => z.safeParse(idRow, r).data?.id ?? [])) {
       content.remove(id)
@@ -303,30 +330,7 @@ export function openSessionIndex(options: OpenIndexOptions): SessionIndexHandle 
           savePrompts(row.traceId, row.title, prompts)
         }
       }),
-    search(query) {
-      const text = query.replace(/\p{Cc}/gu, ' ').trim()
-      if (!text) {
-        return undefined
-      }
-      try {
-        if (Array.from(text).length < 3) {
-          const pattern = `%${text.toLowerCase().replace(/[\\%_]/g, m => `\\${m}`)}%`
-          // Two plain `?` parameters: early Node 24 releases (24.0) cannot bind a positional argument to `?1`.
-          return traceIdsOf(
-            sql(
-              `SELECT trace_id FROM sessions WHERE casefold(title) LIKE ? ESCAPE '\\' OR trace_id IN (SELECT trace_id FROM prompts WHERE casefold(text) LIKE ? ESCAPE '\\') ORDER BY last_active_at DESC`,
-            ).all(pattern, pattern),
-          )
-        }
-        return traceIdsOf(
-          sql(
-            `SELECT sessions.trace_id AS trace_id FROM search JOIN sessions ON sessions.id = search.rowid WHERE search MATCH ? ORDER BY sessions.last_active_at DESC`,
-          ).all(`"${text.replaceAll('"', '""')}"`),
-        )
-      } catch (error) {
-        return isTransient(error) ? undefined : []
-      }
-    },
+    search: query => searchSessions(sql, query),
     close: () => db.close(),
   }
 }

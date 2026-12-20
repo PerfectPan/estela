@@ -1,6 +1,6 @@
 > 中文阅读版。以英文原文 docs/development/adding-an-agent.md 为准。
 
-<!-- source-blob: 6eb2a9752d2c47ce84cfc14ec6a7d1ef25ad93c9 -->
+<!-- source-blob: da909ec32db48b4ae05e2bb73b588981dbb24002 -->
 
 # 添加代理
 
@@ -40,7 +40,7 @@
 ### 升级套件依赖
 
 1. 更新 `pnpm-workspace.yaml` 中的 `'@rivus/agent-kit'`，并运行 `pnpm install` 刷新 `pnpm-lock.yaml`。由于 `@rivus/agent-kit` 位于 `minimumReleaseAgeExclude`，npm 发布后即可立即安装。
-2. 如果套件发布更改了任何 `TranscriptEvent` 负载结构或新增了 Estela 需要读取的字段，在同一个 PR 中更新 `packages/kernel/src/schema/types.ts` 和 `packages/kernel/src/schema/payloads.test.ts`。
+2. 如果套件发布更改了任何 `TranscriptEvent` 负载结构或新增了 Estela 需要读取的字段，在同一个 PR 中更新 `packages/kernel/src/schema/types.ts` 和 `packages/kernel/src/schema/types.test.ts`。
 
 ### 接入服务端适配器元数据
 

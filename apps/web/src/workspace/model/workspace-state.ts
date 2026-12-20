@@ -2,6 +2,7 @@ import type { RequestEntry, Trace, TraceEvent } from '@rivus/estela-kernel'
 import { costOfEvents, eventMatcher, mainAgentId, priceTrace, snapshotPricing } from '@rivus/estela-kernel'
 import { batch, createComputed, createMemo, createSignal, on, untrack } from 'solid-js'
 import * as lm from './ledger-model.ts'
+import * as lv from './ledger-view.ts'
 import type { LoadedSession } from './load-session.ts'
 import { inRange, timelineData, type TimeRange } from './timeline-model.ts'
 
@@ -213,9 +214,9 @@ export function createWorkspaceState(session: () => LoadedSession) {
   const selectedKey = createMemo(() => (selection() ? lm.selectionKey(selection()!) : undefined))
   const rows = createMemo(() => {
     const v = { collapsed: collapsed(), expanded: expanded(), filter: filter(), range: range() }
-    return layout() === 'lanes' ? lm.flattenLanes(model(), v) : lm.flattenLedger(model(), v)
+    return layout() === 'lanes' ? lv.flattenLanes(model(), v) : lv.flattenLedger(model(), v)
   })
-  const eventCount = createMemo(() => lm.countEvents(session().trace, range()))
+  const eventCount = createMemo(() => lv.countEvents(session().trace, range()))
   const failures = createMemo(
     () => session().summary.failedTools ?? session().trace.events.filter(lm.isFailedResult).length,
   )
@@ -293,7 +294,7 @@ export function createWorkspaceState(session: () => LoadedSession) {
       const row = key ? m.entries.get(key) : undefined
       const entry = row?.type === 'subagent' && row.eventId ? m.entries.get(`e:${row.eventId}`) : row
       const view = { collapsed: collapsed(), expanded: expanded(), filter: filter(), range: range() }
-      if (!inRange(m.byId.get(eventId)!.ts, range()) || (entry && !lm.entryMatches(entry, m, view))) {
+      if (!inRange(m.byId.get(eventId)!.ts, range()) || (entry && !lv.entryMatches(entry, m, view))) {
         setFilter('all')
         setRange(undefined)
       }

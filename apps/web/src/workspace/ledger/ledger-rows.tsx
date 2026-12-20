@@ -6,7 +6,8 @@ import { translate as t } from '@/i18n/locale.ts'
 import { costBasisText, costShort } from '@/lib/cost-text.ts'
 import { escapeBidi, exitCode, isShortened, previewText, rowText, toolTarget } from '@/lib/event-text.ts'
 import * as fmt from '@/lib/format.ts'
-import { isFailedResult, type LedgerModel, type RowKind, type VirtualRow } from '../model/ledger-model.ts'
+import { isFailedResult, type LedgerModel, type RowKind } from '../model/ledger-model.ts'
+import type { VirtualRow } from '../model/ledger-view.ts'
 import type { WorkspaceState } from '../model/workspace-state.ts'
 
 export interface RowContext {
@@ -80,207 +81,237 @@ const totals = (testId: string, title: string | undefined, text: string) => (
   </span>
 )
 
+type TurnRow = Extract<VirtualRow, { type: 'turn' }>
+type LaneRow = Extract<VirtualRow, { type: 'lane' }>
+type EntryRow = Extract<VirtualRow, { type: 'entry' }>
+
+function renderTurnRow(r: TurnRow, ctx: RowContext, st: WorkspaceState): JSX.Element {
+  const g = r.group
+  const turnNo = ctx.turnNumber(g.turn.index, g.turn.promptEventId !== undefined)
+  const pe = g.turn.promptEventId ? ctx.model.byId.get(g.turn.promptEventId) : undefined
+  const prompt = pe?.kind === 'user' && pe.payload.text?.trim() ? `“${previewText(pe.payload.text)}”` : ''
+  const cost = ctx.turnCosts.get(g.id)
+  const tr = g.turn.totals
+  const sum = [
+    countText(tr.requests, 'ledger.requestCountOne', 'ledger.requestCount'),
+    tr.durationMs !== undefined ? dur(tr.durationMs) : '',
+    tr.tokensPerSecond !== undefined ? tps(tr.tokensPerSecond) : '',
+    cost ? costShort(cost) : '',
+  ]
+    .filter(Boolean)
+    .join(' · ')
+  const title = [
+    cost?.requests ? costBasisText(ctx.cost.version) : '',
+    tr.tokensPerSecond !== undefined ? t('speed.basis') : '',
+  ]
+    .filter(Boolean)
+    .join('\n')
+  return (
+    <div class={S.hdr}>
+      {chev(r.collapsed, () => st.toggleTurn(g.id))}
+      <span class="min-w-[52px] shrink-0 text-[12.5px] font-semibold whitespace-nowrap text-foreground">
+        {turnNo === undefined ? t('ledger.beforePrompt') : t('ledger.turn', { index: turnNo })}
+      </span>
+      <span class="min-w-0 flex-1 truncate text-[13px] text-muted-foreground [unicode-bidi:isolate]" dir="auto">
+        {prompt}
+      </span>
+      {g.hidden > 0 && (
+        <span class={S.badge}>
+          <Icon name="eye" size={12} class="text-subtle" />
+          {t('ledger.hiddenBadge')}
+        </span>
+      )}
+      {totals('turn-totals', title, sum)}
+    </div>
+  )
+}
+
+function renderLaneRow(r: LaneRow, ctx: RowContext, st: WorkspaceState): JSX.Element {
+  const cost = ctx.cost.lanes.get(r.laneId)
+  const title =
+    r.title === undefined && r.laneId === mainAgentId(ctx.model.trace)
+      ? t('timeline.mainAgent')
+      : r.unavailable
+        ? t('timeline.laneUnavailable', { title: escapeBidi(r.title ?? r.laneId) })
+        : escapeBidi(r.title ?? r.laneId)
+  const sum = [countText(r.requests, 'ledger.requestCountOne', 'ledger.requestCount'), cost ? costShort(cost) : '']
+    .filter(Boolean)
+    .join(' · ')
+  return (
+    <div class={S.hdr}>
+      {chev(r.collapsed, () => st.toggleLane(r.laneId))}
+      <span class={S.lane} dir="auto" title={r.unavailable ? t('timeline.laneUnavailableNote') : undefined}>
+        {title}
+      </span>
+      {totals('lane-totals', cost ? costBasisText(ctx.cost.version) : undefined, sum)}
+    </div>
+  )
+}
+
+function renderEventEntry(
+  r: EntryRow,
+  e: Extract<EntryRow['entry'], { type: 'event' }>,
+  ctx: RowContext,
+  st: WorkspaceState,
+): JSX.Element {
+  const ev = ctx.model.byId.get(e.eventId)!
+  const res = e.resultId ? ctx.model.byId.get(e.resultId) : undefined
+  const txt = rowText(ev)
+  const code = exitCode(res)
+  const req = ctx.model.requests.get(ev.id)?.entry
+  const metric = req
+    ? req.inputTokens === undefined && req.outputTokens === undefined
+      ? dash()
+      : t('ledger.inOut', {
+          input: req.inputTokens === undefined ? dash() : fmt.formatTokens(req.inputTokens),
+          output: req.outputTokens === undefined ? dash() : fmt.formatTokens(req.outputTokens),
+        })
+    : ev.kind === 'system' && ev.payload.durationMs !== undefined
+      ? dur(ev.payload.durationMs)
+      : ''
+  const dimmed =
+    ctx.dim && (ctx.model.hidden.has(e.eventId) || (e.resultId !== undefined && ctx.model.hidden.has(e.resultId)))
+  const pat = st.search.matchFor(e.eventId)?.pattern
+  const status =
+    e.kind !== 'tool' ? undefined : isFailedResult(res) ? (
+      <span class="flex shrink-0 items-center gap-[5px] text-[12px] text-destructive" data-testid="failed-tool">
+        <Icon name="warning" size={13} />
+        <span class="font-mono">{code !== undefined ? t('ledger.exit', { code }) : t('ledger.failed')}</span>
+      </span>
+    ) : code === 0 ? (
+      <span class="flex shrink-0 items-center gap-[5px] text-[12px] text-muted-foreground">
+        <Icon name="check" size={13} class="text-kind-user" />
+        <span class="font-mono">{t('ledger.exit', { code: 0 })}</span>
+      </span>
+    ) : undefined
+  const marker =
+    isShortened(ev) || isShortened(res) ? (
+      <span class={S.short} data-testid="shortened">
+        {t('ledger.shortened')}
+      </span>
+    ) : undefined
+  return frame(
+    e.ordinal,
+    e.kind,
+    r.depth,
+    dimmed,
+    r.lane,
+    <>
+      {txt.text && (
+        <span class={txt.muted ? 'text-reasoning-text' : undefined}>
+          <HighlightedText text={txt.text} pattern={pat} />
+        </span>
+      )}
+      {txt.mono && (
+        <span class="ml-1.5 font-mono text-[12px]">
+          <HighlightedText text={txt.mono} pattern={pat} />
+        </span>
+      )}
+    </>,
+    fmt.elapsedFrom(ev.ts, ctx.start),
+    metric,
+    marker,
+    status,
+  )
+}
+
+function renderSubagentEntry(
+  r: EntryRow,
+  e: Extract<EntryRow['entry'], { type: 'subagent' }>,
+  ctx: RowContext,
+  st: WorkspaceState,
+): JSX.Element {
+  const spawn = e.eventId ? ctx.model.byId.get(e.eventId) : undefined
+  const list = e.children.flatMap(c => (c.type === 'event' ? [ctx.model.byId.get(c.eventId)!] : []))
+  const reqs = list.filter(ev => ev.kind === 'request').length
+  const span = list.length > 1 ? list.at(-1)!.ts - list[0]!.ts : 0
+  const count =
+    reqs > 0
+      ? countText(reqs, 'ledger.requestCountOne', 'ledger.requestCount')
+      : countText(list.length, 'ledger.eventCountOne', 'ledger.eventCount')
+  const target = spawn?.kind === 'tool_call' ? toolTarget(spawn.payload.args) : ''
+  const pat = st.search.matchFor(e.eventId)?.pattern
+  return frame(
+    e.ordinal,
+    'subagent',
+    0,
+    ctx.dim && e.eventId !== undefined && ctx.model.hidden.has(e.eventId),
+    false,
+    <>
+      <span>
+        <HighlightedText
+          text={[escapeBidi(e.title ?? e.laneId), target ? `“${target}”` : ''].filter(Boolean).join(' · ')}
+          pattern={pat}
+        />
+      </span>
+      <Btn
+        tabindex="-1"
+        class="ml-2 text-[12px] text-lane-link hover:underline"
+        onClick={ev => (ev.stopPropagation(), st.toggleEntry(e.id))}
+      >
+        {t(r.expanded ? 'ledger.closeLane' : 'ledger.openLane')}
+      </Btn>
+    </>,
+    fmt.elapsedFrom(spawn?.ts ?? list[0]?.ts, ctx.start),
+    [count, span > 0 ? dur(span) : ''].filter(Boolean).join(' · '),
+  )
+}
+
+function renderCompactionEntry(e: Extract<EntryRow['entry'], { type: 'compaction' }>, ctx: RowContext): JSX.Element {
+  const ev = ctx.model.byId.get(e.eventId)!
+  const pl = ev.kind === 'compaction' ? ev.payload : undefined
+  const sh = ctx.model.shadowed.get(e.eventId)
+  const leftText =
+    !sh || sh.from === undefined
+      ? ''
+      : sh.count === 1
+        ? t('ledger.leftViewOne', { from: sh.from })
+        : t(sh.from === sh.to ? 'ledger.leftViewSingle' : 'ledger.leftView', {
+            count: num(sh.count),
+            from: sh.from,
+            to: sh.to!,
+          })
+  return (
+    <div class={S.compact} data-testid="compaction-row">
+      <span class="w-[30px] shrink-0" />
+      <Icon name="compact" size={16} class="shrink-0 text-foreground" />
+      <span class="shrink-0 text-[13px] font-medium text-foreground">
+        {t(pl?.trigger === 'auto' ? 'ledger.autoCompacted' : 'ledger.compacted')}
+      </span>
+      {pl?.preTokens !== undefined && pl.postTokens !== undefined && (
+        <span class="shrink-0 font-mono text-[12px] text-muted-foreground">
+          {t('ledger.compactionTokens', {
+            pre: fmt.formatTokens(pl.preTokens),
+            post: fmt.formatTokens(pl.postTokens),
+          })}
+        </span>
+      )}
+      <span class="min-w-0 flex-1 truncate text-[12.5px] text-muted-foreground">{leftText}</span>
+      <span class={S.time}>{fmt.elapsedFrom(ev.ts, ctx.start)}</span>
+    </div>
+  )
+}
+
 export function LedgerRowBody(props: { row: VirtualRow; ctx: RowContext; state: WorkspaceState }) {
   return (
     <>
       {(() => {
         const [r, ctx, st] = [props.row, props.ctx, props.state]
         if (r.type === 'turn') {
-          const g = r.group
-          const turnNo = ctx.turnNumber(g.turn.index, g.turn.promptEventId !== undefined)
-          const pe = g.turn.promptEventId ? ctx.model.byId.get(g.turn.promptEventId) : undefined
-          const prompt = pe?.kind === 'user' && pe.payload.text?.trim() ? `“${previewText(pe.payload.text)}”` : ''
-          const cost = ctx.turnCosts.get(g.id)
-          const tr = g.turn.totals
-          const sum = [
-            countText(tr.requests, 'ledger.requestCountOne', 'ledger.requestCount'),
-            tr.durationMs !== undefined ? dur(tr.durationMs) : '',
-            tr.tokensPerSecond !== undefined ? tps(tr.tokensPerSecond) : '',
-            cost ? costShort(cost) : '',
-          ]
-            .filter(Boolean)
-            .join(' · ')
-          const title = [
-            cost?.requests ? costBasisText(ctx.cost.version) : '',
-            tr.tokensPerSecond !== undefined ? t('speed.basis') : '',
-          ]
-            .filter(Boolean)
-            .join('\n')
-          return (
-            <div class={S.hdr}>
-              {chev(r.collapsed, () => st.toggleTurn(g.id))}
-              <span class="min-w-[52px] shrink-0 text-[12.5px] font-semibold whitespace-nowrap text-foreground">
-                {turnNo === undefined ? t('ledger.beforePrompt') : t('ledger.turn', { index: turnNo })}
-              </span>
-              <span class="min-w-0 flex-1 truncate text-[13px] text-muted-foreground [unicode-bidi:isolate]" dir="auto">
-                {prompt}
-              </span>
-              {g.hidden > 0 && (
-                <span class={S.badge}>
-                  <Icon name="eye" size={12} class="text-subtle" />
-                  {t('ledger.hiddenBadge')}
-                </span>
-              )}
-              {totals('turn-totals', title, sum)}
-            </div>
-          )
+          return renderTurnRow(r, ctx, st)
         }
         if (r.type === 'lane') {
-          const cost = ctx.cost.lanes.get(r.laneId)
-          const title =
-            r.title === undefined && r.laneId === mainAgentId(ctx.model.trace)
-              ? t('timeline.mainAgent')
-              : r.unavailable
-                ? t('timeline.laneUnavailable', { title: escapeBidi(r.title ?? r.laneId) })
-                : escapeBidi(r.title ?? r.laneId)
-          const sum = [
-            countText(r.requests, 'ledger.requestCountOne', 'ledger.requestCount'),
-            cost ? costShort(cost) : '',
-          ]
-            .filter(Boolean)
-            .join(' · ')
-          return (
-            <div class={S.hdr}>
-              {chev(r.collapsed, () => st.toggleLane(r.laneId))}
-              <span class={S.lane} dir="auto" title={r.unavailable ? t('timeline.laneUnavailableNote') : undefined}>
-                {title}
-              </span>
-              {totals('lane-totals', cost ? costBasisText(ctx.cost.version) : undefined, sum)}
-            </div>
-          )
+          return renderLaneRow(r, ctx, st)
         }
         const e = r.entry
         if (e.type === 'event') {
-          const ev = ctx.model.byId.get(e.eventId)!
-          const res = e.resultId ? ctx.model.byId.get(e.resultId) : undefined
-          const txt = rowText(ev)
-          const code = exitCode(res)
-          const req = ctx.model.requests.get(ev.id)?.entry
-          const metric = req
-            ? req.inputTokens === undefined && req.outputTokens === undefined
-              ? dash()
-              : t('ledger.inOut', {
-                  input: req.inputTokens === undefined ? dash() : fmt.formatTokens(req.inputTokens),
-                  output: req.outputTokens === undefined ? dash() : fmt.formatTokens(req.outputTokens),
-                })
-            : ev.kind === 'system' && ev.payload.durationMs !== undefined
-              ? dur(ev.payload.durationMs)
-              : ''
-          const dimmed =
-            ctx.dim
-            && (ctx.model.hidden.has(e.eventId) || (e.resultId !== undefined && ctx.model.hidden.has(e.resultId)))
-          const pat = st.search.matchFor(e.eventId)?.pattern
-          const status =
-            e.kind !== 'tool' ? undefined : isFailedResult(res) ? (
-              <span class="flex shrink-0 items-center gap-[5px] text-[12px] text-destructive" data-testid="failed-tool">
-                <Icon name="warning" size={13} />
-                <span class="font-mono">{code !== undefined ? t('ledger.exit', { code }) : t('ledger.failed')}</span>
-              </span>
-            ) : code === 0 ? (
-              <span class="flex shrink-0 items-center gap-[5px] text-[12px] text-muted-foreground">
-                <Icon name="check" size={13} class="text-kind-user" />
-                <span class="font-mono">{t('ledger.exit', { code: 0 })}</span>
-              </span>
-            ) : undefined
-          const marker =
-            isShortened(ev) || isShortened(res) ? (
-              <span class={S.short} data-testid="shortened">
-                {t('ledger.shortened')}
-              </span>
-            ) : undefined
-          return frame(
-            e.ordinal,
-            e.kind,
-            r.depth,
-            dimmed,
-            r.lane,
-            <>
-              {txt.text && (
-                <span class={txt.muted ? 'text-reasoning-text' : undefined}>
-                  <HighlightedText text={txt.text} pattern={pat} />
-                </span>
-              )}
-              {txt.mono && (
-                <span class="ml-1.5 font-mono text-[12px]">
-                  <HighlightedText text={txt.mono} pattern={pat} />
-                </span>
-              )}
-            </>,
-            fmt.elapsedFrom(ev.ts, ctx.start),
-            metric,
-            marker,
-            status,
-          )
+          return renderEventEntry(r, e, ctx, st)
         }
         if (e.type === 'subagent') {
-          const spawn = e.eventId ? ctx.model.byId.get(e.eventId) : undefined
-          const list = e.children.flatMap(c => (c.type === 'event' ? [ctx.model.byId.get(c.eventId)!] : []))
-          const reqs = list.filter(ev => ev.kind === 'request').length
-          const span = list.length > 1 ? list.at(-1)!.ts - list[0]!.ts : 0
-          const count =
-            reqs > 0
-              ? countText(reqs, 'ledger.requestCountOne', 'ledger.requestCount')
-              : countText(list.length, 'ledger.eventCountOne', 'ledger.eventCount')
-          const target = spawn?.kind === 'tool_call' ? toolTarget(spawn.payload.args) : ''
-          const pat = st.search.matchFor(e.eventId)?.pattern
-          return frame(
-            e.ordinal,
-            'subagent',
-            0,
-            ctx.dim && e.eventId !== undefined && ctx.model.hidden.has(e.eventId),
-            false,
-            <>
-              <span>
-                <HighlightedText
-                  text={[escapeBidi(e.title ?? e.laneId), target ? `“${target}”` : ''].filter(Boolean).join(' · ')}
-                  pattern={pat}
-                />
-              </span>
-              <Btn
-                tabindex="-1"
-                class="ml-2 text-[12px] text-lane-link hover:underline"
-                onClick={ev => (ev.stopPropagation(), st.toggleEntry(e.id))}
-              >
-                {t(r.expanded ? 'ledger.closeLane' : 'ledger.openLane')}
-              </Btn>
-            </>,
-            fmt.elapsedFrom(spawn?.ts ?? list[0]?.ts, ctx.start),
-            [count, span > 0 ? dur(span) : ''].filter(Boolean).join(' · '),
-          )
+          return renderSubagentEntry(r, e, ctx, st)
         }
         if (e.type === 'compaction') {
-          const ev = ctx.model.byId.get(e.eventId)!
-          const pl = ev.kind === 'compaction' ? ev.payload : undefined
-          const sh = ctx.model.shadowed.get(e.eventId)
-          const leftText =
-            !sh || sh.from === undefined
-              ? ''
-              : sh.count === 1
-                ? t('ledger.leftViewOne', { from: sh.from })
-                : t(sh.from === sh.to ? 'ledger.leftViewSingle' : 'ledger.leftView', {
-                    count: num(sh.count),
-                    from: sh.from,
-                    to: sh.to!,
-                  })
-          return (
-            <div class={S.compact} data-testid="compaction-row">
-              <span class="w-[30px] shrink-0" />
-              <Icon name="compact" size={16} class="shrink-0 text-foreground" />
-              <span class="shrink-0 text-[13px] font-medium text-foreground">
-                {t(pl?.trigger === 'auto' ? 'ledger.autoCompacted' : 'ledger.compacted')}
-              </span>
-              {pl?.preTokens !== undefined && pl.postTokens !== undefined && (
-                <span class="shrink-0 font-mono text-[12px] text-muted-foreground">
-                  {t('ledger.compactionTokens', {
-                    pre: fmt.formatTokens(pl.preTokens),
-                    post: fmt.formatTokens(pl.postTokens),
-                  })}
-                </span>
-              )}
-              <span class="min-w-0 flex-1 truncate text-[12.5px] text-muted-foreground">{leftText}</span>
-              <span class={S.time}>{fmt.elapsedFrom(ev.ts, ctx.start)}</span>
-            </div>
-          )
+          return renderCompactionEntry(e, ctx)
         }
         return (
           <div class={fmt.cx(S.hooks, r.depth === 1 ? 'pl-[88px]' : 'pl-16')}>

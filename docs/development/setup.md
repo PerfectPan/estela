@@ -124,7 +124,7 @@ Context diff (the Compare tab; [workspace guide](../guide/workspace.md#compare))
 | ID | Behavior | Evidence |
 |---|---|---|
 | CD-S1 | Across a compaction (pre 3.5k, post 400), the first request after it is compared with the last request before it: input tokens `3k → 600` and `−2.4k`, one compaction row `3.5k → 400`, the compaction summary among the entered events, and as many events hidden by compaction as Model saw lists as dropped | `session-comparison.e2e.ts`, `packages/kernel/src/context/reconstruct.test.ts` |
-| CD-S2 | The last request compares with the previous one by default (no compaction, no hidden events); "Before the last compaction" picks the last request before it and shows one compaction row | `session-comparison.e2e.ts`, `apps/web/src/workspace/model/workspace-model.test.ts` |
+| CD-S2 | The last request compares with the previous one by default (no compaction, no hidden events); "Before the last compaction" picks the last request before it and shows one compaction row | `session-comparison.e2e.ts`, `apps/web/test/workspace-model.test.ts` |
 | CD-S3 | Shift-click on another main-lane request bar makes it the target, draws it with a dashed ring, and keeps the selection | `session-comparison.e2e.ts` |
 | CD-S4 | A slot the log does not record is hatched and `unavailable` with no change listed; without both input-token counts no difference is shown | `session-comparison.e2e.ts`, `context/reconstruct.test.ts` |
 | CD-S5 | With prompt snapshots, the same recorded system prompt is "same" on the full and the view trace; tool names added and removed are listed, or "not recorded" when a definition has no name; tools first recorded after the earlier request are `unavailable` | `session-comparison.e2e.ts`, `context/reconstruct.test.ts` |
@@ -137,7 +137,7 @@ ATIF export ([export formats](../reference/export-formats.md)):
 
 | ID | Behavior | Evidence |
 |---|---|---|
-| A1 | `fixtures/demo.trace.json` exports to ATIF that passes Harbor's validator; the compaction is a system step with `extra.context_management`, the events it hid produce no step, and steps kept from before it carry `is_copied_context: true` | `packages/kernel/src/export/export.test.ts`, `apps/cli/src/export/write-export.test.ts`, `node scripts/validate-exports.mjs` |
+| A1 | `fixtures/demo.trace.json` exports to ATIF that passes Harbor's validator; the compaction is a system step with `extra.context_management`, the events it hid produce no step, and steps kept from before it carry `is_copied_context: true` | `packages/kernel/test/export.test.ts`, `apps/cli/src/export/write-export.test.ts`, `node scripts/validate-exports.mjs` |
 | A2 | Every registered agent's conformance fixtures export to ATIF that passes Harbor's validator | `write-export.test.ts` (structural check in CI), `node scripts/validate-exports.mjs` (Harbor, manual) |
 
 dsh plugin (`@rivus/dsh-estela`):
@@ -147,17 +147,17 @@ dsh plugin (`@rivus/dsh-estela`):
 | DSH-1 | Installing `@rivus/dsh-estela` into dsh's `web` profile adds an `Estela` View tab beside `Chat` and `Trajectory` on a started session | `apps/dsh-plugin/test/dsh.smoke.ts` |
 | DSH-2 | Selecting the `Estela` tab shows header, timeline, virtualized ledger, inspector (`Input`, `Output`, `Model saw`, `Compare`, `Raw`), and "Export report" sized above the composer | `dsh.smoke.ts`, `apps/e2e/src/e2e/embed.e2e.ts` |
 | DSH-3 | A blank session shows no View tabs and no `/estela` slash command | `dsh.smoke.ts` |
-| DSH-4 | A started session with no log on disk yet shows "This session has no log on disk yet." and no error details | `apps/dsh-plugin/src/host/host.test.ts`, `apps/web/src/embed/estela-workspace.test.ts` |
-| DSH-5 | Unreadable or unknown-generation logs show "Could not open this session" with no session-browser link; unknown format generation also shows the unknown-format hint and GitHub issue link | `apps/dsh-plugin/src/host/host.test.ts`, `apps/web/src/embed/estela-workspace.test.ts` |
+| DSH-4 | A started session with no log on disk yet shows "This session has no log on disk yet." and no error details | `apps/dsh-plugin/test/host.test.ts`, `apps/web/src/embed/estela-workspace.test.ts` |
+| DSH-5 | Unreadable or unknown-generation logs show "Could not open this session" with no session-browser link; unknown format generation also shows the unknown-format hint and GitHub issue link | `apps/dsh-plugin/test/host.test.ts`, `apps/web/src/embed/estela-workspace.test.ts` |
 | DSH-6 | A transport or render failure stays inside the View with "Try again" while other dsh Views keep working, and recovers without remounting | `dsh.smoke.ts`, `apps/e2e/src/e2e/embed.e2e.ts`, `apps/web/src/embed/estela-workspace.test.ts` |
 | DSH-7 | Large sessions load off dsh's event loop with virtualized rows while extra latency on dsh's own `POST /api/session/list` stays under 250 ms | `dsh.smoke.ts`, `apps/dsh-plugin/test/worker.test.ts`, `apps/e2e/src/e2e/embed.e2e.ts`, `apps/web/src/embed/estela-workspace.test.ts` |
 | DSH-8 | Views over the 12 MB budget shorten long strings and load full event text on selection | `dsh.smoke.ts` (25 MB generated dsh log via `seedLargeSession` in `apps/dsh-plugin/test/seed-session.mjs`: capped `<= 12 MB` `trace/view` response, full `trace/event` reload over `/estela`, and rendered `[data-testid="view-notice"]` banner inside dsh), `packages/kernel/src/trace/view.test.ts`, `apps/e2e/src/e2e/scale.e2e.ts` (clicking a shortened row in the shared workspace UI) |
-| DSH-9 | Live follow binds `ctx.sessions` without idle polling, streams real multi-step `session/prompt` turns and durable `session/rename` updates into the View with pinned auto-tail, catches up via worker `TraceViewAppend` deltas without reloading, and stale snapshots auto-reopen without mixing states | `dsh.smoke.ts`, `apps/dsh-plugin/src/client/client.test.ts`, `apps/dsh-plugin/src/host/host.test.ts`, `apps/dsh-plugin/test/worker.test.ts`, `apps/web/src/embed/estela-workspace.test.ts` |
-| DSH-10 | Default redaction replaces the home path and secrets; `ESTELA_REDACT=0` disables redaction | `dsh.smoke.ts`, `apps/dsh-plugin/src/host/host.test.ts` |
-| DSH-11 | Theme and language follow dsh (`ctx.theme` / `ctx.locale`) without writing `document.documentElement` | `dsh.smoke.ts`, `apps/dsh-plugin/src/client/client.test.ts`, `apps/e2e/src/e2e/embed.e2e.ts`, `apps/web/src/embed/estela-workspace.test.ts` |
+| DSH-9 | Live follow binds `ctx.sessions` without idle polling, streams real multi-step `session/prompt` turns and durable `session/rename` updates into the View with pinned auto-tail, catches up via worker `TraceViewAppend` deltas without reloading, and stale snapshots auto-reopen without mixing states | `dsh.smoke.ts`, `apps/dsh-plugin/test/client.test.ts`, `apps/dsh-plugin/test/host.test.ts`, `apps/dsh-plugin/test/worker.test.ts`, `apps/web/src/embed/estela-workspace.test.ts` |
+| DSH-10 | Default redaction replaces the home path and secrets; `ESTELA_REDACT=0` disables redaction | `dsh.smoke.ts`, `apps/dsh-plugin/test/host.test.ts` |
+| DSH-11 | Theme and language follow dsh (`ctx.theme` / `ctx.locale`) without writing `document.documentElement` | `dsh.smoke.ts`, `apps/dsh-plugin/test/client.test.ts`, `apps/e2e/src/e2e/embed.e2e.ts`, `apps/web/src/embed/estela-workspace.test.ts` |
 | DSH-12 | Removing `@rivus/dsh-estela` while `dsh web` runs removes the tab, returns 405 on `/estela`, leaves listening sockets unchanged, and cleans the profile's `package.json` and `node_modules` | `dsh.smoke.ts` |
 | DSH-13 | An incompatible `engines.dsh` tarball is refused with exit 1, and a pre-installed incompatible copy is disabled at startup without showing the tab | `dsh.smoke.ts`, `apps/dsh-plugin/test/package-artifacts.test.ts` |
-| DSH-14 | `/estela` enforces dsh admission (401 without cookie, 403 on cross-origin) and refuses non-owner peers | `dsh.smoke.ts`, `apps/dsh-plugin/src/host/host.test.ts` |
+| DSH-14 | `/estela` enforces dsh admission (401 without cookie, 403 on cross-origin) and refuses non-owner peers | `dsh.smoke.ts`, `apps/dsh-plugin/test/host.test.ts` |
 
 ## CLI smoke on the installed tarball
 

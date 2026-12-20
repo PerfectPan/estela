@@ -119,7 +119,7 @@ export function bucketBars(inputs: readonly BarInput[], scale: TimeScale, minGap
   for (const { input, x, bucket } of bucketed(inputs, scale, minGap)) {
     const bar = out[bucket]
     if (!bar) {
-      out.push({ x, id: input.id, count: 1, ...(input.tokens !== undefined ? { tokens: input.tokens } : {}) })
+      out.push({ x, id: input.id, count: 1, tokens: input.tokens })
       continue
     }
     bar.count += 1
@@ -157,13 +157,7 @@ export function timelineData(
   const draws = new Map<string, LaneDraw>()
   for (const lane of lanes) {
     const ok = lane.status === 'available'
-    const bars = ok
-      ? lane.requests.map(r => ({
-          ts: r.ts,
-          id: r.id,
-          ...(r.inputTokens !== undefined ? { tokens: r.inputTokens } : {}),
-        }))
-      : []
+    const bars = ok ? lane.requests.map(r => ({ ts: r.ts, id: r.id, tokens: r.inputTokens })) : []
     const draw: LaneDraw = { lane, bars, tools: [], prompts: [], failed: [], compactions: [] }
     if (ok) {
       for (const m of lane.markers) {

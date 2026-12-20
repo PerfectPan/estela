@@ -1,4 +1,5 @@
 import type { ExpectedSnapshot, ReportLocale, ResolvedSession } from '@rivus/estela-core'
+import { compact } from '@rivus/estela-kernel'
 import * as z from 'zod/mini'
 import { reportExportPayloadSchema, type ReportExportPayload } from '../../contract/channel.ts'
 import * as vc from '../../contract/view-codec.ts'
@@ -92,8 +93,9 @@ const cloneExpect = (e: ExpectedSnapshot): z.output<typeof expectSchema> => ({
     : {}),
 })
 
-export const cloneResolvedSession = (s: ResolvedSession): z.output<typeof sessionSchema> => ({
-  key: s.key,
-  target: { path: s.target.path, ...(s.target.sessionId === undefined ? {} : { sessionId: s.target.sessionId }) },
-  ...(s.expect ? { expect: cloneExpect(s.expect) } : {}),
-})
+export const cloneResolvedSession = (s: ResolvedSession): z.output<typeof sessionSchema> =>
+  compact({
+    key: s.key,
+    target: compact({ path: s.target.path, sessionId: s.target.sessionId }),
+    expect: s.expect ? cloneExpect(s.expect) : undefined,
+  })

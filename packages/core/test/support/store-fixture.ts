@@ -1,4 +1,4 @@
-import type { Trace, TraceEvent } from '@rivus/estela-kernel'
+import { compact, type Trace, type TraceEvent } from '@rivus/estela-kernel'
 import type { FileStamp, LoadedTrace, LoadHandle, TraceStoreDeps } from '../../src/store/trace-store.ts'
 import { cloneDeepWith } from 'es-toolkit/object'
 import * as z from 'zod/mini'
@@ -33,9 +33,7 @@ export const traceOf = (events: TraceEvent[], extra: Partial<Trace> = {}): Trace
   ...extra,
 })
 export const u = (id: string, text?: string, extra?: Record<string, unknown>) => ({
-  id,
-  kind: 'user' as const,
-  ...(text === undefined ? {} : { text }),
+  ...compact({ id, kind: 'user' as const, text }),
   ...extra,
 })
 export const deferred = () => Promise.withResolvers<void>()

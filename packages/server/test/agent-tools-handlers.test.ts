@@ -4,22 +4,22 @@ import { redact, redactText } from '@rivus/agent-kit/redact'
 import { TraceIds } from '@rivus/estela-core'
 import { diffContext, snapshotPricing } from '@rivus/estela-kernel'
 import { describe, expect, expectTypeOf, it } from 'vite-plus/test'
-import { asstEv, ev, reqEv, traceOf, userEv } from '../../test/support/helpers.ts'
-import { withinDirectory } from '../catalog/rows.ts'
-import { FIELD_CHARS, jsonChars, pageWithin, RESULT_CHARS, shown, type CutPath } from './bounds.ts'
-import { diffContextResult } from './context-diff.ts'
-import { listEvents } from './event-list.ts'
-import { eventResult, surfaceResult } from './event-read.ts'
-import * as inp from './inputs.ts'
-import { sessionCost } from './session-cost.ts'
-import { listSessionPage, type SessionSource } from './session-list.ts'
+import { FIELD_CHARS, jsonChars, pageWithin, RESULT_CHARS, shown, type CutPath } from '../src/agent-tools/bounds.ts'
+import { diffContextResult } from '../src/agent-tools/context-diff.ts'
+import { listEvents } from '../src/agent-tools/event-list.ts'
+import { eventResult, surfaceResult } from '../src/agent-tools/event-read.ts'
+import * as inp from '../src/agent-tools/inputs.ts'
+import { sessionCost } from '../src/agent-tools/session-cost.ts'
+import { listSessionPage, type SessionSource } from '../src/agent-tools/session-list.ts'
 import {
   listRequests,
   sessionSummary,
   type RequestItem,
   type SessionSummaryResult,
   type TurnItem,
-} from './trace-reads.ts'
+} from '../src/agent-tools/trace-reads.ts'
+import { withinDirectory } from '../src/catalog/rows.ts'
+import { asstEv, ev, reqEv, traceOf, userEv } from './support/helpers.ts'
 
 const HOME = ['', 'Users', 'alice'].join('/')
 const plain = { value: <T>(v: T) => v, text: (t: string) => t }
@@ -85,7 +85,7 @@ describe('agent-tools unit suite', () => {
         pricesVersion: 'p1',
         pending: 0,
         revision: 1,
-        ...(q.query === undefined ? {} : { matches: matches ?? [] }),
+        matches: q.query === undefined ? undefined : (matches ?? []),
       }),
     })
     const failErr = { reason: 'r'.repeat(350), file: `${HOME}/${'f'.repeat(350)}`, line: 7 }
