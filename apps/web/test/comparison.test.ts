@@ -2,9 +2,9 @@
 import type { TraceViewResult } from '@rivus/estela-core'
 import { createRoot, createSignal } from 'solid-js'
 import { describe, expect, it } from 'vite-plus/test'
-import { baseTrace, driverOf, fullView, tick } from '../../test/support/fixtures.ts'
-import { createComparisonLoads } from './screen.tsx'
-import { chartData } from './tables.tsx'
+import { createComparisonLoads } from '../src/comparison/screen.tsx'
+import { chartData } from '../src/comparison/tables.tsx'
+import { baseTrace, driverOf, fullView, tick } from './support/fixtures.ts'
 
 const viewOf = (id: string) => fullView({ ...baseTrace, session: { id } }, id, undefined, {})
 

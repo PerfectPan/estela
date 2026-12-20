@@ -1,6 +1,8 @@
 import { expect, it } from 'vite-plus/test'
-import { comparisonEn, en } from './dictionary.en.ts'
-import { comparisonZhCN, zhCN } from './dictionary.zh-CN.ts'
+import { comparisonEn } from '../src/i18n/comparison.en.ts'
+import { comparisonZhCN } from '../src/i18n/comparison.zh-CN.ts'
+import { en } from '../src/i18n/dictionary.en.ts'
+import { zhCN } from '../src/i18n/dictionary.zh-CN.ts'
 
 type Nested = { [key: string]: string | Nested }
 function flat(value: Nested, prefix = ''): Map<string, string> {

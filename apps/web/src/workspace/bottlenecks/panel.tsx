@@ -41,26 +41,236 @@ const S = {
   peakJump: 'col-span-2 grid grid-cols-subgrid text-right font-mono text-[11.5px] whitespace-nowrap',
 } as const
 
+type Summary = ReturnType<typeof projectBottlenecks>
+
+function JumpButton(props: {
+  state: WorkspaceState
+  event: () => TraceEvent
+  title: () => string
+  body: () => JSX.Element
+  cls?: string
+}) {
+  const ok = () => hasLedgerRow(props.state.model(), props.event())
+  return (
+    <Btn
+      class={fmt.cx(S.jump, props.cls)}
+      title={ok() ? props.title() : t('bottlenecks.noTarget')}
+      disabled={!ok()}
+      onClick={() => props.state.revealEvent(props.event())}
+    >
+      {props.body()}
+    </Btn>
+  )
+}
+
+function ToolRow(props: {
+  state: WorkspaceState
+  summary: () => Summary
+  rawName: string | undefined
+  rel: (tool: ToolBreakdown) => number
+}) {
+  const tool = () => props.summary().tools.get(props.rawName)
+  const name = () => (props.rawName === undefined ? t('bottlenecks.unnamed') : escapeBidi(props.rawName))
+  const p = () => {
+    const cur = tool()
+    return cur?.status === 'paired' ? cur : undefined
+  }
+  const fText = () => {
+    const cur = p()
+    return cur ? `${num(cur.failures.count)} (${failureRate(cur.failures.rate)})` : dash()
+  }
+  const fail = () => {
+    const cur = p()
+    return cur?.failures.status === 'some' ? cur.failures.first : undefined
+  }
+  const tm = () => p()?.timing
+  const out = () => p()?.output
+  const cov = () => {
+    const [cur, curOut] = [tool(), out()]
+    return (
+      cur
+      && curOut
+      && t('bottlenecks.outputCoverage', {
+        value: byteCount(curOut.bytes),
+        count: num(curOut.count),
+        total: num(cur.paired),
+      })
+    )
+  }
+  const bTxt = (n: number) => `${bytes(n)}${out()?.shortened ? '*' : ''}`
+  return (
+    <Show when={tool()}>
+      {cur => (
+        <tr class={S.tr}>
+          <th scope="row" class={S.th}>
+            <JumpButton
+              state={props.state}
+              event={() => cur().first}
+              title={() => t('bottlenecks.first', { name: name() })}
+              body={() => <bdi dir="auto">{name()}</bdi>}
+              cls={S.nameBtn}
+            />
+            <span class="absolute bottom-0 left-0 h-0.5 bg-kind-tool" style={{ width: `${props.rel(cur()) * 100}%` }} />
+          </th>
+          <td>{num(cur().calls)}</td>
+          <td>{num(cur().paired)}</td>
+          <td>
+            <Show when={fail()} fallback={fText()}>
+              {f => (
+                <JumpButton
+                  state={props.state}
+                  event={f}
+                  title={() => t('bottlenecks.failure', { name: name() })}
+                  body={() => (
+                    <>
+                      <Icon name="warning" size={13} />
+                      {fText()}
+                    </>
+                  )}
+                  cls="inline-flex items-center gap-1 text-destructive"
+                />
+              )}
+            </Show>
+          </td>
+          <td>{numOpt(tm()?.count)}</td>
+          <td>{fmt.formatOptional(tm()?.totalMs, interval, dash())}</td>
+          <td>{fmt.formatOptional(tm()?.averageMs, interval, dash())}</td>
+          <td>
+            <Show when={tm()} fallback={dash()}>
+              {tCur => (
+                <JumpButton
+                  state={props.state}
+                  event={() => tCur().slowest}
+                  title={() => t('bottlenecks.slow', { name: name() })}
+                  body={() => interval(tCur().maxMs)}
+                />
+              )}
+            </Show>
+          </td>
+          <td title={cov()}>
+            <Show when={out()} fallback={dash()}>
+              {oCur => (
+                <>
+                  {bTxt(oCur().bytes)}
+                  {oCur().count < cur().paired && (
+                    <span class="ml-1 text-muted-foreground">
+                      ({num(oCur().count)}/{num(cur().paired)})
+                    </span>
+                  )}
+                </>
+              )}
+            </Show>
+          </td>
+          <td>
+            <Show when={out()} fallback={dash()}>
+              {oCur => (
+                <JumpButton
+                  state={props.state}
+                  event={() => oCur().largest}
+                  title={() => t('bottlenecks.large', { name: name(), size: byteCount(oCur().largestBytes) })}
+                  body={() => bTxt(oCur().largestBytes)}
+                />
+              )}
+            </Show>
+          </td>
+        </tr>
+      )}
+    </Show>
+  )
+}
+
+function PeaksPanel(props: { state: WorkspaceState; summary: () => Summary }) {
+  const unpriced = () => props.summary().requests - (props.summary().peaks.usd?.count ?? 0)
+  return (
+    <div class="min-w-0">
+      <div class="flex flex-wrap items-center justify-between">
+        <h3 class="section-label m-0">{t('bottlenecks.peaks')}</h3>
+        <span class="font-mono text-[11px] text-muted-foreground">{priceVersionText(props.summary().version)}</span>
+      </div>
+      <Show
+        when={props.summary().requests > 0}
+        fallback={<p class="my-3 text-muted-foreground">{t('bottlenecks.noRequests')}</p>}
+      >
+        <div class={S.peakGrid}>
+          <div class="col-span-full grid h-7 grid-cols-subgrid items-center text-muted-foreground">
+            <span class="text-left">{t('bottlenecks.metric')}</span>
+            <span>{t('bottlenecks.coverage')}</span>
+            <span>{t('bottlenecks.peak')}</span>
+            <span>{t('inspector.titles.request')}</span>
+          </div>
+          <For each={PEAKS}>
+            {k => {
+              const peak = () => props.summary().peaks[k]
+              const val = (a: number) => (k === 'usd' ? usd(a) : k === 'duration' ? interval(a) : fmt.formatTokens(a))
+              const model = () => escapeBidi(peak()?.event.payload.model ?? '')
+              const ord = () => {
+                const e = peak()?.event
+                return e && hasLedgerRow(props.state.model(), e) ? props.state.model().ordinals.get(e.id) : undefined
+              }
+              return (
+                <div class={S.peakRow}>
+                  <div class="min-w-0 text-left">
+                    {t(`bottlenecks.${k}`)}
+                    {model() && (
+                      <bdi dir="auto" class="block truncate font-mono text-[11px] text-muted-foreground">
+                        {model()}
+                      </bdi>
+                    )}
+                  </div>
+                  <span class="font-mono text-[11px] text-muted-foreground">
+                    {num(peak()?.count ?? 0)}/{num(props.summary().requests)}
+                  </span>
+                  <Show
+                    when={peak()}
+                    fallback={<span class="col-span-2 text-muted-foreground">{t('cost.unavailable')}</span>}
+                  >
+                    {pCur => (
+                      <JumpButton
+                        state={props.state}
+                        event={() => pCur().event}
+                        title={() => model() || t('inspector.titles.request')}
+                        body={() => (
+                          <>
+                            <span>
+                              <span class="sr-only">{t(`bottlenecks.${k}`)} </span>
+                              {val(pCur().value)}
+                            </span>
+                            <span class="text-muted-foreground">{ord() ? `#${ord()}` : dash()}</span>
+                            <span aria-hidden="true" class="absolute inset-0" />
+                          </>
+                        )}
+                        cls={S.peakJump}
+                      />
+                    )}
+                  </Show>
+                </div>
+              )
+            }}
+          </For>
+        </div>
+        {unpriced() > 0 && (
+          <p class="mt-2 text-muted-foreground">
+            {props.summary().peaks.usd
+              ? t('cost.partial', { unpriced: num(unpriced()), total: num(props.summary().requests) })
+              : t('bottlenecks.unpriced')}
+          </p>
+        )}
+      </Show>
+      {props.summary().aggregates > 0 && (
+        <p class="mt-1 text-muted-foreground">
+          {t('bottlenecks.aggregates', { count: num(props.summary().aggregates) })}
+        </p>
+      )}
+    </div>
+  )
+}
+
 export function Bottlenecks(props: { state: WorkspaceState }) {
   const s = props.state
   const summary = createMemo(() => projectBottlenecks(s.model().trace, s.cost(), s.model().results))
   const [col, setCol] = createSignal<Col>('calls')
   const [asc, setAsc] = createSignal(false)
   const [limit, setLimit] = createSignal(PAGE)
-
-  const jump = (ev: () => TraceEvent, title: () => string, body: () => JSX.Element, cls?: string) => {
-    const ok = () => hasLedgerRow(s.model(), ev())
-    return (
-      <Btn
-        class={fmt.cx(S.jump, cls)}
-        title={ok() ? title() : t('bottlenecks.noTarget')}
-        disabled={!ok()}
-        onClick={() => s.revealEvent(ev())}
-      >
-        {body()}
-      </Btn>
-    )
-  }
 
   const sorted = createMemo(() => {
     const [val, dir] = [cols[col()], asc() ? 1 : -1]
@@ -79,122 +289,11 @@ export function Bottlenecks(props: { state: WorkspaceState }) {
     return max && amt !== undefined ? amt / max : 0
   }
   const shortened = () => [...summary().tools.values()].some(x => x.status === 'paired' && x.output?.shortened)
-  const unpriced = () => summary().requests - (summary().peaks.usd?.count ?? 0)
-
   const sortedNames = createMemo(() =>
     sorted()
       .slice(0, limit())
       .map(([name]) => name),
   )
-
-  const toolRow = (rawName: string | undefined) => {
-    const tool = () => summary().tools.get(rawName)
-    const name = () => (rawName === undefined ? t('bottlenecks.unnamed') : escapeBidi(rawName))
-    const p = () => {
-      const cur = tool()
-      return cur?.status === 'paired' ? cur : undefined
-    }
-    const fText = () => {
-      const cur = p()
-      return cur ? `${num(cur.failures.count)} (${failureRate(cur.failures.rate)})` : dash()
-    }
-    const fail = () => {
-      const cur = p()
-      return cur?.failures.status === 'some' ? cur.failures.first : undefined
-    }
-    const tm = () => p()?.timing
-    const out = () => p()?.output
-    const cov = () => {
-      const [cur, curOut] = [tool(), out()]
-      return (
-        cur
-        && curOut
-        && t('bottlenecks.outputCoverage', {
-          value: byteCount(curOut.bytes),
-          count: num(curOut.count),
-          total: num(cur.paired),
-        })
-      )
-    }
-    const bTxt = (n: number) => `${bytes(n)}${out()?.shortened ? '*' : ''}`
-    return (
-      <Show when={tool()}>
-        {cur => (
-          <tr class={S.tr}>
-            <th scope="row" class={S.th}>
-              {jump(
-                () => cur().first,
-                () => t('bottlenecks.first', { name: name() }),
-                () => (
-                  <bdi dir="auto">{name()}</bdi>
-                ),
-                S.nameBtn,
-              )}
-              <span class="absolute bottom-0 left-0 h-0.5 bg-kind-tool" style={{ width: `${rel(cur()) * 100}%` }} />
-            </th>
-            <td>{num(cur().calls)}</td>
-            <td>{num(cur().paired)}</td>
-            <td>
-              <Show when={fail()} fallback={fText()}>
-                {f =>
-                  jump(
-                    f,
-                    () => t('bottlenecks.failure', { name: name() }),
-                    () => (
-                      <>
-                        <Icon name="warning" size={13} />
-                        {fText()}
-                      </>
-                    ),
-                    'inline-flex items-center gap-1 text-destructive',
-                  )
-                }
-              </Show>
-            </td>
-            <td>{numOpt(tm()?.count)}</td>
-            <td>{fmt.formatOptional(tm()?.totalMs, interval, dash())}</td>
-            <td>{fmt.formatOptional(tm()?.averageMs, interval, dash())}</td>
-            <td>
-              <Show when={tm()} fallback={dash()}>
-                {tCur =>
-                  jump(
-                    () => tCur().slowest,
-                    () => t('bottlenecks.slow', { name: name() }),
-                    () => interval(tCur().maxMs),
-                  )
-                }
-              </Show>
-            </td>
-            <td title={cov()}>
-              <Show when={out()} fallback={dash()}>
-                {oCur => (
-                  <>
-                    {bTxt(oCur().bytes)}
-                    {oCur().count < cur().paired && (
-                      <span class="ml-1 text-muted-foreground">
-                        ({num(oCur().count)}/{num(cur().paired)})
-                      </span>
-                    )}
-                  </>
-                )}
-              </Show>
-            </td>
-            <td>
-              <Show when={out()} fallback={dash()}>
-                {oCur =>
-                  jump(
-                    () => oCur().largest,
-                    () => t('bottlenecks.large', { name: name(), size: byteCount(oCur().largestBytes) }),
-                    () => bTxt(oCur().largestBytes),
-                  )
-                }
-              </Show>
-            </td>
-          </tr>
-        )}
-      </Show>
-    )
-  }
 
   return (
     <section id="bottlenecks" aria-label={t('bottlenecks.title')} class={S.sec}>
@@ -239,7 +338,9 @@ export function Bottlenecks(props: { state: WorkspaceState }) {
                 </tr>
               </thead>
               <tbody>
-                <For each={sortedNames()}>{name => toolRow(name)}</For>
+                <For each={sortedNames()}>
+                  {name => <ToolRow state={s} summary={summary} rawName={name} rel={rel} />}
+                </For>
               </tbody>
             </table>
             {limit() < summary().tools.size && (
@@ -262,83 +363,7 @@ export function Bottlenecks(props: { state: WorkspaceState }) {
           </p>
         )}
       </div>
-      <div class="min-w-0">
-        <div class="flex flex-wrap items-center justify-between">
-          <h3 class="section-label m-0">{t('bottlenecks.peaks')}</h3>
-          <span class="font-mono text-[11px] text-muted-foreground">{priceVersionText(summary().version)}</span>
-        </div>
-        <Show
-          when={summary().requests > 0}
-          fallback={<p class="my-3 text-muted-foreground">{t('bottlenecks.noRequests')}</p>}
-        >
-          <div class={S.peakGrid}>
-            <div class="col-span-full grid h-7 grid-cols-subgrid items-center text-muted-foreground">
-              <span class="text-left">{t('bottlenecks.metric')}</span>
-              <span>{t('bottlenecks.coverage')}</span>
-              <span>{t('bottlenecks.peak')}</span>
-              <span>{t('inspector.titles.request')}</span>
-            </div>
-            <For each={PEAKS}>
-              {k => {
-                const peak = () => summary().peaks[k]
-                const val = (a: number) => (k === 'usd' ? usd(a) : k === 'duration' ? interval(a) : fmt.formatTokens(a))
-                const model = () => escapeBidi(peak()?.event.payload.model ?? '')
-                const ord = () => {
-                  const e = peak()?.event
-                  return e && hasLedgerRow(s.model(), e) ? s.model().ordinals.get(e.id) : undefined
-                }
-                return (
-                  <div class={S.peakRow}>
-                    <div class="min-w-0 text-left">
-                      {t(`bottlenecks.${k}`)}
-                      {model() && (
-                        <bdi dir="auto" class="block truncate font-mono text-[11px] text-muted-foreground">
-                          {model()}
-                        </bdi>
-                      )}
-                    </div>
-                    <span class="font-mono text-[11px] text-muted-foreground">
-                      {num(peak()?.count ?? 0)}/{num(summary().requests)}
-                    </span>
-                    <Show
-                      when={peak()}
-                      fallback={<span class="col-span-2 text-muted-foreground">{t('cost.unavailable')}</span>}
-                    >
-                      {pCur =>
-                        jump(
-                          () => pCur().event,
-                          () => model() || t('inspector.titles.request'),
-                          () => (
-                            <>
-                              <span>
-                                <span class="sr-only">{t(`bottlenecks.${k}`)} </span>
-                                {val(pCur().value)}
-                              </span>
-                              <span class="text-muted-foreground">{ord() ? `#${ord()}` : dash()}</span>
-                              <span aria-hidden="true" class="absolute inset-0" />
-                            </>
-                          ),
-                          S.peakJump,
-                        )
-                      }
-                    </Show>
-                  </div>
-                )
-              }}
-            </For>
-          </div>
-          {unpriced() > 0 && (
-            <p class="mt-2 text-muted-foreground">
-              {summary().peaks.usd
-                ? t('cost.partial', { unpriced: num(unpriced()), total: num(summary().requests) })
-                : t('bottlenecks.unpriced')}
-            </p>
-          )}
-        </Show>
-        {summary().aggregates > 0 && (
-          <p class="mt-1 text-muted-foreground">{t('bottlenecks.aggregates', { count: num(summary().aggregates) })}</p>
-        )}
-      </div>
+      <PeaksPanel state={s} summary={summary} />
     </section>
   )
 }

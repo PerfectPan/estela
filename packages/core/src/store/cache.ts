@@ -122,6 +122,82 @@ export function createIdCache(): (trace: Trace, redact: t.TraceRedaction | undef
       : undefined
 }
 
+type PendingLoad = {
+  ctrl: AbortController
+  holders: number
+  settled: boolean
+  progress: t.LoadProgress
+  listeners: Set<(p: t.LoadProgress) => void>
+  promise: Promise<TraceEntry>
+}
+
+async function buildTraceEntry(
+  fs: t.TraceStoreDeps['fs'],
+  session: t.ResolvedSession,
+  loaded: t.LoadedTrace,
+): Promise<TraceEntry> {
+  const trace = withoutOriginals(loaded.trace)
+  const storage: TraceStorage = loaded.canonical
+    ? { kind: 'canonical' }
+    : {
+        kind: trace.events.some(e => e.source.codec !== undefined) ? 'compressed' : 'plain',
+        stamps: await sc.stampFiles(trace, fs),
+      }
+  return {
+    session,
+    trace,
+    storage,
+    byId: new Map(trace.events.map((e, i) => [e.id, i])),
+    watchStamps: await sc.stampWatchFiles(session.target.path, trace, fs),
+    prints: sc.fingerprints(loaded.trace),
+    revision: 0,
+    pinned: 0,
+    detached: false,
+    evicted: new AbortController(),
+  }
+}
+
+function attachPendingHandle(traceId: string, p: PendingLoad): t.LoadHandle {
+  p.holders += 1
+  let released = false
+  const done = p.promise.then(() => undefined)
+  done.catch(() => {})
+  return {
+    cached: false,
+    progress: () => p.progress,
+    done,
+    onProgress: fn => {
+      if (p.settled) {
+        return () => {}
+      }
+      p.listeners.add(fn)
+      return () => p.listeners.delete(fn)
+    },
+    release: () => {
+      if (!released) {
+        released = true
+        if (--p.holders <= 0 && !p.settled) {
+          p.ctrl.abort(new LoadCancelledError(traceId))
+        }
+      }
+    },
+  }
+}
+
+function retireEntry(e: TraceEntry): void {
+  if (e.pinned > 0) {
+    e.detached = true
+    return
+  }
+  e.evicted.abort()
+}
+
+function touchEntry(entries: Map<string, TraceEntry>, key: string, entry: TraceEntry): TraceEntry {
+  entries.delete(key)
+  entries.set(key, entry)
+  return entry
+}
+
 export function createStoreState(
   deps: Pick<t.TraceStoreDeps, 'fs' | 'load'>,
   ensureView: (traceId: string, entry: TraceEntry) => FittedView,
@@ -130,21 +206,9 @@ export function createStoreState(
   const entries = new Map<string, TraceEntry>()
   const active = new Map<string, Set<{ superseded: boolean }>>()
   let nextRev = 0
-  const retire = (e: TraceEntry): void => {
-    if (e.pinned > 0) {
-      e.detached = true
-      return
-    }
-    e.evicted.abort()
-  }
-  const touch = (key: string, entry: TraceEntry): TraceEntry => {
-    entries.delete(key)
-    entries.set(key, entry)
-    return entry
-  }
   const get = (key: string): TraceEntry | undefined => {
     const entry = entries.get(key)
-    return entry ? touch(key, entry) : undefined
+    return entry ? touchEntry(entries, key, entry) : undefined
   }
   const commit = (entry: TraceEntry): number => {
     entry.revision = ++nextRev
@@ -153,37 +217,18 @@ export function createStoreState(
     }
     const prev = entries.get(entry.session.key)
     if (prev && prev !== entry) {
-      retire(prev)
+      retireEntry(prev)
     }
-    touch(entry.session.key, entry)
+    touchEntry(entries, entry.session.key, entry)
     while (entries.size > CAPACITY) {
       const [k, oldest] = entries.entries().next().value!
-      retire(oldest)
+      retireEntry(oldest)
       entries.delete(k)
     }
     return entry.revision
   }
-  const of = async (session: t.ResolvedSession, loaded: t.LoadedTrace): Promise<TraceEntry> => {
-    const trace = withoutOriginals(loaded.trace)
-    const storage: TraceStorage = loaded.canonical
-      ? { kind: 'canonical' }
-      : {
-          kind: trace.events.some(e => e.source.codec !== undefined) ? 'compressed' : 'plain',
-          stamps: await sc.stampFiles(trace, deps.fs),
-        }
-    return {
-      session,
-      trace,
-      storage,
-      byId: new Map(trace.events.map((e, i) => [e.id, i])),
-      watchStamps: await sc.stampWatchFiles(session.target.path, trace, deps.fs),
-      prints: sc.fingerprints(loaded.trace),
-      revision: 0,
-      pinned: 0,
-      detached: false,
-      evicted: new AbortController(),
-    }
-  }
+  const of = (session: t.ResolvedSession, loaded: t.LoadedTrace): Promise<TraceEntry> =>
+    buildTraceEntry(deps.fs, session, loaded)
   const loadEntry = async (session: t.ResolvedSession, opts: t.LoadOpts, check: () => void): Promise<TraceEntry> => {
     const loaded = await deps.load(session, opts)
     check()
@@ -192,22 +237,14 @@ export function createStoreState(
     return entry
   }
 
-  type Pending = {
-    ctrl: AbortController
-    holders: number
-    settled: boolean
-    progress: t.LoadProgress
-    listeners: Set<(p: t.LoadProgress) => void>
-    promise: Promise<TraceEntry>
-  }
-  const pendingMap = new Map<string, Pending>()
+  const pendingMap = new Map<string, PendingLoad>()
   const totalBytes = async (s: t.ResolvedSession): Promise<number> =>
     (await deps.fs.stat(s.target.path, { followSymlinks: true }))?.size ?? 0
-  const activePending = (key: string): Pending | undefined => {
+  const activePending = (key: string): PendingLoad | undefined => {
     const p = pendingMap.get(key)
     return p && !p.ctrl.signal.aborted ? p : undefined
   }
-  const start = (traceId: string, session: t.ResolvedSession, total: number): Pending => {
+  const start = (traceId: string, session: t.ResolvedSession, total: number): PendingLoad => {
     const ctrl = new AbortController()
     const { signal } = ctrl
     const s = {
@@ -251,7 +288,7 @@ export function createStoreState(
       }
     })()
     promise.catch(() => {})
-    const pending: Pending = Object.assign(s, { promise })
+    const pending: PendingLoad = Object.assign(s, { promise })
     if (!s.settled) {
       pendingMap.set(session.key, pending)
     }
@@ -284,30 +321,7 @@ export function createStoreState(
           p = start(traceId, session, total)
         }
       }
-      p.holders += 1
-      let released = false
-      const done = p.promise.then(() => undefined)
-      done.catch(() => {})
-      return {
-        cached: false,
-        progress: () => p.progress,
-        done,
-        onProgress: fn => {
-          if (p.settled) {
-            return () => {}
-          }
-          p.listeners.add(fn)
-          return () => p.listeners.delete(fn)
-        },
-        release: () => {
-          if (!released) {
-            released = true
-            if (--p.holders <= 0 && !p.settled) {
-              p.ctrl.abort(new LoadCancelledError(traceId))
-            }
-          }
-        },
-      }
+      return attachPendingHandle(traceId, p)
     },
     async refresh(traceId: string, session: t.ResolvedSession, signal?: AbortSignal): Promise<TraceRefreshResult> {
       const startedAt = Date.now()

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { applyTraceAppend } from '../trace/view-delta.ts'
-import { deferred, fixture, HOME, redact, u, zstdOf } from '../../test/support/store-fixture.ts'
-import { LoadCancelledError, SnapshotChangedError } from './trace-store.ts'
+import { LoadCancelledError, SnapshotChangedError } from '../src/store/trace-store.ts'
+import { applyTraceAppend } from '../src/trace/view-delta.ts'
+import { deferred, fixture, HOME, redact, u, zstdOf } from './support/store-fixture.ts'
 
 describe('TraceStore refresh, viewSince, and snapshot stamps', () => {
   it('emits append deltas, resets on alias shift/long rewrite, preserves cache on error/abort, and pins withEvents', async () => {

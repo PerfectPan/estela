@@ -61,7 +61,7 @@ The default locations and home overrides in [Supported agents](../guide/supporte
 
 ### MCP tools
 
-Covered: the ten tool names, their input schemas (property names, types, ranges, defaults, and that unknown properties are rejected), and their result fields (property names, types, and literal values), as listed in the [MCP tools reference](mcp-tools.md#inputs) and [Results](mcp-tools.md#results); the 40,000-character bound; the `@e<n>` / `@l<n>` id forms; and that results and errors are always redacted. Tests: `packages/server/src/agent-tools/agent-tools.test.ts` (schemas, error texts, result shapes, bounds, and truncation), `packages/server/test/agent-tools.test.ts` (tool list, schemas, walk, hostile session), `apps/e2e/src/mcp.smoke.ts` (S17, S18, S19, and the `--mcp` HTTP route on the installed tarball), `apps/cli/test/cli-smoke.test.ts` (S10, `mcp --no-index`).
+Covered: the ten tool names, their input schemas (property names, types, ranges, defaults, and that unknown properties are rejected), and their result fields (property names, types, and literal values), as listed in the [MCP tools reference](mcp-tools.md#inputs) and [Results](mcp-tools.md#results); the 40,000-character bound; the `@e<n>` / `@l<n>` id forms; and that results and errors are always redacted. Tests: `packages/server/test/agent-tools-handlers.test.ts` (schemas, error texts, result shapes, bounds, and truncation), `packages/server/test/agent-tools.test.ts` (tool list, schemas, walk, hostile session), `apps/e2e/src/mcp.smoke.ts` (S17, S18, S19, and the `--mcp` HTTP route on the installed tarball), `apps/cli/test/cli-smoke.test.ts` (S10, `mcp --no-index`).
 
 In `estela_get_event`, `event.original` and agent-specific extra properties inside `event.payload` come from the agent's log and are not covered. Error texts are for people: Estela's part starts with `estela_<tool>: <field>:` for an invalid input, and DevFrame adds its own prefix.
 
@@ -73,7 +73,7 @@ The HTTP route `/__estela/__mcp` exists only with `--mcp`, which needs a loopbac
 
 ### ATIF export
 
-The mapping in [Export formats](export-formats.md#atif), pinned to ATIF v1.8, including the `extra.estela` fields it names. Moving to another ATIF version is breaking. Tests: `packages/kernel/src/export/export.test.ts`, `apps/cli/src/export/write-export.test.ts` (A1, A2); `node scripts/validate-exports.mjs` runs Harbor's validator by hand.
+The mapping in [Export formats](export-formats.md#atif), pinned to ATIF v1.8, including the `extra.estela` fields it names. Moving to another ATIF version is breaking. Tests: `packages/kernel/test/export.test.ts`, `apps/cli/src/export/write-export.test.ts` (A1, A2); `node scripts/validate-exports.mjs` runs Harbor's validator by hand.
 
 ### List prices
 
@@ -91,11 +91,11 @@ The DeepSeek Harness plugin is published as `@rivus/dsh-estela` for the `web` pr
 
 Its version policy is the same 0.x policy as `@rivus/estela`: a breaking change to a covered surface ships in a minor release before 1.0 (and a major release from 1.0), and a fix ships in a patch release. Narrowing the `engines.dsh` range is breaking and ships in a minor release while on 0.x.
 
-Tests: `apps/dsh-plugin/src/host/host.test.ts` (redaction, always-redacted report export, owner-only access, failure modes, snapshot guarantees), `apps/dsh-plugin/test/worker.test.ts` (worker store and report build), and `apps/dsh-plugin/test/package-artifacts.test.ts` (manifest fields, `engines.dsh`, the report shell's CSP, the packed tarball, and bundle boundaries).
+Tests: `apps/dsh-plugin/test/host.test.ts` (redaction, always-redacted report export, owner-only access, failure modes, snapshot guarantees), `apps/dsh-plugin/test/worker.test.ts` (worker store and report build), and `apps/dsh-plugin/test/package-artifacts.test.ts` (manifest fields, `engines.dsh`, the report shell's CSP, the packed tarball, and bundle boundaries).
 
 ## Experimental
 
-- **OTLP export.** `export-otlp` pins the OpenTelemetry GenAI semantic conventions `gen-ai-dev/1.42.0-dev`, a development version with no release. Attribute names follow that version and will change when a released version is pinned, possibly in a minor release even after 1.0. The command and its options are covered; the span and attribute mapping is not. Tests: `packages/kernel/src/export/export.test.ts`.
+- **OTLP export.** `export-otlp` pins the OpenTelemetry GenAI semantic conventions `gen-ai-dev/1.42.0-dev`, a development version with no release. Attribute names follow that version and will change when a released version is pinned, possibly in a minor release even after 1.0. The command and its options are covered; the span and attribute mapping is not. Tests: `packages/kernel/test/export.test.ts`.
 
 ## Not covered
 

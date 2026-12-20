@@ -28,9 +28,10 @@ export interface DemoHome {
   counts: Record<'claude-code' | 'codex' | 'gemini-cli' | 'grok', number>
 }
 
-function specs(home: string) {
-  const work = (name: string) => `${home}/work/${name}`
-  const claude: ChatSpec[] = [
+type WorkDir = (name: string) => string
+
+function claudeSpecs(work: WorkDir): ChatSpec[] {
+  return [
     {
       id: '2b8f61d4-90a3-4c5e-8f17-c3d2a9e0b641',
       cwd: work('fieldnotes'),
@@ -84,7 +85,10 @@ function specs(home: string) {
       ],
     },
   ]
-  const codex: ChatSpec[] = [
+}
+
+function codexSpecs(work: WorkDir): ChatSpec[] {
+  return [
     {
       id: '019a7c2e-5b41-7d90-a3f6-2e8b1c4d5f60',
       cwd: work('fieldnotes'),
@@ -162,7 +166,10 @@ function specs(home: string) {
       ],
     },
   ]
-  const gemini: [ChatSpec, string][] = [
+}
+
+function geminiSpecs(work: WorkDir): [ChatSpec, string][] {
+  return [
     [
       {
         id: 'b71e3a90-4c2d-4e6f-8a15-d09c6f2e3b74',
@@ -218,7 +225,10 @@ function specs(home: string) {
       '5c2e81f4a9d03b7e',
     ],
   ]
-  const grok: ChatSpec[] = [
+}
+
+function grokSpecs(work: WorkDir): ChatSpec[] {
+  return [
     {
       id: 'grk-6d1f0a3e',
       cwd: work('weatherline'),
@@ -241,7 +251,11 @@ function specs(home: string) {
       ],
     },
   ]
-  return { claude, codex, gemini, grok }
+}
+
+function specs(home: string) {
+  const work: WorkDir = name => `${home}/work/${name}`
+  return { claude: claudeSpecs(work), codex: codexSpecs(work), gemini: geminiSpecs(work), grok: grokSpecs(work) }
 }
 
 export async function buildDemoHome(home: string): Promise<DemoHome> {

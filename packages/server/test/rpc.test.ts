@@ -5,10 +5,10 @@ import { CURRENT_TRACE_ID, TRACE_FOLLOW_CHANNEL, TraceStore } from '@rivus/estel
 import { createStreamSink } from 'devframe/utils/streaming-channel'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import * as z from 'zod/mini'
-import { traceOf, userEv } from '../../test/support/helpers.ts'
-import { createServerFunctions, SUBSCRIBE_GRACE_MS } from './index.ts'
-import { createFollowTrace, type FollowRpcContext, type TraceFollowSource } from './trace-follow.ts'
-import type { TraceRpcContext } from './trace-view.ts'
+import { createServerFunctions, SUBSCRIBE_GRACE_MS } from '../src/rpc/index.ts'
+import { createFollowTrace, type FollowRpcContext, type TraceFollowSource } from '../src/rpc/trace-follow.ts'
+import type { TraceRpcContext } from '../src/rpc/trace-view.ts'
+import { traceOf, userEv } from './support/helpers.ts'
 
 const SIZE = 1000
 const tick = () => new Promise<void>(r => setTimeout(r, 0))

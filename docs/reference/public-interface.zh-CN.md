@@ -1,6 +1,6 @@
 > 中文阅读版。以英文原文 docs/reference/public-interface.md 为准。
 
-<!-- source-blob: 228f350e7b1facb1e198228e6f47290619c5e867 -->
+<!-- source-blob: 0d5abb47d182986d28637ac4e328553aa264dafd -->
 
 # 公共接口与兼容性
 
@@ -65,7 +65,7 @@
 
 ### MCP 工具
 
-覆盖范围：十个工具名称、它们的输入 schema（属性名、类型、范围、默认值以及拒绝未知属性）以及它们的结果字段（属性名、类型和字面量取值），详见 [MCP 工具参考](mcp-tools.zh-CN.md#输入) 与[结果](mcp-tools.zh-CN.md#结果)；40,000 字符的上限；`@e<n>` / `@l<n>` 形式的 id；以及结果和错误始终脱敏。测试：`packages/server/src/agent-tools/agent-tools.test.ts`（schema、错误文本、结果结构、大小上限与截断）、`packages/server/test/agent-tools.test.ts`（工具列表、schema、遍历流程、恶意会话）、`apps/e2e/src/mcp.smoke.ts`（S17、S18、S19，以及在已安装 tarball 上测试 `--mcp` HTTP 路由）、`apps/cli/test/cli-smoke.test.ts`（S10、`mcp --no-index`）。
+覆盖范围：十个工具名称、它们的输入 schema（属性名、类型、范围、默认值以及拒绝未知属性）以及它们的结果字段（属性名、类型和字面量取值），详见 [MCP 工具参考](mcp-tools.zh-CN.md#输入) 与[结果](mcp-tools.zh-CN.md#结果)；40,000 字符的上限；`@e<n>` / `@l<n>` 形式的 id；以及结果和错误始终脱敏。测试：`packages/server/test/agent-tools-handlers.test.ts`（schema、错误文本、结果结构、大小上限与截断）、`packages/server/test/agent-tools.test.ts`（工具列表、schema、遍历流程、恶意会话）、`apps/e2e/src/mcp.smoke.ts`（S17、S18、S19，以及在已安装 tarball 上测试 `--mcp` HTTP 路由）、`apps/cli/test/cli-smoke.test.ts`（S10、`mcp --no-index`）。
 
 在 `estela_get_event` 中，`event.original` 以及 `event.payload` 中特定代理附带的额外属性直接来自代理日志，不在覆盖范围内。错误文本面向人工阅读：输入无效时 Estela 部分以 `estela_<tool>: <field>:` 开头，DevFrame 会添加其自身前缀。
 
@@ -77,7 +77,7 @@ HTTP 路由 `/__estela/__mcp` 仅在使用 `--mcp` 时存在（`--mcp` 要求回
 
 ### ATIF 导出
 
-[导出格式](export-formats.zh-CN.md#atif)中固定为 ATIF v1.8 的映射，包括其列出的 `extra.estela` 字段。切换到其他 ATIF 版本属于破坏性变更。测试：`packages/kernel/src/export/export.test.ts`、`apps/cli/src/export/write-export.test.ts`（A1、A2）；`node scripts/validate-exports.mjs` 可手动运行 Harbor 的校验器。
+[导出格式](export-formats.zh-CN.md#atif)中固定为 ATIF v1.8 的映射，包括其列出的 `extra.estela` 字段。切换到其他 ATIF 版本属于破坏性变更。测试：`packages/kernel/test/export.test.ts`、`apps/cli/src/export/write-export.test.ts`（A1、A2）；`node scripts/validate-exports.mjs` 可手动运行 Harbor 的校验器。
 
 ### 目录价
 
@@ -95,11 +95,11 @@ DeepSeek Harness 插件以 `@rivus/dsh-estela` 发布，支持 `web` profile（�
 
 其版本策略与 `@rivus/estela` 的 0.x 策略相同：在 1.0 之前，对已覆盖接口的破坏性变更随 minor 版本发布（从 1.0 起随 major 版本发布），问题修复随 patch 版本发布。收窄 `engines.dsh` 范围属于破坏性变更，在 0.x 期间随 minor 版本发布。
 
-测试：`apps/dsh-plugin/src/host/host.test.ts`（脱敏、始终脱敏的报告导出、仅限 owner 访问、失败模式、快照保障）、`apps/dsh-plugin/test/worker.test.ts`（工作线程存储与报告构建）以及 `apps/dsh-plugin/test/package-artifacts.test.ts`（清单字段、`engines.dsh`、报告外壳的 CSP、打包后的 tarball 与产物边界）。
+测试：`apps/dsh-plugin/test/host.test.ts`（脱敏、始终脱敏的报告导出、仅限 owner 访问、失败模式、快照保障）、`apps/dsh-plugin/test/worker.test.ts`（工作线程存储与报告构建）以及 `apps/dsh-plugin/test/package-artifacts.test.ts`（清单字段、`engines.dsh`、报告外壳的 CSP、打包后的 tarball 与产物边界）。
 
 ## 实验性内容
 
-- **OTLP 导出。**`export-otlp` 固定使用 OpenTelemetry GenAI 语义约定 `gen-ai-dev/1.42.0-dev`，这是一个尚未发布的开发版本。属性名称遵循该版本，当未来固定到正式发布版本时将会变化，即使在 1.0 之后也可能在 minor 版本中调整。命令及其选项在覆盖范围内；span 与属性映射不在覆盖范围内。测试：`packages/kernel/src/export/export.test.ts`。
+- **OTLP 导出。**`export-otlp` 固定使用 OpenTelemetry GenAI 语义约定 `gen-ai-dev/1.42.0-dev`，这是一个尚未发布的开发版本。属性名称遵循该版本，当未来固定到正式发布版本时将会变化，即使在 1.0 之后也可能在 minor 版本中调整。命令及其选项在覆盖范围内；span 与属性映射不在覆盖范围内。测试：`packages/kernel/test/export.test.ts`。
 
 ## 不在覆盖范围内
 

@@ -1,7 +1,7 @@
 import type { SessionSummary, TranscriptEventKind } from '@rivus/agent-kit/transcript'
 import type { SessionContentHit, TraceFollowEvent, TraceViewAppend, TraceViewResult } from '@rivus/estela-core'
 import type { Trace, TraceEvent, TraceEventPayloads } from '@rivus/estela-kernel'
-import type { LedgerView } from '@/workspace/model/ledger-model.ts'
+import type { LedgerView } from '@/workspace/model/ledger-view.ts'
 import type { SessionDriver } from '@/workspace/model/load-session.ts'
 
 type EvIn = Partial<Omit<TraceEvent, 'kind' | 'payload'>> & { id: string } & {
@@ -62,7 +62,7 @@ export const fullView = (
   id = 'r',
   rev?: number,
   summary: SessionSummary = { turns: 1 },
-): TraceViewResult => ({ ...fHead, traceId: id, trace: t, summary, ...(rev !== undefined ? { revision: rev } : {}) })
+): TraceViewResult => ({ ...fHead, traceId: id, trace: t, summary, revision: rev })
 
 const aHead = { kind: 'append' as const, bytes: 120 }
 export const appendOf = (

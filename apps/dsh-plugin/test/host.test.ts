@@ -5,9 +5,9 @@ import { REPORT_DATA_PLACEHOLDER, REPORT_ELEMENT_ID } from '@rivus/estela-core'
 import { createEstelaCore, type EstelaCore } from '@rivus/estela-server/core'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import * as z from 'zod/mini'
-import { CHANNEL } from '../contract/channel.ts'
-import { decodeEventDetail, decodeTraceView } from '../contract/view-codec.ts'
-import { apply, inject, name } from './index.ts'
+import { CHANNEL } from '../src/contract/channel.ts'
+import { decodeEventDetail, decodeTraceView } from '../src/contract/view-codec.ts'
+import { apply, inject, name } from '../src/host/index.ts'
 import {
   resolveConnectionRpc,
   type HostConnection,
@@ -15,9 +15,9 @@ import {
   type HostPeer,
   type HostSessionPersistence,
   type RpcHandler,
-} from './rpc.ts'
-import { createSessionRegistry, FIXED_FAILURE_MESSAGE } from './sessions.ts'
-import * as H from '../../test/host-harness.ts'
+} from '../src/host/rpc.ts'
+import { createSessionRegistry, FIXED_FAILURE_MESSAGE } from '../src/host/sessions.ts'
+import * as H from './host-harness.ts'
 
 const FAKE_USER = 'fake-dsh-user-alice'
 const SECRET = 'sk-abcdefghijklmnop'

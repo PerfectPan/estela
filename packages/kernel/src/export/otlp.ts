@@ -81,6 +81,32 @@ function genAiMessage(e: TraceEvent): Msg | undefined {
   }
 }
 
+function collectOutputMessages(laneEvents: readonly TraceEvent[], req: EventOf<'request'>): Msg[] {
+  if (req.requestId === undefined) {
+    return []
+  }
+  const output: Msg[] = []
+  for (const item of laneEvents) {
+    if (item.id === req.id || item.requestId !== req.requestId || !OUTPUT_KINDS.has(item.kind)) {
+      continue
+    }
+    if (item.kind === 'tool_call') {
+      const last = output.at(-1)
+      if (last?.role === 'assistant') {
+        last.parts.push(callPart(item))
+      } else {
+        output.push({ role: 'assistant', parts: [callPart(item)] })
+      }
+      continue
+    }
+    const msg = genAiMessage(item)
+    if (msg?.parts.length) {
+      output.push(msg)
+    }
+  }
+  return output
+}
+
 export function toOtlp(trace: Trace): OtlpExportTraceRequest {
   const [mainId, keyBase] = [mainAgentId(trace), `${trace.agent}\0${trace.session.id}`]
   const [traceId, byId, pairs] = [hex(keyBase, 4), new Map(trace.events.map(e => [e.id, e])), pairToolResults(trace)]
@@ -180,27 +206,7 @@ export function toOtlp(trace: Trace): OtlpExportTraceRequest {
             item && (e.requestId === undefined || item.requestId !== e.requestId) ? genAiMessage(item) : undefined
           return msg ? [msg] : []
         })
-        const output: Msg[] = []
-        if (e.requestId !== undefined) {
-          for (const item of laneEvents) {
-            if (item.id === e.id || item.requestId !== e.requestId || !OUTPUT_KINDS.has(item.kind)) {
-              continue
-            }
-            if (item.kind === 'tool_call') {
-              const last = output.at(-1)
-              if (last?.role === 'assistant') {
-                last.parts.push(callPart(item))
-              } else {
-                output.push({ role: 'assistant', parts: [callPart(item)] })
-              }
-            } else {
-              const msg = genAiMessage(item)
-              if (msg?.parts.length) {
-                output.push(msg)
-              }
-            }
-          }
-        }
+        const output = collectOutputMessages(laneEvents, e)
         const findSlot = (n: 'system' | 'tools') => surface.slots.find((s): s is PromptSlot => s.name === n)
         const sys = slotVal(
           findSlot('system'),

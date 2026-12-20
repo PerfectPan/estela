@@ -1,11 +1,17 @@
 import type { Trace, TraceEvent } from '@rivus/estela-kernel'
 import { createRoot, createSignal } from 'solid-js'
 import { describe, expect, it } from 'vite-plus/test'
-import * as f from '../../../test/support/fixtures.ts'
-import * as lm from './ledger-model.ts'
-import type { LoadedSession } from './load-session.ts'
-import * as tm from './timeline-model.ts'
-import { compareChoices, compareTarget, createWorkspaceState, type WorkspaceState } from './workspace-state.ts'
+import * as lm from '../src/workspace/model/ledger-model.ts'
+import * as lv from '../src/workspace/model/ledger-view.ts'
+import type { LoadedSession } from '../src/workspace/model/load-session.ts'
+import * as tm from '../src/workspace/model/timeline-model.ts'
+import {
+  compareChoices,
+  compareTarget,
+  createWorkspaceState,
+  type WorkspaceState,
+} from '../src/workspace/model/workspace-state.ts'
+import * as f from './support/fixtures.ts'
 
 const sess = (trace = f.sample()): LoadedSession => ({ traceId: 't', trace, summary: {}, event: f.noEv })
 function withState(run: (s: WorkspaceState, set: (next: LoadedSession) => void) => void): void {
@@ -18,8 +24,8 @@ function withState(run: (s: WorkspaceState, set: (next: LoadedSession) => void) 
     }
   })
 }
-const flat = (m: lm.LedgerModel, p?: Partial<lm.LedgerView>, lanes = false) =>
-  (lanes ? lm.flattenLanes : lm.flattenLedger)(m, f.view(p))
+const flat = (m: lm.LedgerModel, p?: Partial<lv.LedgerView>, lanes = false) =>
+  (lanes ? lv.flattenLanes : lv.flattenLedger)(m, f.view(p))
     .map(r => r.key)
     .join(',')
 const modelOf = (events: TraceEvent[]) => lm.buildLedgerModel({ ...f.sample(), events })
@@ -69,28 +75,28 @@ describe('workspace model', () => {
       ])
       expect([flat(rm), flat(rm, { filter: 'failures' })]).toEqual(['t0,e:out,e:same', 't0,e:out'])
 
-      const open = lm.flattenLedger(m, f.view())
+      const open = lv.flattenLedger(m, f.view())
       expect(open.map(r => r.size).join(',')).toBe('40,36,36,36,30,36,44,40,36,36')
       expect(flat(m, { collapsed: new Set(['t0']) })).toBe('t0,t1,e:p2,e:r2')
-      const exp = lm.flattenLedger(m, f.view({ expanded: new Set(['s:t0:sub', 'h:h1']) }))
+      const exp = lv.flattenLedger(m, f.view({ expanded: new Set(['s:t0:sub', 'h:h1']) }))
       expect(exp.find(r => r.key === 'e:h2')).toMatchObject({ type: 'entry', depth: 1 })
       expect(exp.find(r => r.key === 'e:s1')).toMatchObject({ type: 'entry', lane: true })
       expect(flat(m, { filter: 'failures' })).toBe('t0,e:c1')
       expect(flat(m, { filter: 'requests' })).toBe('t0,e:r1,s:t0:sub,e:s1,t1,e:r2')
       expect(flat(m, { range: { from: 11_000, to: 12_000 } })).toBe('t1,e:p2,e:r2')
 
-      const laneRows = lm.flattenLanes(m, f.view())
+      const laneRows = lv.flattenLanes(m, f.view())
       expect(laneRows.filter(r => r.type === 'lane').map(l => `${l.laneId}:${l.requests}`)).toEqual(['main:2', 'sub:1'])
       expect(flat(m, { collapsed: new Set(['l:main']) }, true)).toBe('l:main,l:sub,e:s1,e:s2')
       expect(flat(m, { filter: 'requests' }, true)).toBe('l:main,e:r1,e:r2,l:sub,e:s1')
       expect(flat(m, { range: { from: 0, to: 2000 } }, true)).toBe('l:main,e:p1,e:r1,e:c1')
-      expect([lm.moveSelection(0, -1, 1), lm.moveSelection(5, -1, -1), lm.moveSelection(5, 4, 1)]).toEqual([-1, 4, 4])
+      expect([lv.moveSelection(0, -1, 1), lv.moveSelection(5, -1, -1), lv.moveSelection(5, 4, 1)]).toEqual([-1, 4, 4])
 
-      const colL = lm.flattenLanes(m, f.view({ collapsed: new Set(['l:main']) }))
-      const reqs = lm.flattenLedger(m, f.view({ filter: 'requests' }))
-      expect([lm.anchorIndex(colL, m, 'e:p1'), lm.anchorIndex(colL, m, 'e:s1')]).toEqual([0, 2])
-      expect([reqs[lm.anchorIndex(reqs, m, 'e:p2')]!.key, lm.anchorIndex(reqs, m, undefined)]).toEqual(['t1', -1])
-      expect([lm.countEvents(f.sample()), lm.countEvents(f.sample(), { from: 0, to: 2000 })]).toEqual([13, 3])
+      const colL = lv.flattenLanes(m, f.view({ collapsed: new Set(['l:main']) }))
+      const reqs = lv.flattenLedger(m, f.view({ filter: 'requests' }))
+      expect([lv.anchorIndex(colL, m, 'e:p1'), lv.anchorIndex(colL, m, 'e:s1')]).toEqual([0, 2])
+      expect([reqs[lv.anchorIndex(reqs, m, 'e:p2')]!.key, lv.anchorIndex(reqs, m, undefined)]).toEqual(['t1', -1])
+      expect([lv.countEvents(f.sample()), lv.countEvents(f.sample(), { from: 0, to: 2000 })]).toEqual([13, 3])
 
       const fs = f.sample()
       fs.events = fs.events.filter(i => i.id !== 's1')
@@ -111,7 +117,7 @@ describe('workspace model', () => {
         f.event({ id: `n-${i}`, kind: i === 0 ? 'user' : 'assistant', payload: { text: 'm' } }),
       )
       const bm = lm.buildLedgerModel({ ...f.sample(), agents: [{ id: 'main' }], events: evs })
-      expect([lm.flattenLedger(bm, f.view()).length, lm.flattenLanes(bm, f.view()).length]).toEqual([
+      expect([lv.flattenLedger(bm, f.view()).length, lv.flattenLanes(bm, f.view()).length]).toEqual([
         count + 1,
         count + 1,
       ])

@@ -2,8 +2,8 @@ import type { SessionCatalog } from '@rivus/estela-server'
 import { homedir as homeDir } from 'node:os'
 import process from 'node:process'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
-import { CliError, failureReport } from '../failure.ts'
-import { runDev, type DevInput } from './dev.ts'
+import { runDev, type DevInput } from '../src/entry/commands/dev.ts'
+import { CliError, failureReport } from '../src/entry/failure.ts'
 
 type Catalog = Pick<
   SessionCatalog,
@@ -11,7 +11,7 @@ type Catalog = Pick<
 >
 let server: { catalog: Catalog; close: () => void } | undefined
 
-vi.mock('../../server.ts', () => ({
+vi.mock('../src/server.ts', () => ({
   createEstelaServer: () => {
     if (!server) {
       throw new Error('no server prepared')

@@ -1,9 +1,10 @@
 import { createPricing } from '@rivus/agent-kit/cost'
 import type { TranscriptEventKind } from '@rivus/agent-kit/transcript'
 import { describe, expect, it } from 'vite-plus/test'
-import type { EventOf, Trace, TraceEvent, TraceEventPayloads } from '../schema/index.ts'
-import { toAtif } from './atif.ts'
-import { toOtlp, type OtlpSpan } from './otlp.ts'
+import type { EventOf, Trace, TraceEvent, TraceEventPayloads } from '../src/schema/index.ts'
+import { compact } from '../src/utils.ts'
+import { toAtif } from '../src/export/atif.ts'
+import { toOtlp, type OtlpSpan } from '../src/export/otlp.ts'
 
 type Body = { [K in TranscriptEventKind]: { kind: K; payload: TraceEventPayloads[K] } }[TranscriptEventKind]
 type Ex = Partial<Omit<TraceEvent, 'id' | 'seq' | 'kind' | 'payload' | 'source'>>
@@ -21,7 +22,7 @@ const u = (id: string, text: string, p?: TraceEventPayloads['user'], ex?: Ex) =>
   ev(id, { kind: 'user', payload: { text, ...p } }, ex)
 const asst = (id: string, text: string, ex?: Ex) => ev(id, { kind: 'assistant', payload: { text } }, ex)
 const tc = (id: string, callId: string, name: string, args?: unknown, ex?: Ex) =>
-  ev(id, { kind: 'tool_call', payload: { callId, name, ...(args === undefined ? {} : { args }) } }, ex)
+  ev(id, { kind: 'tool_call', payload: compact({ callId, name, args }) }, ex)
 const tr = (id: string, callId: string, output: string, p?: Partial<TraceEventPayloads['tool_result']>, ex?: Ex) =>
   ev(id, { kind: 'tool_result', payload: { callId, output, ...p } }, ex)
 const req = (id: string, requestId: string, payload: EventOf<'request'>['payload'] = {}, ex?: Ex) =>

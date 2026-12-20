@@ -147,7 +147,7 @@ export function createTraceFunctions(store: TraceStore) {
     setup: (ctx: TraceRpcContext) => ({
       handler: async (input: { traceId: string; id: string; revision?: number }): Promise<EventDetail> => {
         const { traceId, id, revision } = parseInput(eventInput, input)
-        return store.event(traceId, id, { owner: ownerOf(ctx), ...(revision === undefined ? {} : { revision }) })
+        return store.event(traceId, id, { owner: ownerOf(ctx), revision })
       },
     }),
   })

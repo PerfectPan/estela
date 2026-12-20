@@ -36,7 +36,7 @@ Once the new `@rivus/agent-kit` version is published to npm, adopt it in Estela 
 ### Bump the kit dependency
 
 1. Update `'@rivus/agent-kit'` in `pnpm-workspace.yaml` and run `pnpm install` to refresh `pnpm-lock.yaml`. Because `@rivus/agent-kit` is in `minimumReleaseAgeExclude`, it installs right after npm publication.
-2. If the kit release changed any `TranscriptEvent` payload shape or added a field Estela reads, update `packages/kernel/src/schema/types.ts` and `packages/kernel/src/schema/payloads.test.ts` in the same PR.
+2. If the kit release changed any `TranscriptEvent` payload shape or added a field Estela reads, update `packages/kernel/src/schema/types.ts` and `packages/kernel/src/schema/types.test.ts` in the same PR.
 
 ### Wire server adapter metadata
 

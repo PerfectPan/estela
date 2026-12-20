@@ -104,10 +104,9 @@ export function createWorkerPluginStore(options: {
     if (worker) {
       return worker
     }
-    const workerData: P.WorkerBootstrap = {
-      marker: P.WORKER_MARKER,
-      redacts: options.redacts,
-      ...(options.home === undefined ? {} : { home: options.home }),
+    const workerData: P.WorkerBootstrap = { marker: P.WORKER_MARKER, redacts: options.redacts }
+    if (options.home !== undefined) {
+      workerData.home = options.home
     }
     const created = new Worker(new URL(options.entryUrl), { workerData })
     worker = created

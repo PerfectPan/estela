@@ -37,16 +37,7 @@ const S = {
   notice: 'm-0 rounded-md border border-input px-2.5 py-1.5 text-[12px] text-muted-foreground',
 } as const
 
-export function Inspector(props: { state: WorkspaceState; start: number; embedded?: boolean }) {
-  const s = props.state
-  const tab = s.tab
-  const [visited, setVisited] = createSignal<ReadonlySet<InspectorTab>>(new Set([tab()]))
-  createEffect(() => {
-    if (!visited().has(tab())) {
-      setVisited(new Set([...visited(), tab()]))
-    }
-  })
-
+function createInspectorFetcher(s: WorkspaceState) {
   let [cacheTraceId, cacheGen] = [s.session().traceId, s.session().resetGen ?? 0]
   const makeCache = () =>
     createEventCache<SessionEvent, FetchSpec>(
@@ -74,6 +65,144 @@ export function Inspector(props: { state: WorkspaceState; start: number; embedde
     const { line, offset, length } = cur.source
     return { id, key: JSON.stringify([id, sess.traceId, g, file, line, offset, length, isShortened(cur) ? 1 : 0]) }
   }
+  return { fetchEvent, specOf }
+}
+
+function inspectorMeta(
+  s: WorkspaceState,
+  primaryId: string | undefined,
+  resultId: string | undefined,
+  reqCost: ReturnType<WorkspaceState['cost']>['requests'] extends ReadonlyMap<string, infer C> ? C | undefined : never,
+  start: number,
+): string[] {
+  const m = s.model()
+  const e = m.byId.get(primaryId ?? '')
+  if (!e) {
+    return []
+  }
+  const req = m.requests.get(e.id)?.entry
+  if (req) {
+    const fin = e.kind === 'request' ? e.payload.finishReason : undefined
+    return [
+      req.model ?? '',
+      req.inputTokens !== undefined ? t('inspector.inTokens', { value: fmt.formatTokens(req.inputTokens) }) : '',
+      req.outputTokens !== undefined ? t('inspector.outTokens', { value: fmt.formatTokens(req.outputTokens) }) : '',
+      req.durationMs !== undefined ? dur(req.durationMs) : '',
+      req.tokensPerSecond !== undefined ? tps(req.tokensPerSecond) : '',
+      fin ? t('common.finishReason', { reason: fin }) : '',
+      reqCost?.kind === 'priced' ? requestCostText(reqCost) : '',
+    ].filter(Boolean)
+  }
+  const at = fmt.elapsedFrom(e.ts, start)
+  if (e.kind === 'tool_call') {
+    const code = exitCode(m.byId.get(resultId ?? ''))
+    return [toolName(e), code !== undefined ? t('ledger.exit', { code }) : '', at].filter(Boolean)
+  }
+  return [at].filter(Boolean)
+}
+
+function RawRecordsBody(props: {
+  state: 'unresolved' | 'pending' | 'ready' | 'refreshing' | 'errored'
+  error: unknown
+  events: SessionEvent[] | undefined
+  srcOf: (e: SessionEvent) => string
+}) {
+  return (
+    <>
+      {props.state === 'errored' ? (
+        <TextView text={t('inspector.rawUnavailable', { reason: messageOf(props.error) })} />
+      ) : props.state === 'ready' ? (
+        <div class="flex flex-col gap-4">
+          <For each={props.events}>
+            {e => {
+              const shown = rawView(e)
+              return (
+                <div class="flex flex-col gap-1.5">
+                  <span class="font-mono text-[11px] break-all text-subtle">{`${t('inspector.source')} ${props.srcOf(e)}`}</span>
+                  <TextView text={shown.text} muted={shown.muted} />
+                </div>
+              )
+            }}
+          </For>
+        </div>
+      ) : (
+        <TextView text={t('inspector.rawLoading')} muted />
+      )}
+    </>
+  )
+}
+
+function InspectorHeader(props: {
+  entry: Entry
+  title: string
+  meta: readonly string[]
+  costLine: readonly string[] | undefined
+  costVersion: string
+  tab: InspectorTab
+  tablistRef: (el: HTMLDivElement) => void
+  onTabKey: (e: KeyboardEvent) => void
+  onSelectTab: (id: InspectorTab) => void
+  onClose: () => void
+}) {
+  return (
+    <div class="flex flex-col gap-3 px-[22px] pt-[18px]">
+      <div class="flex items-center justify-between gap-3">
+        <div class="flex min-w-0 items-center gap-[9px]">
+          <KindSquare kind={entryKind(props.entry)} size="title" />
+          <h2 class="m-0 truncate text-[16px] font-semibold tracking-[-0.01em]">{props.title}</h2>
+        </div>
+        <Btn class={S.close} aria-label={t('inspector.close')} onClick={props.onClose}>
+          <Icon name="close" size={16} />
+        </Btn>
+      </div>
+      {props.meta.length > 0 && (
+        <div class={S.meta}>
+          <For each={props.meta}>{item => <span>{item}</span>}</For>
+        </div>
+      )}
+      {props.costLine && (
+        <p class={S.cost} title={costBasisText(props.costVersion)} data-testid="request-cost">
+          <For each={props.costLine}>{item => <span class="whitespace-nowrap">{item}</span>}</For>
+        </p>
+      )}
+      <div
+        ref={props.tablistRef}
+        class="flex gap-[18px] border-b border-border text-[13px]"
+        role="tablist"
+        aria-label={t('inspector.label')}
+        onKeyDown={props.onTabKey}
+      >
+        <For each={INSPECTOR_TABS}>
+          {id => (
+            <Btn
+              role="tab"
+              id={tabId(id)}
+              aria-controls={panelId(id)}
+              aria-selected={props.tab === id}
+              tabindex={props.tab === id ? 0 : -1}
+              class={fmt.cx('pt-2 pb-2.5 whitespace-nowrap', props.tab === id ? S.tabOn : S.tabOff)}
+              onClick={() => props.onSelectTab(id)}
+            >
+              {t(`inspector.${id}`)}
+            </Btn>
+          )}
+        </For>
+      </div>
+    </div>
+  )
+}
+
+export function Inspector(props: { state: WorkspaceState; start: number; embedded?: boolean }) {
+  const s = props.state
+  const tab = s.tab
+  const [visited, setVisited] = createSignal<ReadonlySet<InspectorTab>>(new Set([tab()]))
+  createEffect(() => {
+    if (!visited().has(tab())) {
+      setVisited(new Set([...visited(), tab()]))
+    }
+  })
+
+  const { fetchEvent, specOf } = createInspectorFetcher(s)
 
   const tablist = fmt.elRef<HTMLDivElement>()
   const scroller = fmt.elRef<HTMLDivElement>()
@@ -172,32 +301,7 @@ export function Inspector(props: { state: WorkspaceState; start: number; embedde
         ]
       : undefined
   })
-  const meta = createMemo((): string[] => {
-    const m = s.model()
-    const e = m.byId.get(primaryId() ?? '')
-    if (!e) {
-      return []
-    }
-    const req = m.requests.get(e.id)?.entry
-    if (req) {
-      const fin = e.kind === 'request' ? e.payload.finishReason : undefined
-      return [
-        req.model ?? '',
-        req.inputTokens !== undefined ? t('inspector.inTokens', { value: fmt.formatTokens(req.inputTokens) }) : '',
-        req.outputTokens !== undefined ? t('inspector.outTokens', { value: fmt.formatTokens(req.outputTokens) }) : '',
-        req.durationMs !== undefined ? dur(req.durationMs) : '',
-        req.tokensPerSecond !== undefined ? tps(req.tokensPerSecond) : '',
-        fin ? t('common.finishReason', { reason: fin }) : '',
-        reqCost()?.kind === 'priced' ? requestCostText(reqCost()!) : '',
-      ].filter(Boolean)
-    }
-    const at = fmt.elapsedFrom(e.ts, props.start)
-    if (e.kind === 'tool_call') {
-      const code = exitCode(m.byId.get(resultId() ?? ''))
-      return [toolName(e), code !== undefined ? t('ledger.exit', { code }) : '', at].filter(Boolean)
-    }
-    return [at].filter(Boolean)
-  })
+  const meta = createMemo(() => inspectorMeta(s, primaryId(), resultId(), reqCost(), props.start))
   const notice = () =>
     !shortenedIds().length
       ? undefined
@@ -229,50 +333,18 @@ export function Inspector(props: { state: WorkspaceState; start: number; embedde
       <Show when={entry()} fallback={<p class="m-0 px-[22px] py-5 text-[13px] text-subtle">{t('inspector.empty')}</p>}>
         {cur => (
           <>
-            <div class="flex flex-col gap-3 px-[22px] pt-[18px]">
-              <div class="flex items-center justify-between gap-3">
-                <div class="flex min-w-0 items-center gap-[9px]">
-                  <KindSquare kind={entryKind(cur())} size="title" />
-                  <h2 class="m-0 truncate text-[16px] font-semibold tracking-[-0.01em]">{title()}</h2>
-                </div>
-                <Btn class={S.close} aria-label={t('inspector.close')} onClick={() => s.select(undefined)}>
-                  <Icon name="close" size={16} />
-                </Btn>
-              </div>
-              {meta().length > 0 && (
-                <div class={S.meta}>
-                  <For each={meta()}>{item => <span>{item}</span>}</For>
-                </div>
-              )}
-              {costLine() && (
-                <p class={S.cost} title={costBasisText(s.cost().version)} data-testid="request-cost">
-                  <For each={costLine()}>{item => <span class="whitespace-nowrap">{item}</span>}</For>
-                </p>
-              )}
-              <div
-                ref={tablist.set}
-                class="flex gap-[18px] border-b border-border text-[13px]"
-                role="tablist"
-                aria-label={t('inspector.label')}
-                onKeyDown={onTabKey}
-              >
-                <For each={INSPECTOR_TABS}>
-                  {id => (
-                    <Btn
-                      role="tab"
-                      id={tabId(id)}
-                      aria-controls={panelId(id)}
-                      aria-selected={tab() === id}
-                      tabindex={tab() === id ? 0 : -1}
-                      class={fmt.cx('pt-2 pb-2.5 whitespace-nowrap', tab() === id ? S.tabOn : S.tabOff)}
-                      onClick={() => s.setTab(id)}
-                    >
-                      {t(`inspector.${id}`)}
-                    </Btn>
-                  )}
-                </For>
-              </div>
-            </div>
+            <InspectorHeader
+              entry={cur()}
+              title={title()}
+              meta={meta()}
+              costLine={costLine()}
+              costVersion={s.cost().version}
+              tab={tab()}
+              tablistRef={tablist.set}
+              onTabKey={onTabKey}
+              onSelectTab={s.setTab}
+              onClose={() => s.select(undefined)}
+            />
             <div ref={scroller.set} class={scrollCls()}>
               {panel('input', () => (
                 <>
@@ -296,27 +368,14 @@ export function Inspector(props: { state: WorkspaceState; start: number; embedde
                   {id => <ContextCompare state={s} eventId={id} />}
                 </Show>
               ))}
-              {panel('raw', () =>
-                raw.state === 'errored' ? (
-                  <TextView text={t('inspector.rawUnavailable', { reason: messageOf(raw.error) })} />
-                ) : raw.state === 'ready' ? (
-                  <div class="flex flex-col gap-4">
-                    <For each={raw()}>
-                      {e => {
-                        const shown = rawView(e)
-                        return (
-                          <div class="flex flex-col gap-1.5">
-                            <span class="font-mono text-[11px] break-all text-subtle">{`${t('inspector.source')} ${srcOf(e)}`}</span>
-                            <TextView text={shown.text} muted={shown.muted} />
-                          </div>
-                        )
-                      }}
-                    </For>
-                  </div>
-                ) : (
-                  <TextView text={t('inspector.rawLoading')} muted />
-                ),
-              )}
+              {panel('raw', () => (
+                <RawRecordsBody
+                  state={raw.state}
+                  error={raw.error}
+                  events={raw.state === 'ready' ? raw() : undefined}
+                  srcOf={srcOf}
+                />
+              ))}
             </div>
           </>
         )}

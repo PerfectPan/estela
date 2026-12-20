@@ -1,9 +1,9 @@
 import type { CostTotal, RequestCost, TraceEvent } from '@rivus/estela-kernel'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { applyLocale } from '@/i18n/locale.ts'
-import * as cost from './cost-text.ts'
-import { escapeBidi, exitCode, isShortened, previewText, rowText, toolTarget } from './event-text.ts'
-import * as fmt from './format.ts'
+import * as cost from '../src/lib/cost-text.ts'
+import { escapeBidi, exitCode, isShortened, previewText, rowText, toolTarget } from '../src/lib/event-text.ts'
+import * as fmt from '../src/lib/format.ts'
 
 const now = new Date(2026, 8, 23, 12, 0).getTime()
 const at = (d: number, h: number, m = 0) => new Date(2026, 8, d, h, m).getTime()
