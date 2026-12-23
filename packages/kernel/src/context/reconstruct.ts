@@ -40,25 +40,11 @@ const promptSlot = (name: PromptSlot['name'], recorded: boolean, snap?: TraceEve
       ? { name, status: empty ? 'empty' : 'present', recordedBy: snap.id }
       : { name, status: empty ? 'empty' : 'present' }
 
-export function reconstruct(trace: Trace, eventId: string): ReconstructResult {
-  const index = trace.events.findIndex(e => e.id === eventId)
-  if (index < 0) {
-    return { eventId, completeness: 'unavailable', unavailable: ['event'] }
-  }
-  const [mainId, target] = [mainAgentId(trace), trace.events[index]!]
-  const lane = laneOf(target, mainId)
-  const prefix = trace.events.slice(0, index + 1).filter(e => laneOf(e, mainId) === lane)
-  const hidden = shadowedIn(prefix)
-  const visible = prefix.filter(e => !hidden.has(e.id))
-
-  const snaps = trace.events.map(promptSnapshot).filter(s => s !== undefined)
-  const sysSnap = snaps.some(snapshotHasSystemPrompt) ? latestSnapshot(prefix, snapshotHasSystemPrompt) : null
-  const toolsSnap = snaps.some(snapshotHasTools) ? latestSnapshot(prefix, snapshotHasTools) : null
-  const tools = trace.session.tools
-  const sysRec =
-    trace.capabilities.includes('systemPrompt')
-    && Boolean(lane === mainId ? trace.session.systemPrompt : trace.agents.find(a => a.id === lane)?.systemPrompt)
-
+function partitionMessages(
+  prefix: readonly TraceEvent[],
+  visible: readonly TraceEvent[],
+  isMain: boolean,
+): { summary: string[]; messages: string[]; current: string[] } {
   const summaries = new Set<string>()
   for (const e of prefix) {
     if (e.kind === 'compaction') {
@@ -70,7 +56,7 @@ export function reconstruct(trace: Trace, eventId: string): ReconstructResult {
       summaries.add(e.id)
     }
   }
-  let start = lane === mainId ? -1 : 0
+  let start = isMain ? -1 : 0
   for (let i = visible.length - 1; i >= 0; i--) {
     if (isPrompt(visible[i]!)) {
       start = recordUserStart(visible, i)
@@ -85,8 +71,26 @@ export function reconstruct(trace: Trace, eventId: string): ReconstructResult {
       ;(start >= 0 && pos >= start ? current : messages).push(e.id)
     }
   })
+  return { summary, messages, current }
+}
 
-  const slots: ContextSlot[] = [
+function buildSlots(
+  trace: Trace,
+  mainId: string,
+  lane: string,
+  prefix: readonly TraceEvent[],
+  visible: readonly TraceEvent[],
+): ContextSlot[] {
+  const snaps = trace.events.map(promptSnapshot).filter(s => s !== undefined)
+  const sysSnap = snaps.some(snapshotHasSystemPrompt) ? latestSnapshot(prefix, snapshotHasSystemPrompt) : null
+  const toolsSnap = snaps.some(snapshotHasTools) ? latestSnapshot(prefix, snapshotHasTools) : null
+  const tools = trace.session.tools
+  const sysRec =
+    trace.capabilities.includes('systemPrompt')
+    && Boolean(lane === mainId ? trace.session.systemPrompt : trace.agents.find(a => a.id === lane)?.systemPrompt)
+  const { summary, messages, current } = partitionMessages(prefix, visible, lane === mainId)
+
+  return [
     sysSnap === null ? promptSlot('system', sysRec) : promptSlot('system', sysSnap !== undefined, sysSnap),
     toolsSnap === null
       ? promptSlot('tools', tools != null, undefined, Array.isArray(tools) && tools.length === 0)
@@ -104,7 +108,12 @@ export function reconstruct(trace: Trace, eventId: string): ReconstructResult {
     eventSlot('messages', true, messages),
     eventSlot('currentTurn', true, current),
   ]
+}
 
+function collectTokens(trace: Trace, index: number, mainId: string, lane: string, target: TraceEvent): ContextTokens[] {
+  if (target.kind !== 'request') {
+    return []
+  }
   let comp: EventOf<'compaction'> | undefined
   for (let i = index - 1; i >= 0; i--) {
     const e = trace.events[i]!
@@ -114,19 +123,32 @@ export function reconstruct(trace: Trace, eventId: string): ReconstructResult {
     }
   }
   const tokens: ContextTokens[] = []
-  if (target.kind === 'request') {
-    const { inputTokens } = requestUsage(target)
-    if (inputTokens !== undefined) {
-      tokens.push({ slots: [...ALL_SLOTS], tokens: inputTokens, from: 'request.inputTokens' })
-    }
-    if (comp?.payload.postTokens !== undefined) {
-      tokens.push({
-        slots: ['system', 'tools', 'summary', 'messages'],
-        tokens: comp.payload.postTokens,
-        from: 'compaction.postTokens',
-      })
-    }
+  const { inputTokens } = requestUsage(target)
+  if (inputTokens !== undefined) {
+    tokens.push({ slots: [...ALL_SLOTS], tokens: inputTokens, from: 'request.inputTokens' })
   }
+  if (comp?.payload.postTokens !== undefined) {
+    tokens.push({
+      slots: ['system', 'tools', 'summary', 'messages'],
+      tokens: comp.payload.postTokens,
+      from: 'compaction.postTokens',
+    })
+  }
+  return tokens
+}
+
+export function reconstruct(trace: Trace, eventId: string): ReconstructResult {
+  const index = trace.events.findIndex(e => e.id === eventId)
+  if (index < 0) {
+    return { eventId, completeness: 'unavailable', unavailable: ['event'] }
+  }
+  const [mainId, target] = [mainAgentId(trace), trace.events[index]!]
+  const lane = laneOf(target, mainId)
+  const prefix = trace.events.slice(0, index + 1).filter(e => laneOf(e, mainId) === lane)
+  const hidden = shadowedIn(prefix)
+  const visible = prefix.filter(e => !hidden.has(e.id))
+  const slots = buildSlots(trace, mainId, lane, prefix, visible)
+  const tokens = collectTokens(trace, index, mainId, lane, target)
   const unavailable = slots.filter(s => s.status === 'unavailable').map(s => s.name)
   return {
     eventId,

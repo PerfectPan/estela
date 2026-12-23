@@ -147,40 +147,53 @@ export function createSessionRegistry(deps: {
     }
   }
 
+  const abortedOrClosed = (signal?: AbortSignal) =>
+    isClosed() ? closedErr() : signal?.aborted ? fail('estela/failed', FIXED_FAILURE_MESSAGE) : undefined
+
+  async function statSessionPath(sessionId: string, signal?: AbortSignal): Promise<Outcome<{ readonly path: string }>> {
+    let snap
+    try {
+      snap = await deps.persistence.stat(sessionId, signal ? { signal } : undefined)
+    } catch (error) {
+      const u = z.safeParse(unsupportedSchema, error)
+      return isClosed()
+        ? closedErr()
+        : fail('estela/failed', u.success ? formatUnsupported(u.data, deps.redact) : FIXED_FAILURE_MESSAGE)
+    }
+    if (isClosed()) {
+      return closedErr()
+    }
+    const path = snap?.location?.path
+    if (!snap || !path) {
+      return snap
+        ? fail('estela/no-log', 'this session has no log on disk yet')
+        : fail('estela/unknown-session', 'unknown session')
+    }
+    return { ok: true, path }
+  }
+
   return {
     async open(sessionId: string, signal?: AbortSignal): Promise<Outcome<{ readonly traceId: string }>> {
       if (isClosed()) {
         return closedErr()
       }
-      let snap
-      try {
-        snap = await deps.persistence.stat(sessionId, signal ? { signal } : undefined)
-      } catch (error) {
-        const u = z.safeParse(unsupportedSchema, error)
-        return isClosed()
-          ? closedErr()
-          : fail('estela/failed', u.success ? formatUnsupported(u.data, deps.redact) : FIXED_FAILURE_MESSAGE)
+      const target = await statSessionPath(sessionId, signal)
+      if (!target.ok) {
+        return target
       }
-      if (isClosed()) {
-        return closedErr()
+      const info = await statFile(deps.fs, target.path)
+      const afterStat = abortedOrClosed(signal)
+      if (afterStat || typeof info !== 'object') {
+        return afterStat ?? fail('estela/failed', FIXED_FAILURE_MESSAGE)
       }
-      const path = snap?.location?.path
-      if (!snap || !path) {
-        return snap
-          ? fail('estela/no-log', 'this session has no log on disk yet')
-          : fail('estela/unknown-session', 'unknown session')
+      const { stamp, files } = await compositeStamp(sessionId, target.path, info)
+      const afterStamp = abortedOrClosed(signal)
+      if (afterStamp) {
+        return afterStamp
       }
-      const info = await statFile(deps.fs, path)
-      if (isClosed() || typeof info !== 'object' || signal?.aborted) {
-        return isClosed() ? closedErr() : fail('estela/failed', FIXED_FAILURE_MESSAGE)
-      }
-      const { stamp, files } = await compositeStamp(sessionId, path, info)
-      if (isClosed() || signal?.aborted) {
-        return isClosed() ? closedErr() : fail('estela/failed', FIXED_FAILURE_MESSAGE)
-      }
-      const traceId = traceIdOf({ agent: 'dsh', path, sessionId: stamp })
+      const traceId = traceIdOf({ agent: 'dsh', path: target.path, sessionId: stamp })
       const expect: ExpectedSnapshot = { primary: info, ...(files.length > 0 ? { files } : {}) }
-      setBounded(issued, traceId, { key: traceId, target: { path }, expect, sessionId })
+      setBounded(issued, traceId, { key: traceId, target: { path: target.path }, expect, sessionId })
       return { ok: true, traceId }
     },
 

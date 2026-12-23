@@ -4,7 +4,8 @@ import { isIP, isIPv4 } from 'node:net'
 import { networkInterfaces } from 'node:os'
 import { join } from 'node:path'
 import process from 'node:process'
-import { errnoCode, errorMessage } from '@rivus/estela-server'
+import { errorMessage } from '@rivus/estela-server'
+import { lstatOrMissing } from '../lstat-or-missing.ts'
 import { sanitizeInline } from './failure.ts'
 
 export function unbracketHost(host: string): string {
@@ -123,13 +124,6 @@ export function createServerOriginGate(host: string, localAddresses?: () => Iter
 }
 
 const SKIP = 'skipping DevFrame storage permission hardening'
-const lstatOpt = (p: string) =>
-  lstat(p).catch(e => {
-    if (errnoCode(e) === 'ENOENT') {
-      return undefined
-    }
-    throw e
-  })
 
 /** Best-effort POSIX hardening of `~/.estela/devframe` (0700) and `auth.json` (0600) without following symlinks. */
 export async function secureDevframeDir(home: string, warn?: (message: string) => void): Promise<void> {
@@ -138,7 +132,7 @@ export async function secureDevframeDir(home: string, warn?: (message: string) =
   }
   const estelaRoot = join(home, '.estela')
   try {
-    const rootStats = await lstatOpt(estelaRoot)
+    const rootStats = await lstatOrMissing(estelaRoot)
     if (rootStats?.isSymbolicLink()) {
       if (!(await stat(estelaRoot).catch(() => undefined))?.isDirectory()) {
         warn?.(`~/.estela is a symbolic link that does not point to a directory; ${SKIP}`)
@@ -157,7 +151,7 @@ export async function secureDevframeDir(home: string, warn?: (message: string) =
     }
     await chmod(dir, 0o700)
     const authFile = join(dir, 'auth.json')
-    const authStats = await lstatOpt(authFile)
+    const authStats = await lstatOrMissing(authFile)
     if (authStats && !authStats.isSymbolicLink() && authStats.isFile()) {
       await chmod(authFile, 0o600)
     }

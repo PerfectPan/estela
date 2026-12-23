@@ -41,6 +41,7 @@ jobs:
         run: |
           node scripts/check-doc-translations.mjs
           node scripts/check-conventions.mjs
+          node --test scripts/check-conventions.test.mjs
           node scripts/check-layers.mjs
       # Rejects a pending changeset that names a private package, which is never consumed, or that would move
       # @rivus/estela to 1.0.0 without `allow-major` in .github/repo-checks.conf.

@@ -45,6 +45,114 @@ function errorTitle(row: SessionListRow): string | undefined {
   return [where, row.error.reason].filter(Boolean).join('\n')
 }
 
+function rowSubtitle(row: SessionListRow): string | undefined {
+  if (row.state !== 'failed') {
+    return row.cwd
+  }
+  return row.title ? `${t('common.couldNotRead')}: ${row.error.reason}` : row.error.reason
+}
+
+function RowSummary(props: { row: SessionListRow; agentName: string; hit: SessionContentHit | undefined }) {
+  const failed = () => props.row.state === 'failed'
+  const sub = () => rowSubtitle(props.row)
+  return (
+    <div class="flex min-w-0 flex-1 flex-col gap-[3px]">
+      <span
+        class={`truncate text-[14px] ${failed() && !props.row.title ? 'text-muted-foreground' : 'text-foreground'}`}
+      >
+        {props.row.title || (failed() ? t('common.couldNotRead') : dash())}
+      </span>
+      <span class="truncate text-[12px] text-subtle">
+        {props.hit ? (
+          contentMatch(props.hit)
+        ) : (
+          <>
+            {props.agentName}
+            {sub() && (
+              <>
+                {' '}
+                · <span class={failed() ? '' : 'font-mono'}>{sub()}</span>
+              </>
+            )}
+          </>
+        )}
+      </span>
+    </div>
+  )
+}
+
+function RowBadges(props: { ready: Extract<SessionListRow, { state: 'ready' }> | undefined }) {
+  return (
+    <div class="flex w-16 shrink-0 items-center gap-2">
+      {(props.ready?.compactions ?? 0) > 0 && (
+        <span title={t('browser.hasCompaction')} class="text-muted-foreground">
+          <Icon name="compact" />
+        </span>
+      )}
+      {(props.ready?.subagents ?? 0) > 0 && (
+        <span title={t('browser.hasSubagents')} class="text-[var(--kind-subagent)]">
+          <Icon name="subagent" />
+        </span>
+      )}
+      {(props.ready?.failedTools ?? 0) > 0 && (
+        <span
+          class="flex items-center gap-[3px] text-destructive"
+          title={plural(props.ready!.failedTools!, 'browser.failedToolsOne', 'browser.failedTools')}
+        >
+          <Icon name="warning" size={13} />
+          <span class="font-mono text-[11px]">{props.ready!.failedTools}</span>
+        </span>
+      )}
+    </div>
+  )
+}
+
+function PreviewShape(props: { state: SessionListRow['state']; shape: readonly number[] }) {
+  const maxShape = () => Math.max(1, ...props.shape)
+  const slot = () => SHAPE_W / Math.max(1, props.shape.length)
+  return (
+    <div class="flex flex-col gap-2">
+      <span class="section-label text-muted-foreground">{t('browser.shape')}</span>
+      {props.shape.length > 0 ? (
+        <svg
+          width={SHAPE_W}
+          height={SHAPE_H}
+          viewBox={`0 0 ${SHAPE_W} ${SHAPE_H}`}
+          class="block max-w-full"
+          role="img"
+          aria-label={t('browser.shape')}
+        >
+          <For each={props.shape}>
+            {(v, i) => {
+              const h = () => Math.max(1, (v / maxShape()) * SHAPE_MAX)
+              const x = () => i() * slot() + Math.max(0, (slot() - SHAPE_BAR) / 2)
+              return (
+                <rect
+                  x={x()}
+                  y={SHAPE_BASE - h()}
+                  width={Math.min(SHAPE_BAR, slot())}
+                  height={h()}
+                  rx="0.8"
+                  fill="var(--kind-request)"
+                />
+              )
+            }}
+          </For>
+          <line x1="0" y1={SHAPE_BASE} x2={SHAPE_W} y2={SHAPE_BASE} stroke="var(--input)" />
+        </svg>
+      ) : (
+        <p class="m-0 flex h-[46px] items-center text-[12px] text-subtle">
+          {props.state === 'pending'
+            ? t('browser.shapePending')
+            : props.state === 'failed'
+              ? dash()
+              : t('browser.shapeMissing')}
+        </p>
+      )}
+    </div>
+  )
+}
+
 export function SessionList(props: {
   agents: AgentListEntry[]
   rows: SessionListRow[]
@@ -121,13 +229,6 @@ export function SessionList(props: {
                   <For each={group()?.rows ?? []}>
                     {row => {
                       const ready = row.state === 'ready' ? row : undefined
-                      const failed = row.state === 'failed' ? row.error : undefined
-                      const sub = !failed
-                        ? row.cwd
-                        : row.title
-                          ? `${t('common.couldNotRead')}: ${failed.reason}`
-                          : failed.reason
-                      const hit = () => props.hits.get(row.traceId)
                       const active = () =>
                         row.lastActiveAt ? fmt.formatActive(row.lastActiveAt, locale(), props.now) : dash()
                       return (
@@ -143,49 +244,12 @@ export function SessionList(props: {
                           onDblClick={() => props.onOpen(row.traceId)}
                         >
                           <AgentMark id={row.agent} />
-                          <div class="flex min-w-0 flex-1 flex-col gap-[3px]">
-                            <span
-                              class={`truncate text-[14px] ${failed && !row.title ? 'text-muted-foreground' : 'text-foreground'}`}
-                            >
-                              {row.title || (failed ? t('common.couldNotRead') : dash())}
-                            </span>
-                            <span class="truncate text-[12px] text-subtle">
-                              {hit() ? (
-                                contentMatch(hit()!)
-                              ) : (
-                                <>
-                                  {names().get(row.agent) ?? row.agent}
-                                  {sub && (
-                                    <>
-                                      {' '}
-                                      · <span class={failed ? '' : 'font-mono'}>{sub}</span>
-                                    </>
-                                  )}
-                                </>
-                              )}
-                            </span>
-                          </div>
-                          <div class="flex w-16 shrink-0 items-center gap-2">
-                            {(ready?.compactions ?? 0) > 0 && (
-                              <span title={t('browser.hasCompaction')} class="text-muted-foreground">
-                                <Icon name="compact" />
-                              </span>
-                            )}
-                            {(ready?.subagents ?? 0) > 0 && (
-                              <span title={t('browser.hasSubagents')} class="text-[var(--kind-subagent)]">
-                                <Icon name="subagent" />
-                              </span>
-                            )}
-                            {(ready?.failedTools ?? 0) > 0 && (
-                              <span
-                                class="flex items-center gap-[3px] text-destructive"
-                                title={plural(ready!.failedTools!, 'browser.failedToolsOne', 'browser.failedTools')}
-                              >
-                                <Icon name="warning" size={13} />
-                                <span class="font-mono text-[11px]">{ready!.failedTools}</span>
-                              </span>
-                            )}
-                          </div>
+                          <RowSummary
+                            row={row}
+                            agentName={names().get(row.agent) ?? row.agent}
+                            hit={props.hits.get(row.traceId)}
+                          />
+                          <RowBadges ready={ready} />
                           <span class={`w-[60px] ${S.cell}`}>{numOpt(ready?.turns)}</span>
                           <span class={`w-[70px] ${S.cell}`}>{numOpt(ready?.requests)}</span>
                           <span class={`w-[76px] ${S.cell}`}>
@@ -227,8 +291,6 @@ export function SessionPreview(props: {
     return r != null && Number.isFinite(r) && r >= 0 ? tps(r) : undefined
   }
   const shape = () => ready()?.shape ?? []
-  const maxShape = () => Math.max(1, ...shape())
-  const slot = () => SHAPE_W / Math.max(1, shape().length)
   const hitLabel = (k: SessionContentHit['kind']) =>
     t(
       k === 'assistant'
@@ -269,45 +331,7 @@ export function SessionPreview(props: {
           <UnknownFormatHint reason={failed()!.reason} />
         </div>
       )}
-      <div class="flex flex-col gap-2">
-        <span class="section-label text-muted-foreground">{t('browser.shape')}</span>
-        {shape().length > 0 ? (
-          <svg
-            width={SHAPE_W}
-            height={SHAPE_H}
-            viewBox={`0 0 ${SHAPE_W} ${SHAPE_H}`}
-            class="block max-w-full"
-            role="img"
-            aria-label={t('browser.shape')}
-          >
-            <For each={shape()}>
-              {(v, i) => {
-                const h = () => Math.max(1, (v / maxShape()) * SHAPE_MAX)
-                const x = () => i() * slot() + Math.max(0, (slot() - SHAPE_BAR) / 2)
-                return (
-                  <rect
-                    x={x()}
-                    y={SHAPE_BASE - h()}
-                    width={Math.min(SHAPE_BAR, slot())}
-                    height={h()}
-                    rx="0.8"
-                    fill="var(--kind-request)"
-                  />
-                )
-              }}
-            </For>
-            <line x1="0" y1={SHAPE_BASE} x2={SHAPE_W} y2={SHAPE_BASE} stroke="var(--input)" />
-          </svg>
-        ) : (
-          <p class="m-0 flex h-[46px] items-center text-[12px] text-subtle">
-            {props.row.state === 'pending'
-              ? t('browser.shapePending')
-              : props.row.state === 'failed'
-                ? dash()
-                : t('browser.shapeMissing')}
-          </p>
-        )}
-      </div>
+      <PreviewShape state={props.row.state} shape={shape()} />
       <div class="grid grid-cols-2 gap-x-3 gap-y-4">
         {m(duration(), t('browser.durationLabel'))}
         {m(numOpt(ready()?.requests), t('browser.requestsLabel'))}
