@@ -218,7 +218,7 @@ The project is licensed under GPL-3.0-only (`LICENSE`). Distributing the softwar
 
 `node scripts/check-conventions.mjs` checks every tracked file. CI and the pre-commit hook run it.
 
-The shared lint config adds kebab-case, single-component, and file-size rules; `check-conventions.mjs` enforces the stricter kebab-case rules, the 500-line production cap, and unified root `vite.config.ts` lint/fmt settings.
+The shared lint config adds kebab-case, single-component, and file-size rules; `check-conventions.mjs` enforces the stricter kebab-case rules, the 500-line production cap, and unified root `vite.config.ts` lint/fmt settings (via `@perfectpan/lint-config/vite-config-policy`).
 
 ## Repository Architecture
 
