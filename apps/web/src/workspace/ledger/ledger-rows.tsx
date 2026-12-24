@@ -1,4 +1,4 @@
-import { mainAgentId, type CostTotal, type TraceCost } from '@rivus/estela-kernel'
+import { mainAgentId, type CostTotal, type TraceCost, type TraceEvent } from '@rivus/estela-kernel'
 import type { JSX } from 'solid-js'
 import { Btn, HighlightedText, Icon, KindMark } from '@/components/common.tsx'
 import { countText, dash, dur, num, tps } from '@/i18n/locale-format.ts'
@@ -148,6 +148,39 @@ function renderLaneRow(r: LaneRow, ctx: RowContext, st: WorkspaceState): JSX.Ele
   )
 }
 
+function eventMetric(ev: TraceEvent, ctx: RowContext): string {
+  const req = ctx.model.requests.get(ev.id)?.entry
+  if (req) {
+    return req.inputTokens === undefined && req.outputTokens === undefined
+      ? dash()
+      : t('ledger.inOut', {
+          input: req.inputTokens === undefined ? dash() : fmt.formatTokens(req.inputTokens),
+          output: req.outputTokens === undefined ? dash() : fmt.formatTokens(req.outputTokens),
+        })
+  }
+  return ev.kind === 'system' && ev.payload.durationMs !== undefined ? dur(ev.payload.durationMs) : ''
+}
+
+function toolStatus(res: TraceEvent | undefined, code: number | undefined): JSX.Element | undefined {
+  if (isFailedResult(res)) {
+    return (
+      <span class="flex shrink-0 items-center gap-[5px] text-[12px] text-destructive" data-testid="failed-tool">
+        <Icon name="warning" size={13} />
+        <span class="font-mono">{code !== undefined ? t('ledger.exit', { code }) : t('ledger.failed')}</span>
+      </span>
+    )
+  }
+  if (code === 0) {
+    return (
+      <span class="flex shrink-0 items-center gap-[5px] text-[12px] text-muted-foreground">
+        <Icon name="check" size={13} class="text-kind-user" />
+        <span class="font-mono">{t('ledger.exit', { code: 0 })}</span>
+      </span>
+    )
+  }
+  return undefined
+}
+
 function renderEventEntry(
   r: EntryRow,
   e: Extract<EntryRow['entry'], { type: 'event' }>,
@@ -157,33 +190,11 @@ function renderEventEntry(
   const ev = ctx.model.byId.get(e.eventId)!
   const res = e.resultId ? ctx.model.byId.get(e.resultId) : undefined
   const txt = rowText(ev)
-  const code = exitCode(res)
-  const req = ctx.model.requests.get(ev.id)?.entry
-  const metric = req
-    ? req.inputTokens === undefined && req.outputTokens === undefined
-      ? dash()
-      : t('ledger.inOut', {
-          input: req.inputTokens === undefined ? dash() : fmt.formatTokens(req.inputTokens),
-          output: req.outputTokens === undefined ? dash() : fmt.formatTokens(req.outputTokens),
-        })
-    : ev.kind === 'system' && ev.payload.durationMs !== undefined
-      ? dur(ev.payload.durationMs)
-      : ''
+  const metric = eventMetric(ev, ctx)
   const dimmed =
     ctx.dim && (ctx.model.hidden.has(e.eventId) || (e.resultId !== undefined && ctx.model.hidden.has(e.resultId)))
   const pat = st.search.matchFor(e.eventId)?.pattern
-  const status =
-    e.kind !== 'tool' ? undefined : isFailedResult(res) ? (
-      <span class="flex shrink-0 items-center gap-[5px] text-[12px] text-destructive" data-testid="failed-tool">
-        <Icon name="warning" size={13} />
-        <span class="font-mono">{code !== undefined ? t('ledger.exit', { code }) : t('ledger.failed')}</span>
-      </span>
-    ) : code === 0 ? (
-      <span class="flex shrink-0 items-center gap-[5px] text-[12px] text-muted-foreground">
-        <Icon name="check" size={13} class="text-kind-user" />
-        <span class="font-mono">{t('ledger.exit', { code: 0 })}</span>
-      </span>
-    ) : undefined
+  const status = e.kind === 'tool' ? toolStatus(res, exitCode(res)) : undefined
   const marker =
     isShortened(ev) || isShortened(res) ? (
       <span class={S.short} data-testid="shortened">

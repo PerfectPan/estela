@@ -148,6 +148,28 @@ export function barHolding(
   return undefined
 }
 
+function initLaneDraw(lane: TimelineLane, byId: ReadonlyMap<string, TraceEvent>): LaneDraw {
+  const ok = lane.status === 'available'
+  const bars = ok ? lane.requests.map(r => ({ ts: r.ts, id: r.id, tokens: r.inputTokens })) : []
+  const draw: LaneDraw = { lane, bars, tools: [], prompts: [], failed: [], compactions: [] }
+  if (ok) {
+    for (const m of lane.markers) {
+      if (m.kind === 'prompt') {
+        draw.prompts.push({ ts: m.ts, id: m.eventId })
+      } else if (m.kind === 'failed-tool') {
+        draw.failed.push({ ts: m.ts, id: m.eventId })
+      } else {
+        draw.compactions.push({ ts: m.ts, id: m.eventId, preTokens: m.preTokens, postTokens: m.postTokens })
+      }
+    }
+  }
+  const spawnTs = lane.spawnEventId ? byId.get(lane.spawnEventId)?.ts : undefined
+  if (lane.spawnEventId && spawnTs !== undefined) {
+    draw.spawn = { ts: spawnTs, id: lane.spawnEventId }
+  }
+  return draw
+}
+
 export function timelineData(
   trace: Trace,
   lanes: readonly TimelineLane[],
@@ -156,25 +178,7 @@ export function timelineData(
   const mainId = mainAgentId(trace)
   const draws = new Map<string, LaneDraw>()
   for (const lane of lanes) {
-    const ok = lane.status === 'available'
-    const bars = ok ? lane.requests.map(r => ({ ts: r.ts, id: r.id, tokens: r.inputTokens })) : []
-    const draw: LaneDraw = { lane, bars, tools: [], prompts: [], failed: [], compactions: [] }
-    if (ok) {
-      for (const m of lane.markers) {
-        if (m.kind === 'prompt') {
-          draw.prompts.push({ ts: m.ts, id: m.eventId })
-        } else if (m.kind === 'failed-tool') {
-          draw.failed.push({ ts: m.ts, id: m.eventId })
-        } else {
-          draw.compactions.push({ ts: m.ts, id: m.eventId, preTokens: m.preTokens, postTokens: m.postTokens })
-        }
-      }
-    }
-    const spawnTs = lane.spawnEventId ? byId.get(lane.spawnEventId)?.ts : undefined
-    if (lane.spawnEventId && spawnTs !== undefined) {
-      draw.spawn = { ts: spawnTs, id: lane.spawnEventId }
-    }
-    draws.set(lane.id, draw)
+    draws.set(lane.id, initLaneDraw(lane, byId))
   }
   let [start, end] = [Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]
   for (const e of trace.events) {

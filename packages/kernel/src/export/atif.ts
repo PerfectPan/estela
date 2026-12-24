@@ -1,27 +1,26 @@
-import type { EventOf, Trace, TraceEvent } from '../schema/index.ts'
+import type { EventOf, Trace } from '../schema/index.ts'
+import type {
+  AgentDraft,
+  AtifObservation,
+  AtifObservationResult,
+  AtifSubagentRef,
+  AtifToolCall,
+  LaneBuild,
+  Obj,
+  RootExtras,
+  StepDraft,
+  TraceExtras,
+} from './atif-lanes.ts'
 import { isPlainObject } from 'es-toolkit'
 import { priceTrace, type CostTotal, type TracePricing } from '../cost/price-trace.ts'
-import { laneIds, laneOf, mainAgentId, promptSnapshot, shadowedIn } from '../trace/lanes.ts'
+import { laneIds, mainAgentId, shadowedIn } from '../trace/lanes.ts'
 import { compact, sumDefined } from '../utils.ts'
+import { buildLane, nonEmpty, sysDraft } from './atif-lanes.ts'
 
 export const ATIF_SCHEMA_VERSION = 'ATIF-v1.8' as const
 
-type Obj = Record<string, unknown>
+export type { AtifObservation, AtifObservationResult, AtifSubagentRef, AtifToolCall }
 export type AtifAgent = { name: string; version: string; model_name?: string; tool_definitions?: Obj[] }
-export type AtifToolCall = {
-  tool_call_id: string
-  function_name: string
-  arguments: Obj
-  extra?: { estela?: { title?: string } }
-}
-export type AtifSubagentRef = { trajectory_id: string; trajectory_path?: string; session_id?: string }
-export type AtifObservationResult = {
-  source_call_id?: string
-  content?: string
-  subagent_trajectory_ref?: AtifSubagentRef[]
-  extra?: { estela?: { isError?: boolean; exitCode?: number; orphan?: boolean } }
-}
-export type AtifObservation = { results: AtifObservationResult[] }
 type EstelaMetrics = Partial<
   Record<'modelCalls' | 'totalTokens' | 'cacheWriteTokens' | 'cacheWrite1hTokens' | 'reasoningTokens', number>
     & Record<'responseId' | 'granularity', string>
@@ -30,20 +29,6 @@ export type AtifMetrics = Partial<
   Record<'prompt_tokens' | 'completion_tokens' | 'cached_tokens' | 'cost_usd', number>
 > & {
   extra?: { estela?: EstelaMetrics }
-}
-type RootExtras = {
-  hooks?: Obj[]
-  unknown?: { type: string }[]
-  turnDurationsMs?: number[]
-  snapshotEventIds?: string[]
-}
-type TraceExtras = RootExtras & {
-  eventIds: string[]
-  requestId?: string
-  flags?: string[]
-  turnDurationMs?: number
-  compaction?: { trigger?: string; preTokens?: number; postTokens?: number }
-  systemType?: string
 }
 export type AtifStep = {
   step_id: number
@@ -83,38 +68,10 @@ export type AtifTrajectory = {
   subagent_trajectories?: AtifTrajectory[]
 }
 
-type AgentDraft = {
-  source: 'agent'
-  events: TraceEvent[]
-  texts: string[]
-  reasoning: string[]
-  toolCalls: AtifToolCall[]
-  callIds: Set<string>
-  results: AtifObservationResult[]
-  request?: EventOf<'request'>
-  extras: TraceExtras
-}
-type StepDraft =
-  | { source: 'system'; text: string; results: AtifObservationResult[]; extras: TraceExtras }
-  | { source: 'user'; event: EventOf<'user'>; text: string; results: AtifObservationResult[]; extras: TraceExtras }
-  | AgentDraft
-type LaneBuild = { drafts: StepDraft[]; compactionSeqs: number[]; rootExtras: RootExtras }
-
-const AGENT_KINDS = new Set<TraceEvent['kind']>(['assistant', 'reasoning', 'tool_call', 'tool_result', 'request'])
-const USER_FLAGS = ['meta', 'compactSummary', 'command', 'injected', 'continued'] as const
 const BASE_NOTES =
   'Exported from an Estela canonical trace (https://github.com/PerfectPan/estela). Each step lists its canonical event ids in extra.estela.eventIds. Events a compaction removed are not steps; steps kept across a compaction boundary are marked is_copied_context.'
 const COST_NOTES =
   ' cost_usd is the list price of the recorded tokens at the price table extra.estela.pricing names (on the root trajectory), not an amount billed; total_cost_usd appears only when every request is priced.'
-
-const strOf = (v: unknown) => (typeof v === 'string' ? v : undefined)
-const nonEmpty = <T extends object>(o: T) => (Object.keys(o).length ? o : undefined)
-const sysDraft = (text: string, extras: TraceExtras, results: AtifObservationResult[] = []): StepDraft => ({
-  source: 'system',
-  text,
-  results,
-  extras: { ...extras, eventIds: [...extras.eventIds] },
-})
 
 function metricsOf(req: EventOf<'request'> | undefined, cost_usd: number | undefined): AtifMetrics | undefined {
   if (!req) {
@@ -146,125 +103,65 @@ function metricsOf(req: EventOf<'request'> | undefined, cost_usd: number | undef
   })
 }
 
-function buildLane(
-  trace: Trace,
-  mainId: string,
-  hidden: ReadonlySet<string>,
-  byId: ReadonlyMap<string, TraceEvent>,
-  laneId: string,
-): LaneBuild {
-  const build: LaneBuild = { drafts: [], compactionSeqs: [], rootExtras: {} }
-  let open: AgentDraft | undefined
-  const dest = () => (open ? open.extras : build.rootExtras)
-  const openAgent = (requestId?: string): AgentDraft => {
-    const d: AgentDraft = {
-      source: 'agent',
-      events: [],
-      texts: [],
-      reasoning: [],
-      toolCalls: [],
-      callIds: new Set(),
-      results: [],
-      extras: compact({ eventIds: [] as string[], requestId }),
-    }
-    build.drafts.push(d)
-    return d
+function buildAtifAgent(trace: Trace, mainId: string, laneId: string, drafts: readonly StepDraft[]): AtifAgent {
+  const models = new Set(
+    drafts.flatMap(d => (d.source === 'agent' && d.request?.payload.model ? [d.request.payload.model] : [])),
+  )
+  const rawTools = laneId === mainId ? trace.session.tools : undefined
+  const tool_definitions =
+    Array.isArray(rawTools) && rawTools.length && rawTools.every(isPlainObject) ? rawTools : undefined
+  return compact({
+    name: trace.agent,
+    version: trace.agentVersion ?? 'unknown',
+    model_name: models.size === 1 ? [...models][0] : undefined,
+    tool_definitions,
+  })
+}
+
+function agentStepFields(
+  d: AgentDraft,
+  agentModel: string | undefined,
+  traceCost: ReturnType<typeof priceTrace> | undefined,
+) {
+  const req = d.request
+  const price = req ? traceCost?.requests.get(req.id) : undefined
+  const [gran, model] = [req?.payload.granularity, req?.payload.model]
+  return {
+    model_name: model !== undefined && model !== agentModel ? model : undefined,
+    reasoning_content: d.reasoning.filter(Boolean).join('\n\n') || undefined,
+    tool_calls: d.toolCalls.length ? d.toolCalls : undefined,
+    metrics: metricsOf(req, price?.kind === 'priced' ? price.usd : undefined),
+    llm_call_count: gran === 'turn' || gran === 'session' ? req?.payload.modelCalls : undefined,
   }
-  let lastSys = laneId === mainId ? trace.session.systemPrompt : trace.agents.find(a => a.id === laneId)?.systemPrompt
-  if (lastSys) {
-    build.drafts.push(sysDraft(lastSys, { eventIds: [] }))
-  }
-  for (const e of trace.events) {
-    if (laneOf(e, mainId) !== laneId || hidden.has(e.id)) {
-      continue
-    }
-    if (e.kind === 'user') {
-      open = undefined
-      const flags = USER_FLAGS.filter(f => e.payload[f] === true)
-      const extras = compact({ eventIds: [e.id], flags: flags.length ? [...flags] : undefined })
-      build.drafts.push({ source: 'user', event: e, text: strOf(e.payload.text) ?? '', results: [], extras })
-    } else if (e.kind === 'system') {
-      const snap = promptSnapshot(e)
-      if (snap) {
-        const ref = snap.systemPromptSameAs !== undefined ? byId.get(snap.systemPromptSameAs) : undefined
-        const text = snap.systemPrompt ?? (ref ? promptSnapshot(ref)?.systemPrompt : undefined)
-        if (text !== undefined && text !== lastSys) {
-          ;[lastSys, open] = [text, undefined]
-          build.drafts.push(sysDraft(text, { eventIds: [e.id] }))
-        } else {
-          ;(dest().snapshotEventIds ??= []).push(e.id)
-        }
-      } else if (typeof e.payload.text === 'string') {
-        ;[lastSys, open] = [e.payload.text, undefined]
-        build.drafts.push(sysDraft(e.payload.text, compact({ eventIds: [e.id], systemType: e.payload.type })))
-      } else if (e.payload.type === 'turn_duration' && e.payload.durationMs !== undefined) {
-        if (open) {
-          open.extras.turnDurationMs = e.payload.durationMs
-        } else {
-          ;(build.rootExtras.turnDurationsMs ??= []).push(e.payload.durationMs)
-        }
-      } else {
-        ;(dest().unknown ??= []).push({ type: e.payload.type ?? 'system' })
-      }
-    } else if (e.kind === 'compaction') {
-      open = undefined
-      build.compactionSeqs.push(e.seq)
-      const { trigger, preTokens, postTokens, summaryEventId } = e.payload
-      const sum = summaryEventId !== undefined ? byId.get(summaryEventId) : undefined
-      const sumText = sum?.kind === 'user' ? strOf(sum.payload.text) : undefined
-      const compaction = nonEmpty(compact({ trigger, preTokens, postTokens }))
-      const results = sumText !== undefined ? [{ content: sumText }] : []
-      build.drafts.push(
-        sysDraft(sumText ?? 'Context compaction performed', compact({ eventIds: [e.id], compaction }), results),
-      )
-    } else if (!AGENT_KINDS.has(e.kind)) {
-      if (e.kind === 'hook') {
-        ;(dest().hooks ??= []).push(e.payload)
-      } else {
-        ;(dest().unknown ??= []).push({ type: e.kind === 'unknown' ? e.payload.type : e.kind })
-      }
-    } else if (e.kind === 'tool_result') {
-      const { callId, output, isError, exitCode, orphan } = e.payload
-      const owner = build.drafts.find((d): d is AgentDraft => d.source === 'agent' && d.callIds.has(callId))
-      const flags = nonEmpty(compact({ isError, exitCode, orphan }))
-      const content = output === undefined ? undefined : (strOf(output) ?? JSON.stringify(output))
-      const d = owner ?? (open ??= openAgent())
-      d.results.push(
-        compact({
-          source_call_id: owner ? callId : undefined,
-          content,
-          extra: flags ? { estela: flags } : undefined,
-        }),
-      )
-      d.extras.eventIds.push(e.id)
-      if (!owner) {
-        d.events.push(e)
-      }
-    } else {
-      const cur =
-        open
-        && (open.extras.requestId === e.requestId || (open.extras.requestId === undefined && e.requestId !== undefined))
-          ? open
-          : (open = openAgent(e.requestId))
-      cur.extras.requestId ??= e.requestId
-      cur.events.push(e)
-      cur.extras.eventIds.push(e.id)
-      if (e.kind === 'request') {
-        cur.request = e
-      } else if (e.kind === 'assistant' && typeof e.payload.text === 'string') {
-        cur.texts.push(e.payload.text)
-      } else if (e.kind === 'reasoning' && typeof e.payload.text === 'string') {
-        cur.reasoning.push(e.payload.text)
-      } else if (e.kind === 'tool_call') {
-        const { callId, name, args, title } = e.payload
-        const argumentsObj: Obj = args === undefined ? {} : isPlainObject(args) ? args : { input: args }
-        const extra = title !== undefined ? { estela: { title } } : undefined
-        cur.toolCalls.push(compact({ tool_call_id: callId, function_name: name, arguments: argumentsObj, extra }))
-        cur.callIds.add(callId)
-      }
-    }
-  }
-  return build
+}
+
+function toAtifStep(
+  d: StepDraft,
+  i: number,
+  agentModel: string | undefined,
+  traceCost: ReturnType<typeof priceTrace> | undefined,
+  compactionSeqs: readonly number[],
+): AtifStep {
+  const evs = d.source === 'agent' ? d.events : d.source === 'user' ? [d.event] : []
+  const lastSeq = evs.length ? Math.max(...evs.map(e => e.seq)) : -1
+  const cm = d.extras.compaction ? { type: 'compaction', boundary: 'replace' } : undefined
+  const extra =
+    Object.keys(d.extras).length || cm ? compact({ context_management: cm, estela: { ...d.extras } }) : undefined
+  const fields = d.source === 'agent' ? agentStepFields(d, agentModel, traceCost) : undefined
+  return compact({
+    step_id: i + 1,
+    timestamp: evs.length ? new Date(evs[0]!.ts).toISOString() : undefined,
+    source: d.source,
+    model_name: fields?.model_name,
+    message: d.source === 'agent' ? d.texts.join('\n\n') : d.text,
+    reasoning_content: fields?.reasoning_content,
+    tool_calls: fields?.tool_calls,
+    observation: d.results.length ? { results: d.results } : undefined,
+    metrics: fields?.metrics,
+    is_copied_context: (evs.length > 0 && compactionSeqs.some(seq => seq > lastSeq)) || undefined,
+    llm_call_count: fields?.llm_call_count,
+    extra,
+  })
 }
 
 function finishLane(
@@ -285,43 +182,10 @@ function finishLane(
     }
     build.drafts.push(sysDraft(prompt, { eventIds: [] }))
   }
-  const models = new Set(
-    build.drafts.flatMap(d => (d.source === 'agent' && d.request?.payload.model ? [d.request.payload.model] : [])),
+  const agent = buildAtifAgent(trace, mainId, laneId, build.drafts)
+  const steps: AtifStep[] = build.drafts.map((d, i) =>
+    toAtifStep(d, i, agent.model_name, traceCost, build.compactionSeqs),
   )
-  const rawTools = laneId === mainId ? trace.session.tools : undefined
-  const tool_definitions =
-    Array.isArray(rawTools) && rawTools.length && rawTools.every(isPlainObject) ? rawTools : undefined
-  const agent: AtifAgent = compact({
-    name: trace.agent,
-    version: trace.agentVersion ?? 'unknown',
-    model_name: models.size === 1 ? [...models][0] : undefined,
-    tool_definitions,
-  })
-  const steps: AtifStep[] = build.drafts.map((d, i) => {
-    const evs = d.source === 'agent' ? d.events : d.source === 'user' ? [d.event] : []
-    const lastSeq = evs.length ? Math.max(...evs.map(e => e.seq)) : -1
-    const req = d.source === 'agent' ? d.request : undefined
-    const price = req ? traceCost?.requests.get(req.id) : undefined
-    const [gran, model] = [req?.payload.granularity, req?.payload.model]
-    const { results } = d
-    const cm = d.extras.compaction ? { type: 'compaction', boundary: 'replace' } : undefined
-    const extra =
-      Object.keys(d.extras).length || cm ? compact({ context_management: cm, estela: { ...d.extras } }) : undefined
-    return compact({
-      step_id: i + 1,
-      timestamp: evs.length ? new Date(evs[0]!.ts).toISOString() : undefined,
-      source: d.source,
-      model_name: model !== undefined && model !== agent.model_name ? model : undefined,
-      message: d.source === 'agent' ? d.texts.join('\n\n') : d.text,
-      reasoning_content: d.source === 'agent' ? d.reasoning.filter(Boolean).join('\n\n') || undefined : undefined,
-      tool_calls: d.source === 'agent' && d.toolCalls.length ? d.toolCalls : undefined,
-      observation: results.length ? { results } : undefined,
-      metrics: metricsOf(req, price?.kind === 'priced' ? price.usd : undefined),
-      is_copied_context: (evs.length > 0 && build.compactionSeqs.some(seq => seq > lastSeq)) || undefined,
-      llm_call_count: gran === 'turn' || gran === 'session' ? req?.payload.modelCalls : undefined,
-      extra,
-    })
-  })
   const skipped = new Map<string, number>()
   trace.skipped.forEach(entry => skipped.set(entry.reason, (skipped.get(entry.reason) ?? 0) + 1))
   const pricing = traceCost

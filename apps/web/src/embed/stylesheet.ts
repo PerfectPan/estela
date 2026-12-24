@@ -7,47 +7,70 @@ export interface SplitStylesheet {
   propertyCount: number
 }
 
+interface ScanState {
+  depth: number
+  parens: number
+  start: number
+  i: number
+}
+
+function skipQuoted(css: string, start: number, quote: string): number {
+  let i = start + 1
+  while (i < css.length && css[i] !== quote) {
+    i += css[i] === '\\' ? 2 : 1
+  }
+  return Math.min(i + 1, css.length)
+}
+
+function scanDelimiter(state: ScanState, ch: string | undefined): number | undefined {
+  if (ch === '{' || ch === '(') {
+    state.depth += 1
+    state.parens += ch === '(' ? 1 : 0
+    state.i += 1
+    return undefined
+  }
+  if (ch === '}' || ch === ')') {
+    state.depth = Math.max(0, state.depth - 1)
+    state.parens = ch === ')' ? Math.max(0, state.parens - 1) : state.parens
+    state.i += 1
+    return ch === '}' && state.depth === 0 && state.parens === 0 ? state.i : undefined
+  }
+  state.i += 1
+  return ch === ';' && state.depth === 0 ? state.i : undefined
+}
+
+function scanRuleStep(css: string, state: ScanState): number | undefined {
+  const ch = css[state.i]
+  if (ch === '/' && css[state.i + 1] === '*') {
+    const lead = state.depth === 0 && state.parens === 0 && css.slice(state.start, state.i).trim() === ''
+    const end = css.indexOf('*/', state.i + 2)
+    state.i = end < 0 ? css.length : end + 2
+    return lead ? state.i : undefined
+  }
+  if (ch === '\\') {
+    state.i = Math.min(state.i + 2, css.length)
+    return undefined
+  }
+  if (ch === '"' || ch === "'") {
+    state.i = skipQuoted(css, state.i, ch)
+    return undefined
+  }
+  return scanDelimiter(state, ch)
+}
+
 /** @internal */
 export function splitTopLevelRules(css: string): string[] {
   const rules: string[] = []
-  let [depth, parens, start, i] = [0, 0, 0, 0]
-  const push = (end: number) => {
-    rules.push(css.slice(start, end))
-    start = end
-  }
-  while (i < css.length) {
-    const ch = css[i]
-    if (ch === '/' && css[i + 1] === '*') {
-      const lead = depth === 0 && parens === 0 && css.slice(start, i).trim() === ''
-      const end = css.indexOf('*/', i + 2)
-      i = end < 0 ? css.length : end + 2
-      if (lead) {
-        push(i)
-      }
-    } else if (ch === '\\') {
-      i = Math.min(i + 2, css.length)
-    } else if (ch === '"' || ch === "'") {
-      for (i += 1; i < css.length && css[i] !== ch; i += css[i] === '\\' ? 2 : 1) {}
-      i = Math.min(i + 1, css.length)
-    } else if (ch === '{' || ch === '(') {
-      depth += 1
-      parens += ch === '(' ? 1 : 0
-      i += 1
-    } else if (ch === '}' || ch === ')') {
-      depth = Math.max(0, depth - 1)
-      parens = ch === ')' ? Math.max(0, parens - 1) : parens
-      i += 1
-      if (ch === '}' && depth === 0 && parens === 0) {
-        push(i)
-      }
-    } else if (ch === ';' && depth === 0) {
-      push(++i)
-    } else {
-      i += 1
+  const state: ScanState = { depth: 0, parens: 0, start: 0, i: 0 }
+  while (state.i < css.length) {
+    const end = scanRuleStep(css, state)
+    if (end !== undefined) {
+      rules.push(css.slice(state.start, end))
+      state.start = end
     }
   }
-  if (start < css.length) {
-    rules.push(css.slice(start))
+  if (state.start < css.length) {
+    rules.push(css.slice(state.start))
   }
   return rules
 }

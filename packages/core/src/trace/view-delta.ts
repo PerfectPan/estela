@@ -83,38 +83,45 @@ const makeDelta = (next: DiffViewSnapshot, opts: DiffTraceViewOptions, events: T
   return { ...head, events, session, agents, skipped, sourceFiles, view, summary: opts.summary, bytes: next.view.bytes }
 }
 
+const hasSamePrefix = (prev: DiffViewSnapshot, next: DiffViewSnapshot): boolean => {
+  const [p, n] = [prev.view.trace, next.view.trace]
+  const [pf, nf] = [p.sourceFiles ?? [], n.sourceFiles ?? []]
+  return (
+    p.agent === n.agent
+    && p.agentVersion === n.agentVersion
+    && sameJson(p.view, n.view)
+    && sameJson(p.capabilities, n.capabilities)
+    && nf.length >= pf.length
+    && pf.every((f, i) => nf[i] === f)
+    && sameEventPrefix(prev, next)
+  )
+}
+
+const isUnchangedSnapshot = (prev: DiffViewSnapshot, next: DiffViewSnapshot): boolean => {
+  const [p, n] = [prev.view.trace, next.view.trace]
+  if ((p.sourceFiles ?? []).length !== (n.sourceFiles ?? []).length) {
+    return false
+  }
+  const fullSame =
+    (p.session.$truncated === undefined && n.session.$truncated === undefined)
+    || !prev.fullSession
+    || !next.fullSession
+    || sameJson(prev.fullSession, next.fullSession)
+  return fullSame && sameJson(p.session, n.session) && sameJson(p.agents, n.agents) && sameJson(p.skipped, n.skipped)
+}
+
 export function diffTraceView(
   prev: DiffViewSnapshot | undefined,
   next: DiffViewSnapshot,
   opts: DiffTraceViewOptions,
 ): TraceRefreshUpdate {
   const reset = { kind: 'reset' as const, revision: opts.nextRevision }
-  if (!prev) {
+  if (!prev || !hasSamePrefix(prev, next)) {
     return reset
   }
   const [p, n] = [prev.view.trace, next.view.trace]
-  const [pf, nf] = [p.sourceFiles ?? [], n.sourceFiles ?? []]
-  const okHeader =
-    p.agent === n.agent
-    && p.agentVersion === n.agentVersion
-    && sameJson(p.view, n.view)
-    && sameJson(p.capabilities, n.capabilities)
-  if (!okHeader || nf.length < pf.length || !pf.every((f, i) => nf[i] === f) || !sameEventPrefix(prev, next)) {
-    return reset
-  }
   if (n.events.length === p.events.length) {
-    const fullSame =
-      (p.session.$truncated === undefined && n.session.$truncated === undefined)
-      || !prev.fullSession
-      || !next.fullSession
-      || sameJson(prev.fullSession, next.fullSession)
-    return pf.length === nf.length
-      && fullSame
-      && sameJson(p.session, n.session)
-      && sameJson(p.agents, n.agents)
-      && sameJson(p.skipped, n.skipped)
-      ? { kind: 'unchanged', revision: opts.baseRevision }
-      : reset
+    return isUnchangedSnapshot(prev, next) ? { kind: 'unchanged', revision: opts.baseRevision } : reset
   }
   const delta = makeDelta(next, opts, n.events.slice(p.events.length))
   return jsonBytes(delta) > (opts.maxDeltaBytes ?? MAX_DELTA_BYTES)

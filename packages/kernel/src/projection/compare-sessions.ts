@@ -54,15 +54,7 @@ function forPricing(e: Request): Request {
   return badMult || badModel ? { ...e, payload: split.length ? {} : { usage } } : e
 }
 
-function snapshot(trace: Trace, pricing: TracePricing) {
-  const [summary, records] = [fold(trace), trace.events.filter(e => e.kind === 'request')]
-  const cost = priceTrace({ ...trace, events: records.map(forPricing) }, pricing)
-  const { tools, requests, aggregates, peaks, unpairedResults } = projectBottlenecks(trace, cost)
-  const [usage, compact, main] = [
-    trace.capabilities.includes('usage'),
-    trace.capabilities.includes('compaction'),
-    mainAgentId(trace),
-  ]
+function collectContextAndModels(trace: Trace, main: string, usage: boolean, compact: boolean) {
   const [ctxInput, compactions]: [(number | undefined)[], number[]] = [[], []]
   const models = new Set<string>()
   for (const e of trace.events) {
@@ -84,6 +76,10 @@ function snapshot(trace: Trace, pricing: TracePricing) {
       })
     }
   }
+  return { ctxInput, compactions, models }
+}
+
+function durationReading(trace: Trace, records: readonly Request[], summary: ReturnType<typeof fold>) {
   const markers = trace.events.flatMap(e =>
     e.kind === 'system' && e.payload.type === 'turn_duration' ? [e.payload.durationMs] : [],
   )
@@ -93,6 +89,27 @@ function snapshot(trace: Trace, pricing: TracePricing) {
   const durBasis = timed ? 'turn' : scopes.size === 1 ? scopes.values().next().value : undefined
   const durValid = durations.every(ms => ms === undefined || nonneg(ms) !== undefined)
   const durTotal = timed ? Math.max(markers.length, summary.turns ?? 0) : records.length
+  return {
+    durBasis,
+    duration: reading(
+      durValid ? summary.durationMs : undefined,
+      durations.filter(ms => nonneg(ms) !== undefined).length,
+      durTotal,
+    ),
+  }
+}
+
+function snapshot(trace: Trace, pricing: TracePricing) {
+  const [summary, records] = [fold(trace), trace.events.filter(e => e.kind === 'request')]
+  const cost = priceTrace({ ...trace, events: records.map(forPricing) }, pricing)
+  const { tools, requests, aggregates, peaks, unpairedResults } = projectBottlenecks(trace, cost)
+  const [usage, compact, main] = [
+    trace.capabilities.includes('usage'),
+    trace.capabilities.includes('compaction'),
+    mainAgentId(trace),
+  ]
+  const { ctxInput, compactions, models } = collectContextAndModels(trace, main, usage, compact)
+  const { durBasis, duration } = durationReading(trace, records, summary)
   const tokens = (field: 'inputTokens' | 'outputTokens') => {
     const amounts = records.map(e => e.payload.usage?.[field])
     const valid = amounts.every(v => v === undefined || nonneg(v) !== undefined)
@@ -128,11 +145,7 @@ function snapshot(trace: Trace, pricing: TracePricing) {
     requests: reading(summary.requests === undefined || (aggregates > 0 && !requests) ? undefined : requests),
     input: tokens('inputTokens'),
     output: tokens('outputTokens'),
-    duration: reading(
-      durValid ? summary.durationMs : undefined,
-      durations.filter(ms => nonneg(ms) !== undefined).length,
-      durTotal,
-    ),
+    duration,
     speed: reading(
       summary.tokensPerSecond,
       records.filter(e => requestTokensPerSecond(e) !== undefined).length,

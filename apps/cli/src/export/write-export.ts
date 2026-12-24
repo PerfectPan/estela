@@ -2,13 +2,14 @@ import type { Trace } from '@rivus/estela-kernel'
 import type { FileHandle } from 'node:fs/promises'
 import { randomBytes } from 'node:crypto'
 import { constants } from 'node:fs'
-import { copyFile, link, lstat, mkdir, open, rename, rm } from 'node:fs/promises'
+import { copyFile, link, mkdir, open, rename, rm } from 'node:fs/promises'
 import { homedir as homeDir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import process from 'node:process'
 import { redactText } from '@rivus/agent-kit/redact'
 import { snapshotPricing, toAtif, toOtlp } from '@rivus/estela-kernel'
 import { errnoCode, homeRedaction } from '@rivus/estela-server'
+import { lstatOrMissing } from '../lstat-or-missing.ts'
 import { writeJson } from './write-json.ts'
 
 export type ExportFormat = 'atif' | 'otlp'
@@ -45,13 +46,6 @@ const quietly = (step: Promise<unknown>): Promise<void> =>
     () => undefined,
   )
 const removeTmp = (path: string): Promise<void> => quietly(rm(path, { force: true }))
-const lstatOrMissing = (path: string) =>
-  lstat(path).catch(error => {
-    if (errnoCode(error) === 'ENOENT') {
-      return undefined
-    }
-    throw error
-  })
 
 async function stageExportFile(dir: string, write: (handle: FileHandle) => Promise<void>): Promise<string> {
   let tempPath: string | undefined
