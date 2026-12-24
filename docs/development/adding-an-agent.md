@@ -54,10 +54,10 @@ Once the new `@rivus/agent-kit` version is published to npm, adopt it in Estela 
 
 | Surface | Files | What to add |
 |---|---|---|
-| Web display name and mark | `apps/web/src/components/common.tsx` | `AGENTS[<id>]`: English product name (never translated) and 1–2 letter mark. |
+| Web display name and mark | `apps/web/src/components/agents.ts` | `AGENTS[<id>]`: English product name (never translated) and 1–2 letter mark. |
 | Web theme colors | `apps/web/src/styles.css` | `--agent-<id>` in both the dark (`:root, html[data-theme="dark"]`) and light (`html[data-theme="light"]`) token blocks. |
 | Site agent list | `apps/site/src/content/agents.ts` | Entry with `id`, `name`, `paths`, and `home` override variables. |
-| Site agent grid | `apps/site/src/landing/sections.tsx` | Revisit the footnote `<li>` column spans (`sm:col-span-2 lg:col-span-2`), which fill the remainder of the fifth row for eighteen agents. |
+| Site agent grid | `apps/site/src/landing/sections/agents-grid.tsx` | Revisit the footnote `<li>` column spans (`sm:col-span-2 lg:col-span-2`), which fill the remainder of the fifth row for eighteen agents. |
 | Site theme colors | `apps/site/src/styles.css` | `--agent-<id>` in both the light (`:root`) and dark (`.dark`) token blocks. |
 | Site agent count copy | `apps/site/src/i18n/dictionary.en.ts`, `apps/site/src/i18n/dictionary.zh-CN.ts` | Update the supported-agent count if the landing copy names it. |
 

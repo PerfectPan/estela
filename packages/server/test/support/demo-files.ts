@@ -6,9 +6,9 @@
 /** `cat -n` style, as Claude Code's Read tool returns a file. */
 export function numbered(text: string, from = 1): string {
   return text
-    .split('\n')
+    .split("\n")
     .map((line, index) => `${String(from + index).padStart(6)}\t${line}`)
-    .join('\n')
+    .join("\n");
 }
 
 export const ROUTE_BEFORE = `import { Hono } from 'hono'
@@ -46,7 +46,7 @@ books.post('/', requireApiKey, async c => {
   }
   const book = await createBook(parsed.data)
   return c.json(book, 201)
-})`
+})`;
 
 export const STORE_BEFORE = `import { db } from '../db.ts'
 
@@ -82,7 +82,7 @@ export async function createBook(input: Omit<Book, 'id' | 'isbn'> & { isbn?: str
     input.year,
   )
   return { id: Number(result.lastID), isbn: null, ...input }
-}`
+}`;
 
 export const STORE_PAGE = `export interface PageOptions {
   author?: string
@@ -102,7 +102,7 @@ export async function listBooksPage(options: PageOptions): Promise<Page> {
   const rows = await db.all<Book>(\`SELECT * FROM books \${where} ORDER BY id LIMIT ?\`, ...params, options.limit + 1)
   const items = rows.slice(0, options.limit)
   return { items, nextCursor: rows.length > options.limit ? items.at(-1)!.id : null }
-}`
+}`;
 
 export const TEST_BEFORE = `import { describe, expect, it, beforeAll } from 'vitest'
 import { app } from '../src/app.ts'
@@ -136,7 +136,7 @@ describe('GET /books', () => {
     const body = await (await app.request('/books?author=Ines%20Varga')).json()
     expect(body.items.every((book: { author: string }) => book.author === 'Ines Varga')).toBe(true)
   })
-})`
+})`;
 
 export const README_API = `## API
 
@@ -146,74 +146,74 @@ export const README_API = `## API
 | GET    | /books/:id   | One book, or 404.                       |
 | POST   | /books       | Needs \`x-api-key\`. Body: title, author, year, isbn? |
 
-Responses are JSON. Errors look like \`{ "error": "not_found" }\`.`
+Responses are JSON. Errors look like \`{ "error": "not_found" }\`.`;
 
 export const MIGRATION_ISBN = `-- 0003: optional ISBN-13 per book
 ALTER TABLE books ADD COLUMN isbn TEXT;
-CREATE UNIQUE INDEX books_isbn_idx ON books (isbn) WHERE isbn IS NOT NULL;`
+CREATE UNIQUE INDEX books_isbn_idx ON books (isbn) WHERE isbn IS NOT NULL;`;
 
 export const MIGRATION_INDEX = `-- 0004: keyset pagination by author walks (author, id) instead of scanning books
-CREATE INDEX IF NOT EXISTS books_author_id_idx ON books (author, id);`
+CREATE INDEX IF NOT EXISTS books_author_id_idx ON books (author, id);`;
 
-const AUTHORS = ['Ines Varga', 'Tomas Reyes', 'Mara Ocampo', 'Jun Takeda', 'Lena Ostrova', 'Pavel Brandt']
-const WORDS = ['Salt', 'Lanterns', 'Orchard', 'Winter', 'Harbor', 'Glass', 'Atlas', 'Copper', 'Tides', 'Quiet']
+const AUTHORS = ["Ines Varga", "Tomas Reyes", "Mara Ocampo", "Jun Takeda", "Lena Ostrova", "Pavel Brandt"];
+const WORDS = ["Salt", "Lanterns", "Orchard", "Winter", "Harbor", "Glass", "Atlas", "Copper", "Tides", "Quiet"];
 
 /** The verbose Vitest report of the whole suite: `failing` names the test that fails. */
 export function vitestRun(
   cwd: string,
   file: string,
   tests: string[],
-  failing?: { name: string; message: string[] },
+  failing?: { name: string; message: string[] }
 ): string {
-  const lines = [` RUN  v3.2.4 ${cwd}`, '']
+  const lines = [` RUN  v3.2.4 ${cwd}`, ""];
   for (const name of tests) {
-    const ms = 3 + ((name.length * 7) % 40)
-    lines.push(`   ${name === failing?.name ? '×' : '✓'} ${file} > ${name} ${ms}ms`)
+    const ms = 3 + ((name.length * 7) % 40);
+    lines.push(`   ${name === failing?.name ? "×" : "✓"} ${file} > ${name} ${ms}ms`);
   }
   if (failing) {
-    lines.push('', '⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯', '', ` FAIL  ${file} > ${failing.name}`, ...failing.message)
+    lines.push("", "⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯", "", ` FAIL  ${file} > ${failing.name}`, ...failing.message);
   }
-  const passed = tests.length - (failing ? 1 : 0)
+  const passed = tests.length - (failing ? 1 : 0);
   lines.push(
-    '',
-    ` Test Files  ${failing ? '1 failed' : '1 passed'} (1)`,
+    "",
+    ` Test Files  ${failing ? "1 failed" : "1 passed"} (1)`,
     `      Tests  ${failing ? `1 failed | ${passed} passed` : `${passed} passed`} (${tests.length})`,
-    `   Duration  ${(0.6 + tests.length * 0.04).toFixed(2)}s`,
-  )
-  return lines.join('\n')
+    `   Duration  ${(0.6 + tests.length * 0.04).toFixed(2)}s`
+  );
+  return lines.join("\n");
 }
 
 /** The whole suite across files, as `pnpm test` prints it. */
 export function fullSuite(cwd: string): string {
   const files = [
-    ['test/books.test.ts', 7],
-    ['test/book-by-id.test.ts', 4],
-    ['test/create-book.test.ts', 9],
-    ['test/api-key.test.ts', 5],
-    ['test/migrations.test.ts', 6],
-    ['test/health.test.ts', 2],
-  ] as const
-  const lines = [`> tinyshelf@0.4.0 test ${cwd}`, '> vitest run', '', ` RUN  v3.2.4 ${cwd}`, '']
-  let total = 0
+    ["test/books.test.ts", 7],
+    ["test/book-by-id.test.ts", 4],
+    ["test/create-book.test.ts", 9],
+    ["test/api-key.test.ts", 5],
+    ["test/migrations.test.ts", 6],
+    ["test/health.test.ts", 2]
+  ] as const;
+  const lines = [`> tinyshelf@0.4.0 test ${cwd}`, "> vitest run", "", ` RUN  v3.2.4 ${cwd}`, ""];
+  let total = 0;
   for (const [file, count] of files) {
-    total += count
-    lines.push(` ✓ ${file} (${count} tests) ${40 + count * 11}ms`)
+    total += count;
+    lines.push(` ✓ ${file} (${count} tests) ${40 + count * 11}ms`);
   }
-  lines.push('', ' Test Files  6 passed (6)', `      Tests  ${total} passed (${total})`, '   Duration  2.31s')
-  return lines.join('\n')
+  lines.push("", " Test Files  6 passed (6)", `      Tests  ${total} passed (${total})`, "   Duration  2.31s");
+  return lines.join("\n");
 }
 
 /** `grep -rn` style hits. */
 export function grepHits(hits: [string, number, string][]): string {
-  return hits.map(([file, line, text]) => `${file}:${line}:${text}`).join('\n')
+  return hits.map(([file, line, text]) => `${file}:${line}:${text}`).join("\n");
 }
 
 /** Seed rows as `seed.ts` prints them with `--dry-run`. */
 export function seedPreview(count: number): string {
-  const rows = ['id | title | author | year']
+  const rows = ["id | title | author | year"];
   for (let id = 1; id <= count; id++) {
-    const title = `${WORDS[id % WORDS.length]} ${WORDS[(id * 3) % WORDS.length]!.toLowerCase()}`
-    rows.push(`${id} | ${title} | ${AUTHORS[id % AUTHORS.length]} | ${1950 + ((id * 7) % 70)}`)
+    const title = `${WORDS[id % WORDS.length]} ${WORDS[(id * 3) % WORDS.length]!.toLowerCase()}`;
+    rows.push(`${id} | ${title} | ${AUTHORS[id % AUTHORS.length]} | ${1950 + ((id * 7) % 70)}`);
   }
-  return rows.join('\n')
+  return rows.join("\n");
 }

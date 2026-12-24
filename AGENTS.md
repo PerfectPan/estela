@@ -51,9 +51,9 @@ Generic inspect DevTool for agent session logs. Not a harness. Not dsh Trajector
 - UI: `apps/web` uses Solid + Tailwind v4. `apps/site` uses React + TanStack Start + Fumadocs + Tailwind v4.
 - The toolchain is Vite+ (`vite-plus`, CLI `vp`). Each workspace package has one `vite.config.ts` for `vp test` and its build (`vp pack` in `apps/cli` and `apps/dsh-plugin`, `vp build` in `apps/web` and `apps/site`; `apps/dsh-plugin/scripts/build-client.mjs` wraps the plugin's client bundle); `tsc` stays the type check. `apps/site`'s generated files (`src/route-tree.gen.ts`, committed so `tsc` runs before a build, and `.source/` from `fumadocs-mdx`) are ignored for lint and format (`**/*.gen.ts`, `**/.source/**`). Test files import from `vite-plus/test`, not `vitest`. A `vite-plus` upgrade moves other pinned versions with it; rules in `CONTRIBUTING.md#pull-request-gates`.
 - Put unit tests next to the code they test (for TypeScript, `foo.test.ts` beside `foo.ts`; other languages follow their own convention). Integration tests, which cross modules, run a built artifact, or go through an external boundary such as HTTP or a database, live in the package's `test/` directory, with shared fixtures under `test/fixtures/`.
-- Lint and format settings live only in the `lint` and `fmt` blocks of the root `vite.config.ts`, built on `@perfectpan/lint-config/vite-plus`; a project's `vite.config.ts` has neither block, so `vp lint` and `vp fmt` find the root one. Do not relax shared size/complexity limits (`complexity`, `max-lines`, `max-lines-per-function`, `max-depth`) in root `vite.config.ts` or add `lint`/`fmt` blocks to sub-package `vite.config.*` (`scripts/check-conventions.mjs` enforces this).
-- Lint is oxlint through `vp lint`: `pnpm -r lint` per package, and `node scripts/lint-scripts.mjs` for the root `scripts/` and `vite.config.ts`. `curly: all` is on: every `if`, `else`, `for`, `while`, and `do` body is a braced block.
-- Format is oxfmt through `vp fmt` (`apps/cli` owns the vite-plus that the root scripts run) over JS and TS under `apps/`, `packages/`, and `scripts/`, and the root `vite.config.ts`. `node scripts/format.mjs` writes; `--check` verifies. Markdown, JSON, and fixtures are not formatted.
+- Lint and format settings live only in the `lint` and `fmt` blocks of the root `vite.config.ts`, built on `@perfectpan/lint-config/vite-plus`; a project's `vite.config.ts` has neither block, so `vp lint` and `vp fmt` find the root one. The `fmt` block spreads `...fmt` with no style overrides (only extending `ignorePatterns`), and `lint.overrides` does not turn off `react/no-multi-comp`. Do not relax shared size/complexity limits (`complexity`, `max-lines`, `max-lines-per-function`, `max-depth`), disable `react/no-multi-comp`, override shared `fmt` style options (`semi`, `singleQuote`, `jsxSingleQuote`, `trailingComma`, `arrowParens`, `printWidth`, `tabWidth`, `useTabs`, `quoteProps`, `bracketSpacing`) in root `vite.config.ts`, or add `lint`/`fmt` blocks to sub-package `vite.config.*` (`scripts/check-conventions.mjs` enforces this).
+- Lint is oxlint through `vp lint`: `pnpm run lint` (`pnpm -r lint` per package), and `node scripts/lint-scripts.mjs` for the root `scripts/` and `vite.config.ts`. `curly: all` is on: every `if`, `else`, `for`, `while`, and `do` body is a braced block.
+- Format is oxfmt through `vp fmt` (`apps/cli` owns the vite-plus that the root scripts run) over JS and TS under `apps/`, `packages/`, and `scripts/`, and the root `vite.config.ts`. `pnpm run format` (`node scripts/format.mjs`) writes; `pnpm run format:check` (`--check`) verifies. Markdown, JSON, and fixtures are not formatted.
 - A PR that changes shipped files under `apps/` or `packages/` carries a changeset under `.changeset/`; rules in `CONTRIBUTING.md#release-intent`. Do not edit generated changelogs or add a hand-written root `CHANGELOG.md`.
 - Read [`docs/AGENTS.md`](docs/AGENTS.md) before writing non-code knowledge: adding or changing a file under `docs/`, choosing between a doc and a `Why:` comment, or retiring a Plan. Contribution workflow and active implementation plans live in `CONTRIBUTING.md` and `docs/plans/`. Do not copy the `technical-design-docs` skill into this repo.
 - File and directory names are kebab-case, production code files have at most 500 lines (test files exempt), and files group into directories by responsibility without redundant directory prefixes; rules in `CONTRIBUTING.md#file-conventions`. Keep package and subpath boundaries intact when reorganizing modules: `@rivus/estela-kernel` and `@rivus/estela-core` must stay `node:*`-free and DevFrame-free, `@rivus/estela-server/core` must stay DevFrame-free and `node:sqlite`-free, `@rivus/estela-web/embed` must stay free of DevFrame and the session browser, and `@rivus/estela-kernel/reconstruct` keeps its standalone subpath entry.
@@ -80,14 +80,17 @@ gh repo-checks pr-body pr-body.md
 pnpm install
 gh repo-checks release-plan
 node scripts/check-release-intent.mjs
-node scripts/format.mjs --check
+pnpm run format
+pnpm run format:check
 node scripts/lint-scripts.mjs
-pnpm lint
-pnpm test
-pnpm typecheck
-pnpm --filter @rivus/estela-kernel run duplicates
-pnpm --filter @rivus/estela-kernel run knip
-pnpm --filter @rivus/estela-kernel run knip:production
+pnpm run lint
+pnpm run test
+pnpm run typecheck
+pnpm run duplicates
+pnpm run duplicates:audit
+pnpm run knip
+pnpm run knip:production
+pnpm run check
 pnpm build
 node scripts/check-layers.mjs
 node scripts/check-browser-bundle.mjs

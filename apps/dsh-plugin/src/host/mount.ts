@@ -1,70 +1,70 @@
-import process from 'node:process'
-import { injectReportData, LoadCancelledError, reportFilename, type ReportLocale } from '@rivus/estela-core'
-import { createEstelaCore, type EstelaCore, type EstelaCoreOptions } from '@rivus/estela-server/core'
-import { CHANNEL, type ReportExportPayload } from '../contract/channel.ts'
-import { createChannelHost } from './channel.ts'
-import { resolveConnectionRpc, type HostContext } from './rpc.ts'
-import { createSessionRegistry } from './sessions.ts'
-import type { LoadViewOptions, PluginStore } from './worker/protocol.ts'
-import { createWorkerPluginStore } from './worker/store-proxy.ts'
+import process from "node:process";
+import { injectReportData, LoadCancelledError, reportFilename, type ReportLocale } from "@rivus/estela-core";
+import { createEstelaCore, type EstelaCore, type EstelaCoreOptions } from "@rivus/estela-server/core";
+import { CHANNEL, type ReportExportPayload } from "../contract/channel.ts";
+import { createChannelHost } from "./channel.ts";
+import { resolveConnectionRpc, type HostContext } from "./rpc.ts";
+import { createSessionRegistry } from "./sessions.ts";
+import type { LoadViewOptions, PluginStore } from "./worker/protocol.ts";
+import { createWorkerPluginStore } from "./worker/store-proxy.ts";
 
 export async function loadViewFromCore(core: EstelaCore, traceId: string, options?: LoadViewOptions) {
-  const signal = options?.signal
+  const signal = options?.signal;
   const check = (): void => {
     if (signal?.aborted) {
-      throw new LoadCancelledError(traceId)
+      throw new LoadCancelledError(traceId);
     }
-  }
-  check()
-  const handle = await core.store.open(traceId)
+  };
+  check();
+  const handle = await core.store.open(traceId);
   if (!handle.cached) {
-    let onAbort: (() => void) | undefined
+    let onAbort: (() => void) | undefined;
     const cancelled = new Promise<never>((_, reject) => {
-      onAbort = () => (handle.release(), reject(new LoadCancelledError(traceId)))
+      onAbort = () => (handle.release(), reject(new LoadCancelledError(traceId)));
       if (signal?.aborted) {
-        onAbort()
+        onAbort();
       } else {
-        signal?.addEventListener('abort', onAbort, { once: true })
+        signal?.addEventListener("abort", onAbort, { once: true });
       }
-    })
-    cancelled.catch(() => {})
+    });
+    cancelled.catch(() => {});
     try {
-      await Promise.race([handle.done, cancelled])
+      await Promise.race([handle.done, cancelled]);
     } finally {
       if (onAbort) {
-        signal?.removeEventListener('abort', onAbort)
+        signal?.removeEventListener("abort", onAbort);
       }
-      handle.release()
+      handle.release();
     }
   }
-  check()
+  check();
   const value =
     options?.sinceTraceId !== undefined
       ? await core.store.viewSince(traceId, options.sinceTraceId)
-      : await core.store.view(traceId)
-  check()
-  const target = await core.store.watchedTarget(traceId).catch(() => undefined)
-  check()
+      : await core.store.view(traceId);
+  check();
+  const target = await core.store.watchedTarget(traceId).catch(() => undefined);
+  check();
   return {
     value,
-    ...(target ? { watchedFiles: [...target.files], unavailableLanes: [...target.unavailableLanes] } : {}),
-  }
+    ...(target ? { watchedFiles: [...target.files], unavailableLanes: [...target.unavailableLanes] } : {})
+  };
 }
 
 export async function buildReportPayload(
   core: EstelaCore,
   traceId: string,
   locale: ReportLocale | undefined,
-  templateHtml: string,
+  templateHtml: string
 ): Promise<ReportExportPayload> {
-  const report = await core.report(traceId, locale)
+  const report = await core.report(traceId, locale);
   return {
     filename: reportFilename(report.trace.session.id),
     html: injectReportData(templateHtml, report),
     truncated: report.truncated,
     events: report.events.length,
-    total: report.total,
-  }
+    total: report.total
+  };
 }
 
 /** @internal */
@@ -72,52 +72,52 @@ export const createLocalPluginStore = (core: EstelaCore): PluginStore => ({
   cachedKeys: () => core.store.cachedKeys(),
   loadView: (traceId, options) => loadViewFromCore(core, traceId, options),
   event: (traceId, id) => core.store.event(traceId, id),
-  report: (traceId, locale, templateHtml) => buildReportPayload(core, traceId, locale, templateHtml),
-})
+  report: (traceId, locale, templateHtml) => buildReportPayload(core, traceId, locale, templateHtml)
+});
 
 export function mountHost(
   ctx: HostContext,
   opts: {
-    readonly platform?: EstelaCoreOptions['platform']
-    readonly workerEntry?: string | URL
-    readonly workerHome?: string
-    readonly readReportShell?: () => Promise<string>
-  } = {},
+    readonly platform?: EstelaCoreOptions["platform"];
+    readonly workerEntry?: string | URL;
+    readonly workerHome?: string;
+    readonly readReportShell?: () => Promise<string>;
+  } = {}
 ): void {
-  const redacts = (opts.platform?.env ?? process.env).ESTELA_REDACT !== '0'
-  let resolveTrace: EstelaCoreOptions['resolve'] = () => undefined
-  const resolve = (id: string) => resolveTrace?.(id)
-  const core = createEstelaCore({ ...(opts.platform ? { platform: opts.platform } : {}), redacts, resolve })
+  const redacts = (opts.platform?.env ?? process.env).ESTELA_REDACT !== "0";
+  let resolveTrace: EstelaCoreOptions["resolve"] = () => undefined;
+  const resolve = (id: string) => resolveTrace?.(id);
+  const core = createEstelaCore({ ...(opts.platform ? { platform: opts.platform } : {}), redacts, resolve });
   const workerStore =
     !opts.platform && opts.workerEntry !== undefined
       ? createWorkerPluginStore({
           entryUrl: opts.workerEntry,
           redacts,
           home: opts.workerHome ?? core.platform.home,
-          resolve,
+          resolve
         })
-      : undefined
-  const store: PluginStore = workerStore ?? createLocalPluginStore(core)
+      : undefined;
+  const store: PluginStore = workerStore ?? createLocalPluginStore(core);
   const sessions = createSessionRegistry({
     persistence: ctx.sessionPersistence,
     fs: core.platform.fs,
     store,
-    redact: core.redact,
-  })
-  resolveTrace = id => sessions.resolve(id)
-  const shellOpt = opts.readReportShell ? { readReportShell: opts.readReportShell } : {}
-  const channel = createChannelHost({ store, redact: core.redact, sessions, ...shellOpt })
+    redact: core.redact
+  });
+  resolveTrace = (id) => sessions.resolve(id);
+  const shellOpt = opts.readReportShell ? { readReportShell: opts.readReportShell } : {};
+  const channel = createChannelHost({ store, redact: core.redact, sessions, ...shellOpt });
   ctx.effect(() => {
-    const unregister = resolveConnectionRpc(ctx.connection).handle(CHANNEL, channel.handler)
+    const unregister = resolveConnectionRpc(ctx.connection).handle(CHANNEL, channel.handler);
     return async () => {
-      channel.dispose()
+      channel.dispose();
       try {
-        await unregister?.()
+        await unregister?.();
       } catch {
         // Keep disposal fault-contained so an unregister error never leaks the worker or reaches dsh.
       } finally {
-        await workerStore?.dispose().catch(() => {})
+        await workerStore?.dispose().catch(() => {});
       }
-    }
-  }, '@rivus/dsh-estela: /estela rpc channel')
+    };
+  }, "@rivus/dsh-estela: /estela rpc channel");
 }

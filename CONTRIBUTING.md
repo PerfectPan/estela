@@ -5,7 +5,7 @@
 1. Clone the repository: `git clone https://github.com/PerfectPan/estela.git`.
 2. Use Node.js `^26.13.1` (26.13.1 or later within 26.x); `pnpm install` rejects other versions. pnpm switches to the version the root `package.json` pins.
 3. Install the dependencies and the Git hooks: `pnpm install`, then `./scripts/install-git-hooks.sh`.
-4. Before you open a pull request, run the five gates: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`, and `node scripts/format.mjs --check`. The pre-commit hook runs the repository checks.
+4. Before you open a pull request, run `pnpm run check` (format check, repository conventions, layers, doc translations, lint, duplicates, knip, typecheck, and tests) plus `pnpm build`. The pre-commit hook runs the repository checks.
 5. Run the app on synthetic sessions as [Development](docs/development/setup.md#run-the-ui) shows.
 
 Ask questions and propose changes in a [GitHub issue](https://github.com/PerfectPan/estela/issues/new/choose) (bug, feature, or task template). A typo or narrow documentation fix can go straight to a pull request. The sections below are the full rules.
@@ -25,14 +25,15 @@ node scripts/check-browser-bundle.mjs
 gh repo-checks pr-title "docs: add external release plan"
 gh repo-checks pr-body pr-body.md
 pnpm install
-node scripts/format.mjs --check
+pnpm run format:check
 node scripts/lint-scripts.mjs
 pnpm lint
 pnpm test
 pnpm typecheck
-pnpm --filter @rivus/estela-kernel run duplicates
-pnpm --filter @rivus/estela-kernel run knip
-pnpm --filter @rivus/estela-kernel run knip:production
+pnpm run duplicates
+pnpm run knip
+pnpm run knip:production
+pnpm run check
 pnpm build
 cd apps/cli && pnpm run dev
 ```
@@ -217,7 +218,7 @@ The project is licensed under GPL-3.0-only (`LICENSE`). Distributing the softwar
 
 `node scripts/check-conventions.mjs` checks every tracked file. CI and the pre-commit hook run it.
 
-The shared lint config adds kebab-case and file-size rules; `check-conventions.mjs` enforces the stricter kebab-case rules and 500-line production cap. `apps/web/src/**/*.tsx` and `apps/site/src/**/*.tsx` allow colocated private helper components (`react/no-multi-comp: 'off'` in the root `vite.config.ts`) within the 500-line ceiling.
+The shared lint config adds kebab-case, single-component, and file-size rules; `check-conventions.mjs` enforces the stricter kebab-case rules, the 500-line production cap, and unified root `vite.config.ts` lint/fmt settings.
 
 ## Repository Architecture
 

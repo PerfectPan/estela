@@ -1,94 +1,94 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import type { Dictionary } from '@/i18n/dictionary.en.ts'
-import type { Locale } from '@/i18n/locale.ts'
-import { useLanguage } from '@/hooks/use-language.ts'
-import { cx } from '@/lib/cva.ts'
-import type { AnchorId } from './wake-renderer.ts'
-import { compactTokens, sessionShape } from './session-shape.ts'
-import { WakeFallback } from './wake-fallback.tsx'
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { Dictionary } from "@/i18n/dictionary.en.ts";
+import type { Locale } from "@/i18n/locale.ts";
+import { useLanguage } from "@/hooks/use-language.ts";
+import { cx } from "@/lib/cva.ts";
+import type { AnchorId } from "./wake-renderer.ts";
+import { compactTokens, sessionShape } from "./session-shape.ts";
+import { WakeFallback } from "./wake-fallback.tsx";
 
 const BADGE =
-  'block -translate-x-1/2 -translate-y-full rounded-md border border-border bg-background/80 px-2 py-1 font-mono text-[11px] whitespace-nowrap backdrop-blur-sm'
-const FALLBACK_CLS = 'scene-fade absolute inset-x-[4%] top-[12%] bottom-[6%] h-auto w-[92%]'
+  "block -translate-x-1/2 -translate-y-full rounded-md border border-border bg-background/80 px-2 py-1 font-mono text-[11px] whitespace-nowrap backdrop-blur-sm";
+const FALLBACK_CLS = "scene-fade absolute inset-x-[4%] top-[12%] bottom-[6%] h-auto w-[92%]";
 
 export function WakeScene({ locale, t, className }: { locale: Locale; t: Dictionary; className?: string }) {
-  const active = useLanguage().lang === locale
-  const shape = useMemo(() => sessionShape(), [])
-  const [live, setLive] = useState(false)
-  const labels = useRef<Partial<Record<AnchorId, HTMLSpanElement | null>>>({})
-  const hostRef = useRef<HTMLDivElement>(null)
-  const canvasRef = useRef<HTMLCanvasElement>(null)
-  const s = t.hero.scene
-  const comp = `${s.compaction} · ${compactTokens(shape.compaction.before)} → ${compactTokens(shape.compaction.after)}`
+  const active = useLanguage().lang === locale;
+  const shape = useMemo(() => sessionShape(), []);
+  const [live, setLive] = useState(false);
+  const labels = useRef<Partial<Record<AnchorId, HTMLSpanElement | null>>>({});
+  const hostRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const s = t.hero.scene;
+  const comp = `${s.compaction} · ${compactTokens(shape.compaction.before)} → ${compactTokens(shape.compaction.after)}`;
   const notes: [AnchorId, string, string][] = [
-    ['context', s.context, 'text-muted-foreground'],
-    ['compaction', comp, 'text-foreground'],
-    ['lane', s.lane, 'text-lane-link'],
-    ['selected', s.selected, 'text-kind-request'],
-  ]
+    ["context", s.context, "text-muted-foreground"],
+    ["compaction", comp, "text-foreground"],
+    ["lane", s.lane, "text-lane-link"],
+    ["selected", s.selected, "text-kind-request"]
+  ];
 
   useEffect(() => {
     if (!active) {
-      setLive(false)
-      return
+      setLive(false);
+      return;
     }
-    const motion = window.matchMedia('(prefers-reduced-motion: reduce)')
-    let dispose: (() => void) | undefined
-    let cancelled = false
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let dispose: (() => void) | undefined;
+    let cancelled = false;
     const stop = () => {
-      cancelled = true
-      dispose?.()
-      dispose = undefined
-      setLive(false)
-    }
+      cancelled = true;
+      dispose?.();
+      dispose = undefined;
+      setLive(false);
+    };
     const onMotion = () => {
       if (motion.matches) {
-        stop()
+        stop();
       }
-    }
-    motion.addEventListener('change', onMotion)
-    const [host, canvas] = [hostRef.current, canvasRef.current]
+    };
+    motion.addEventListener("change", onMotion);
+    const [host, canvas] = [hostRef.current, canvasRef.current];
     if (!motion.matches && host && canvas) {
-      void import('./wake-renderer.ts').then(({ createWakeRenderer }) => {
+      void import("./wake-renderer.ts").then(({ createWakeRenderer }) => {
         if (cancelled) {
-          return
+          return;
         }
         const onAnchors = (points: Record<AnchorId, { x: number; y: number }>) => {
           for (const [id, pt] of Object.entries(points)) {
-            const el = labels.current[id as AnchorId]
+            const el = labels.current[id as AnchorId];
             if (el) {
-              el.style.transform = `translate3d(${pt.x.toFixed(1)}px, ${pt.y.toFixed(1)}px, 0)`
+              el.style.transform = `translate3d(${pt.x.toFixed(1)}px, ${pt.y.toFixed(1)}px, 0)`;
             }
           }
-        }
+        };
         dispose = createWakeRenderer({
           canvas,
           host,
           shape,
           onAnchors,
           onReady: () => setLive(true),
-          onLost: stop,
-        })?.dispose
-      })
+          onLost: stop
+        })?.dispose;
+      });
     }
     return () => {
-      motion.removeEventListener('change', onMotion)
-      stop()
-    }
-  }, [active, shape])
+      motion.removeEventListener("change", onMotion);
+      stop();
+    };
+  }, [active, shape]);
 
-  const vis = (on: boolean) => (on ? 'opacity-100' : 'opacity-0')
-  const setRef = (id: AnchorId) => (el: HTMLSpanElement | null) => void (labels.current[id] = el)
+  const vis = (on: boolean) => (on ? "opacity-100" : "opacity-0");
+  const setRef = (id: AnchorId) => (el: HTMLSpanElement | null) => void (labels.current[id] = el);
   return (
-    <div ref={hostRef} className={cx('relative', className)} data-scene={live ? 'webgl' : 'static'}>
+    <div ref={hostRef} className={cx("relative", className)} data-scene={live ? "webgl" : "static"}>
       <WakeFallback shape={shape} t={t} className={cx(FALLBACK_CLS, vis(!live))} />
       <canvas
-        key={active ? 'active' : 'idle'}
+        key={active ? "active" : "idle"}
         ref={canvasRef}
-        className={cx('scene-fade absolute inset-0 size-full', vis(live))}
+        className={cx("scene-fade absolute inset-0 size-full", vis(live))}
         aria-hidden="true"
       />
-      <div className={cx('scene-fade pointer-events-none absolute inset-0', vis(live))}>
+      <div className={cx("scene-fade pointer-events-none absolute inset-0", vis(live))}>
         {notes.map(([id, text, tone]) => (
           <span key={id} ref={setRef(id)} className="absolute top-0 left-0 will-change-transform" aria-hidden="true">
             <span className={cx(BADGE, tone)}>{text}</span>
@@ -96,5 +96,5 @@ export function WakeScene({ locale, t, className }: { locale: Locale; t: Diction
         ))}
       </div>
     </div>
-  )
+  );
 }

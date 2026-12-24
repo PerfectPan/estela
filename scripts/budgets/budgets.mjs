@@ -1,9 +1,9 @@
 // Performance and size budgets checked by `node scripts/check-budgets.mjs`.
 // Time budgets catch order-of-magnitude regressions on slow CI runners; size budgets leave 10-25% headroom.
-export const SESSIONS_PER_AGENT = 2500
-export const LARGE_SESSION_BYTES = 100 * 1000 * 1000
+export const SESSIONS_PER_AGENT = 2500;
+export const LARGE_SESSION_BYTES = 100 * 1000 * 1000;
 
-const UNIT_SCALE = { ms: 1, kb: 1000, mb: 1000 * 1000 }
+const UNIT_SCALE = { ms: 1, kb: 1000, mb: 1000 * 1000 };
 
 // id | unit | scale | limit | enforced | label | reason
 const SPEC = `
@@ -22,11 +22,11 @@ dsh-report-shell-raw  | bytes | kb | 480   | 1 | dsh plugin dist/report-shell.ht
 dsh-report-shell-gzip | bytes | kb | 135   | 1 | dsh plugin dist/report-shell.html, gzip     | 111.9 kB gzipped; ~20% headroom.
 dsh-host              | bytes | kb | 1260  | 1 | dsh plugin dist/host.mjs                    | 1,108.9 kB DevFrame-free server core + agent-kit 0.30.0; ~14% headroom.
 dsh-tarball           | bytes | kb | 650   | 1 | dsh plugin tarball (pnpm pack)              | 561.6 kB plugin tarball with report shell, notices, icon, and cordis.patch.yml; ~16% headroom.
-`
+`;
 
 export const BUDGETS = SPEC.trim()
-  .split('\n')
-  .map(line => {
-    const [id, unit, scale, limit, enforced, label, reason] = line.split('|').map(s => s.trim())
-    return { id, label, unit, limit: Number(limit) * UNIT_SCALE[scale], enforced: enforced === '1', reason }
-  })
+  .split("\n")
+  .map((line) => {
+    const [id, unit, scale, limit, enforced, label, reason] = line.split("|").map((s) => s.trim());
+    return { id, label, unit, limit: Number(limit) * UNIT_SCALE[scale], enforced: enforced === "1", reason };
+  });

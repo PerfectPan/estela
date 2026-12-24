@@ -18,6 +18,13 @@
   },
   "scripts": {
     "build": "pnpm -r build",
+    "check": "pnpm run format:check && node scripts/check-conventions.mjs && node --test scripts/check-conventions.test.mjs scripts/check-release-intent.test.mjs && node scripts/check-layers.mjs && node scripts/check-doc-translations.mjs && pnpm run lint && node scripts/lint-scripts.mjs && pnpm run duplicates && pnpm run knip && pnpm run knip:production && pnpm run typecheck && pnpm run test",
+    "duplicates": "pnpm --filter @rivus/estela-kernel run duplicates",
+    "duplicates:audit": "pnpm --filter @rivus/estela-kernel run duplicates:audit",
+    "format": "node scripts/format.mjs",
+    "format:check": "node scripts/format.mjs --check",
+    "knip": "pnpm --filter @rivus/estela-kernel run knip",
+    "knip:production": "pnpm --filter @rivus/estela-kernel run knip:production",
     "lint": "pnpm -r lint",
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck"

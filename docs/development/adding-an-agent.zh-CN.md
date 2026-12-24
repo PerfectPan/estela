@@ -1,6 +1,6 @@
 > 中文阅读版。以英文原文 docs/development/adding-an-agent.md 为准。
 
-<!-- source-blob: da909ec32db48b4ae05e2bb73b588981dbb24002 -->
+<!-- source-blob: d48b4ae4c3207840a360d7072ed111205b7d1770 -->
 
 # 添加代理
 
@@ -58,10 +58,10 @@
 
 | 位置 | 文件 | 需要添加的内容 |
 |---|---|---|
-| Web 显示名称与徽标 | `apps/web/src/components/common.tsx` | `AGENTS[<id>]`：英文产品名称（不翻译）与 1–2 个字母标记。 |
+| Web 显示名称与徽标 | `apps/web/src/components/agents.ts` | `AGENTS[<id>]`：英文产品名称（不翻译）与 1–2 个字母标记。 |
 | Web 主题颜色 | `apps/web/src/styles.css` | 在深色（`:root, html[data-theme="dark"]`）与浅色（`html[data-theme="light"]`）令牌块中添加 `--agent-<id>`。 |
 | 站点代理列表 | `apps/site/src/content/agents.ts` | 包含 `id`、`name`、`paths` 和主目录覆盖变量 `home` 的条目。 |
-| 站点代理网格 | `apps/site/src/landing/sections.tsx` | 检查底部注释 `<li>` 的跨列类名（`sm:col-span-2 lg:col-span-2`），当前对应十八个代理在第五行的剩余格位。 |
+| 站点代理网格 | `apps/site/src/landing/sections/agents-grid.tsx` | 检查底部注释 `<li>` 的跨列类名（`sm:col-span-2 lg:col-span-2`），当前对应十八个代理在第五行的剩余格位。 |
 | 站点主题颜色 | `apps/site/src/styles.css` | 在浅色（`:root`）与深色（`.dark`）令牌块中添加 `--agent-<id>`。 |
 | 站点代理数量文案 | `apps/site/src/i18n/dictionary.en.ts`、`apps/site/src/i18n/dictionary.zh-CN.ts` | 若落地页文案提及支持的代理数量，同步更新。 |
 
