@@ -1,10 +1,10 @@
-import { fileURLToPath } from 'node:url'
-import tailwindcss from '@tailwindcss/vite'
-import solid from 'vite-plugin-solid'
-import { defineConfig } from 'vite-plus'
+import { fileURLToPath } from "node:url";
+import tailwindcss from "@tailwindcss/vite";
+import solid from "vite-plugin-solid";
+import { defineConfig } from "vite-plus";
 
-const clientRoot = fileURLToPath(new URL('src', import.meta.url))
-const FONTSOURCE_IMPORT = /^\s*@import\s+["']@fontsource\/[^"']+["']\s*;\s*$/gm
+const clientRoot = fileURLToPath(new URL("src", import.meta.url));
+const FONTSOURCE_IMPORT = /^\s*@import\s+["']@fontsource\/[^"']+["']\s*;\s*$/gm;
 
 /**
  * Embed builds inject no `@font-face` rules or webfont files: the embedded workspace uses the
@@ -12,57 +12,57 @@ const FONTSOURCE_IMPORT = /^\s*@import\s+["']@fontsource\/[^"']+["']\s*;\s*$/gm
  */
 function stripEmbedFonts() {
   return {
-    name: 'estela-embed-no-fonts',
-    enforce: 'pre' as const,
+    name: "estela-embed-no-fonts",
+    enforce: "pre" as const,
     transform(code: string, id: string) {
-      const file = id.split('?', 1)[0]?.replaceAll('\\', '/')
-      if (file?.endsWith('/styles.css')) {
-        return code.replace(FONTSOURCE_IMPORT, '')
+      const file = id.split("?", 1)[0]?.replaceAll("\\", "/");
+      if (file?.endsWith("/styles.css")) {
+        return code.replace(FONTSOURCE_IMPORT, "");
       }
-      return undefined
-    },
-  }
+      return undefined;
+    }
+  };
 }
 
 export default defineConfig(({ mode }) => {
-  const embed = mode === 'embed'
+  const embed = mode === "embed";
   return {
-    base: './',
+    base: "./",
     root: clientRoot,
-    define: embed ? { 'process.env.NODE_ENV': '"production"' } : undefined,
+    define: embed ? { "process.env.NODE_ENV": '"production"' } : undefined,
     plugins: [...(embed ? [stripEmbedFonts()] : []), solid(), tailwindcss()],
     resolve: {
       alias: {
-        '@': clientRoot,
-      },
+        "@": clientRoot
+      }
     },
     build: embed
       ? {
-          outDir: fileURLToPath(new URL('dist-embed', import.meta.url)),
+          outDir: fileURLToPath(new URL("dist-embed", import.meta.url)),
           emptyOutDir: true,
           lib: {
-            entry: fileURLToPath(new URL('src/embed/index.ts', import.meta.url)),
-            formats: ['es'],
-            fileName: () => 'index.js',
+            entry: fileURLToPath(new URL("src/embed/index.ts", import.meta.url)),
+            formats: ["es"],
+            fileName: () => "index.js"
           },
           rolldownOptions: {
-            output: { codeSplitting: false },
-          },
+            output: { codeSplitting: false }
+          }
         }
       : {
-          outDir: fileURLToPath(new URL('dist', import.meta.url)),
+          outDir: fileURLToPath(new URL("dist", import.meta.url)),
           emptyOutDir: true,
           rolldownOptions: {
             // One script: the report inlines it into `index.html`, and a page opened from `file://` cannot
             // load a split chunk (DevFrame's client imports its browser-agent bridge lazily).
-            output: { codeSplitting: false },
-          },
+            output: { codeSplitting: false }
+          }
         },
     test: {
       // Plain-module tests run in Node; component tests opt into happy-dom via `@vitest-environment`.
-      environment: 'node',
+      environment: "node",
       // Relative to `root`, which is `src`; `../test` holds integration tests over built artifacts.
-      include: ['**/*.test.{ts,tsx}', '../test/**/*.test.{ts,tsx}'],
-    },
-  }
-})
+      include: ["**/*.test.{ts,tsx}", "../test/**/*.test.{ts,tsx}"]
+    }
+  };
+});

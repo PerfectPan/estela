@@ -1,1 +1,1 @@
-export function unsupportedNodeMessage(version: string): string | null
+export function unsupportedNodeMessage(version: string): string | null;

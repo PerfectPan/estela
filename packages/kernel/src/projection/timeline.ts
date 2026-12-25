@@ -1,42 +1,42 @@
-import type { Lane } from '@rivus/agent-kit/transcript'
-import type { Trace, TraceEvent } from '../schema/index.ts'
-import { laneOf, mainAgentId, promptStarts, requestUsage } from '../trace/lanes.ts'
-import { compact } from '../utils.ts'
-import { requestTokensPerSecond } from './tokens-per-second.ts'
+import type { Lane } from "@rivus/agent-kit/transcript";
+import type { Trace, TraceEvent } from "../schema/index.ts";
+import { laneOf, mainAgentId, promptStarts, requestUsage } from "../trace/lanes.ts";
+import { compact } from "../utils.ts";
+import { requestTokensPerSecond } from "./tokens-per-second.ts";
 
 export type RequestEntry = {
-  id: string
-  seq: number
-  ts: number
-  agentId: string
-  model?: string
-  inputTokens?: number
-  outputTokens?: number
-  durationMs?: number
-  tokensPerSecond?: number
-  eventIds: string[]
-}
+  id: string;
+  seq: number;
+  ts: number;
+  agentId: string;
+  model?: string;
+  inputTokens?: number;
+  outputTokens?: number;
+  durationMs?: number;
+  tokensPerSecond?: number;
+  eventIds: string[];
+};
 export type LaneMarker =
-  | { kind: 'prompt'; eventId: string; ts: number }
-  | { kind: 'failed-tool'; eventId: string; ts: number; callId?: string; name?: string }
-  | { kind: 'compaction'; eventId: string; ts: number; trigger?: string; preTokens?: number; postTokens?: number }
-type LaneBase = { id: string; parentId?: string; spawnEventId?: string; title?: string; depth: number }
+  | { kind: "prompt"; eventId: string; ts: number }
+  | { kind: "failed-tool"; eventId: string; ts: number; callId?: string; name?: string }
+  | { kind: "compaction"; eventId: string; ts: number; trigger?: string; preTokens?: number; postTokens?: number };
+type LaneBase = { id: string; parentId?: string; spawnEventId?: string; title?: string; depth: number };
 export type TimelineLane =
-  | (LaneBase & { status: 'unavailable' })
-  | (LaneBase & { status: 'available'; requests: RequestEntry[]; markers: LaneMarker[] })
+  | (LaneBase & { status: "unavailable" })
+  | (LaneBase & { status: "available"; requests: RequestEntry[]; markers: LaneMarker[] });
 
 export function projectRequests(trace: Trace): RequestEntry[] {
-  const [mainId, members] = [mainAgentId(trace), new Map<string, string[]>()]
+  const [mainId, members] = [mainAgentId(trace), new Map<string, string[]>()];
   for (const e of trace.events) {
-    if (e.requestId != null && e.kind !== 'request') {
-      const list = members.get(e.requestId) ?? []
-      list.push(e.id)
-      members.set(e.requestId, list)
+    if (e.requestId != null && e.kind !== "request") {
+      const list = members.get(e.requestId) ?? [];
+      list.push(e.id);
+      members.set(e.requestId, list);
     }
   }
   return trace.events
-    .filter(e => e.kind === 'request')
-    .map(e =>
+    .filter((e) => e.kind === "request")
+    .map((e) =>
       compact({
         id: e.id,
         seq: e.seq,
@@ -46,92 +46,92 @@ export function projectRequests(trace: Trace): RequestEntry[] {
         model: e.payload.model,
         ...requestUsage(e),
         durationMs: e.payload.durationMs,
-        tokensPerSecond: requestTokensPerSecond(e),
-      }),
-    )
+        tokensPerSecond: requestTokensPerSecond(e)
+      })
+    );
 }
 
 export function toolCallNames(trace: Trace): Map<string, string> {
-  const names = new Map<string, string>()
+  const names = new Map<string, string>();
   for (const e of trace.events) {
-    if (e.kind === 'tool_call' && e.payload.callId && e.payload.name) {
-      names.set(e.payload.callId, e.payload.name)
+    if (e.kind === "tool_call" && e.payload.callId && e.payload.name) {
+      names.set(e.payload.callId, e.payload.name);
     }
   }
-  return names
+  return names;
 }
 
 function marker(e: TraceEvent, prompts: Set<string>, names: Map<string, string>): LaneMarker | undefined {
   if (prompts.has(e.id)) {
-    return { kind: 'prompt', eventId: e.id, ts: e.ts }
+    return { kind: "prompt", eventId: e.id, ts: e.ts };
   }
-  if (e.kind === 'tool_result' && e.payload.isError === true) {
-    const callId = e.payload.callId || undefined
+  if (e.kind === "tool_result" && e.payload.isError === true) {
+    const callId = e.payload.callId || undefined;
     return compact({
-      kind: 'failed-tool' as const,
+      kind: "failed-tool" as const,
       eventId: e.id,
       ts: e.ts,
       callId,
-      name: callId ? names.get(callId) : undefined,
-    })
+      name: callId ? names.get(callId) : undefined
+    });
   }
-  if (e.kind === 'compaction') {
-    const { trigger, preTokens, postTokens } = e.payload
-    return compact({ kind: 'compaction' as const, eventId: e.id, ts: e.ts, trigger, preTokens, postTokens })
+  if (e.kind === "compaction") {
+    const { trigger, preTokens, postTokens } = e.payload;
+    return compact({ kind: "compaction" as const, eventId: e.id, ts: e.ts, trigger, preTokens, postTokens });
   }
-  return undefined
+  return undefined;
 }
 
 export function projectLanes(trace: Trace): TimelineLane[] {
   const [mainId, lanes, parents] = [
     mainAgentId(trace),
     new Map<string, TimelineLane>(),
-    new Map<string, string | undefined>(),
-  ]
+    new Map<string, string | undefined>()
+  ];
   const add = (id: string, info?: Lane) => {
     if (lanes.has(id)) {
-      return
+      return;
     }
     const base: LaneBase = compact({
       id,
       depth: 0,
       parentId: info?.parentId || undefined,
       spawnEventId: info?.spawnEventId || undefined,
-      title: info?.title || undefined,
-    })
+      title: info?.title || undefined
+    });
     const lane: TimelineLane =
       info?.unavailable === true
-        ? { ...base, status: 'unavailable' }
-        : { ...base, status: 'available', requests: [], markers: [] }
-    lanes.set(id, lane)
-    parents.set(id, id === mainId ? undefined : (info?.parentId ?? mainId))
-  }
+        ? { ...base, status: "unavailable" }
+        : { ...base, status: "available", requests: [], markers: [] };
+    lanes.set(id, lane);
+    parents.set(id, id === mainId ? undefined : (info?.parentId ?? mainId));
+  };
   add(
     mainId,
-    trace.agents.find(a => a.id === mainId),
-  )
-  trace.agents.forEach(a => add(a.id, a))
-  trace.events.forEach(e => add(laneOf(e, mainId)))
+    trace.agents.find((a) => a.id === mainId)
+  );
+  trace.agents.forEach((a) => add(a.id, a));
+  trace.events.forEach((e) => add(laneOf(e, mainId)));
   for (const req of projectRequests(trace)) {
-    const lane = lanes.get(req.agentId)
-    if (lane?.status === 'available') {
-      lane.requests.push(req)
+    const lane = lanes.get(req.agentId);
+    if (lane?.status === "available") {
+      lane.requests.push(req);
     }
   }
-  const [prompts, names] = [new Set(promptStarts(trace).map(e => e.id)), toolCallNames(trace)]
+  const [prompts, names] = [new Set(promptStarts(trace).map((e) => e.id)), toolCallNames(trace)];
   for (const e of trace.events) {
-    const found = marker(e, prompts, names)
-    const lane = found ? lanes.get(laneOf(e, mainId)) : undefined
-    if (found && lane?.status === 'available') {
-      lane.markers.push(found)
+    const found = marker(e, prompts, names);
+    const lane = found ? lanes.get(laneOf(e, mainId)) : undefined;
+    if (found && lane?.status === "available") {
+      lane.markers.push(found);
     }
   }
   for (const lane of lanes.values()) {
-    const seen = new Set([lane.id])
+    const seen = new Set([lane.id]);
     for (let c = parents.get(lane.id); c !== undefined && !seen.has(c); c = parents.get(c)) {
-      seen.add(c)
-      lane.depth += 1
+      seen.add(c);
+      lane.depth += 1;
     }
   }
-  return [...lanes.values()]
+  return [...lanes.values()];
 }

@@ -1,3 +1,3 @@
-import { mountReport } from '@rivus/estela-web/report'
+import { mountReport } from "@rivus/estela-web/report";
 
-mountReport()
+mountReport();

@@ -1,13 +1,13 @@
-import type { ReportTrace } from '@rivus/estela-core'
-import { Match, Show, Switch } from 'solid-js'
-import { SessionBrowser } from '@/browser/session-browser.tsx'
-import { Comparison } from '@/comparison/screen.tsx'
-import { CompareButton } from '@/comparison/session-picker.tsx'
-import { connectionLost, connectSession } from '@/shell/client.ts'
-import { ExportReport } from '@/shell/export-report.tsx'
-import { isCatalogId, useRouter } from '@/shell/router.ts'
-import { TopBar } from '@/shell/top-bar.tsx'
-import { Workspace } from '@/workspace/workspace.tsx'
+import type { ReportTrace } from "@rivus/estela-core";
+import { Match, Show, Switch } from "solid-js";
+import { SessionBrowser } from "@/browser/session-browser.tsx";
+import { Comparison } from "@/comparison/screen.tsx";
+import { CompareButton } from "@/comparison/compare-button.tsx";
+import { connectionLost, connectSession } from "@/shell/client.ts";
+import { ExportReport } from "@/shell/export-report.tsx";
+import { isCatalogId, useRouter } from "@/shell/router.ts";
+import { TopBar } from "@/shell/top-bar.tsx";
+import { Workspace } from "@/workspace/workspace.tsx";
 
 export function App(props: { report?: ReportTrace }) {
   if (props.report) {
@@ -17,30 +17,30 @@ export function App(props: { report?: ReportTrace }) {
         report={props.report}
         topBar={(crumbs, onJump) => <TopBar crumbs={crumbs()} report onJump={onJump} />}
       />
-    )
+    );
   }
-  const { route, openSession } = useRouter()
+  const { route, openSession } = useRouter();
   const ws = () => {
-    const r = route()
-    return r.name === 'workspace' ? r : undefined
-  }
+    const r = route();
+    return r.name === "workspace" ? r : undefined;
+  };
   const cmp = () => {
-    const r = route()
-    return r.name === 'compare' ? r.ids : undefined
-  }
+    const r = route();
+    return r.name === "compare" ? r.ids : undefined;
+  };
   const browser = () => {
-    const r = route()
-    return r.name === 'browser' ? r : undefined
-  }
+    const r = route();
+    return r.name === "browser" ? r : undefined;
+  };
   return (
     <Switch>
       <Match when={ws()} keyed>
-        {cur => (
+        {(cur) => (
           <Workspace
             mode="standalone"
             traceId={cur.traceId}
             hit={cur.hit}
-            connect={() => connectSession('live')}
+            connect={() => connectSession("live")}
             lost={connectionLost}
             topBar={(crumbs, onJump, ready) => (
               <TopBar
@@ -59,18 +59,18 @@ export function App(props: { report?: ReportTrace }) {
           />
         )}
       </Match>
-      <Match when={cmp()}>{ids => <Comparison ids={ids()} />}</Match>
+      <Match when={cmp()}>{(ids) => <Comparison ids={ids()} />}</Match>
       <Match when={browser()}>
-        {cur => (
+        {(cur) => (
           <SessionBrowser
             onOpen={openSession}
             problem={cur().problem}
             previewAction={(row, catalog) => (
-              <CompareButton traceId={row.traceId} catalog={catalog} disabled={row.state === 'failed'} />
+              <CompareButton traceId={row.traceId} catalog={catalog} disabled={row.state === "failed"} />
             )}
           />
         )}
       </Match>
     </Switch>
-  )
+  );
 }

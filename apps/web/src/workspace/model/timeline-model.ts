@@ -1,133 +1,133 @@
-import { mainAgentId, type TimelineLane, type Trace, type TraceEvent } from '@rivus/estela-kernel'
-import { createSignal } from 'solid-js'
-import { translate as t } from '@/i18n/locale.ts'
+import { mainAgentId, type TimelineLane, type Trace, type TraceEvent } from "@rivus/estela-kernel";
+import { createSignal } from "solid-js";
+import { translate as t } from "@/i18n/locale.ts";
 
-export type TimeScale = { start: number; end: number; x0: number; x1: number }
-export type TimeRange = { from: number; to: number }
-export type BarInput = { ts: number; tokens?: number; id: string }
-export type Bar = { x: number; tokens?: number; id: string; count: number }
-export type Mark = { ts: number; id: string }
-export type CompactionMark = Mark & { preTokens?: number; postTokens?: number }
+export type TimeScale = { start: number; end: number; x0: number; x1: number };
+export type TimeRange = { from: number; to: number };
+export type BarInput = { ts: number; tokens?: number; id: string };
+export type Bar = { x: number; tokens?: number; id: string; count: number };
+export type Mark = { ts: number; id: string };
+export type CompactionMark = Mark & { preTokens?: number; postTokens?: number };
 export interface LaneDraw {
-  lane: TimelineLane
-  bars: BarInput[]
-  tools: Mark[]
-  prompts: Mark[]
-  failed: Mark[]
-  compactions: CompactionMark[]
-  from?: number
-  to?: number
-  spawn?: Mark
+  lane: TimelineLane;
+  bars: BarInput[];
+  tools: Mark[];
+  prompts: Mark[];
+  failed: Mark[];
+  compactions: CompactionMark[];
+  from?: number;
+  to?: number;
+  spawn?: Mark;
 }
-export type TimelineData = { main: LaneDraw; subs: LaneDraw[]; start: number; end: number; top: number }
-export type LabelBox = { x: number; width: number; flipped: boolean }
+export type TimelineData = { main: LaneDraw; subs: LaneDraw[]; start: number; end: number; top: number };
+export type LabelBox = { x: number; width: number; flipped: boolean };
 export type LabelSlot =
-  | { kind: 'boxed'; box: LabelBox; more: number }
-  | { kind: 'clustered'; clusterOf: number }
-  | { kind: 'unplaced' }
+  | { kind: "boxed"; box: LabelBox; more: number }
+  | { kind: "clustered"; clusterOf: number }
+  | { kind: "unplaced" };
 
 // prettier-ignore
 export const LAYOUT = {
   labelX: 20, x0: 148, maxX0: 280, right: 36, baseline: 74, barMax: 52,
   toolY: 77, promptY: 90, failedY: 83, firstLane: 104, laneStep: 26, maxSubLanes: 6, handleY: 90,
-} as const
-export const COMPACTION_PAD = 8
+} as const;
+export const COMPACTION_PAD = 8;
 /** @internal */
-export const LABEL_ROW = { y: 4, height: 18 } as const
+export const LABEL_ROW = { y: 4, height: 18 } as const;
 
 export const axisTop = (lanes: number, extra: boolean) => {
-  const rows = lanes + (extra ? 1 : 0)
-  return rows === 0 ? LAYOUT.firstLane - 4 : LAYOUT.firstLane + LAYOUT.laneStep * (rows - 1) + 14
-}
+  const rows = lanes + (extra ? 1 : 0);
+  return rows === 0 ? LAYOUT.firstLane - 4 : LAYOUT.firstLane + LAYOUT.laneStep * (rows - 1) + 14;
+};
 export const moreCompactionsText = (more: number) =>
-  more > 0 ? `  ${t('timeline.moreCompactions', { count: more })}` : ''
-export const ruleTarget = (x: number) => ({ x: x - 4, y: LABEL_ROW.y, width: 8, height: LABEL_ROW.height })
+  more > 0 ? `  ${t("timeline.moreCompactions", { count: more })}` : "";
+export const ruleTarget = (x: number) => ({ x: x - 4, y: LABEL_ROW.y, width: 8, height: LABEL_ROW.height });
 export const makeScale = (start: number, end: number, x0: number, x1: number): TimeScale => ({
   start,
   end: end > start ? end : start + 1000,
   x0,
-  x1: x1 > x0 ? x1 : x0 + 1,
-})
-export const xOf = (s: TimeScale, ts: number) => s.x0 + ((ts - s.start) / (s.end - s.start)) * (s.x1 - s.x0)
+  x1: x1 > x0 ? x1 : x0 + 1
+});
+export const xOf = (s: TimeScale, ts: number) => s.x0 + ((ts - s.start) / (s.end - s.start)) * (s.x1 - s.x0);
 export const tsOf = (s: TimeScale, x: number) =>
-  s.start + ((Math.min(s.x1, Math.max(s.x0, x)) - s.x0) / (s.x1 - s.x0)) * (s.end - s.start)
+  s.start + ((Math.min(s.x1, Math.max(s.x0, x)) - s.x0) / (s.x1 - s.x0)) * (s.end - s.start);
 
-const [S, M, H] = [1000, 60_000, 3_600_000]
+const [S, M, H] = [1000, 60_000, 3_600_000];
 // prettier-ignore
-const STEPS = [S, 2 * S, 5 * S, 10 * S, 15 * S, 30 * S, M, 2 * M, 3 * M, 5 * M, 6 * M, 10 * M, 15 * M, 30 * M, H, 2 * H, 3 * H, 6 * H, 12 * H, 24 * H]
+const STEPS = [S, 2 * S, 5 * S, 10 * S, 15 * S, 30 * S, M, 2 * M, 3 * M, 5 * M, 6 * M, 10 * M, 15 * M, 30 * M, H, 2 * H, 3 * H, 6 * H, 12 * H, 24 * H];
 
 /** @internal */
 export const niceStep = (ms: number, maxTicks: number) =>
-  STEPS.find(step => ms / step <= maxTicks) ?? Math.ceil(ms / (24 * H) / maxTicks) * 24 * H
+  STEPS.find((step) => ms / step <= maxTicks) ?? Math.ceil(ms / (24 * H) / maxTicks) * 24 * H;
 
 export function axisTicks(scale: TimeScale, maxTicks: number): number[] {
-  const [dur, out] = [scale.end - scale.start, [] as number[]]
-  const step = niceStep(dur, maxTicks)
+  const [dur, out] = [scale.end - scale.start, [] as number[]];
+  const step = niceStep(dur, maxTicks);
   for (let at = 0; at <= dur + 1e-6; at += step) {
-    out.push(at)
+    out.push(at);
   }
-  return out
+  return out;
 }
 
 export function tokenGrid(top: number, max = 2): number[] {
   if (!(top > 0)) {
-    return []
+    return [];
   }
-  const pow = 10 ** Math.floor(Math.log10(top / max))
-  const cands = [1, 2, 5, 10, 20, 50].map(m => m * pow)
-  const step = cands.find(c => Math.floor(top / c) <= max) ?? cands.at(-1)!
-  const out: number[] = []
+  const pow = 10 ** Math.floor(Math.log10(top / max));
+  const cands = [1, 2, 5, 10, 20, 50].map((m) => m * pow);
+  const step = cands.find((c) => Math.floor(top / c) <= max) ?? cands.at(-1)!;
+  const out: number[] = [];
   for (let v = step; v <= top; v += step) {
-    out.push(v)
+    out.push(v);
   }
-  return out
+  return out;
 }
 
 export const normalizeRange = (a: number, b: number, start: number, end: number): TimeRange => {
-  const lo = Math.max(start, Math.min(a, b))
-  return { from: lo, to: Math.max(lo, Math.min(end, Math.max(a, b))) }
-}
+  const lo = Math.max(start, Math.min(a, b));
+  return { from: lo, to: Math.max(lo, Math.min(end, Math.max(a, b))) };
+};
 export const isFullRange = (r: TimeRange | undefined, s: TimeScale) =>
-  r === undefined || (r.from <= s.start && r.to >= s.end)
-export const inRange = (ts: number, r: TimeRange | undefined) => r === undefined || (ts >= r.from && ts <= r.to)
+  r === undefined || (r.from <= s.start && r.to >= s.end);
+export const inRange = (ts: number, r: TimeRange | undefined) => r === undefined || (ts >= r.from && ts <= r.to);
 
-export function stepEdge(r: TimeRange, edge: 'from' | 'to', dir: -1 | 1, big: boolean, s: TimeScale): TimeRange {
-  const step = Math.max(1, (s.end - s.start) * (big ? 0.1 : 0.01)) * dir
-  return edge === 'from'
+export function stepEdge(r: TimeRange, edge: "from" | "to", dir: -1 | 1, big: boolean, s: TimeScale): TimeRange {
+  const step = Math.max(1, (s.end - s.start) * (big ? 0.1 : 0.01)) * dir;
+  return edge === "from"
     ? { from: Math.min(r.to, Math.max(s.start, r.from + step)), to: r.to }
-    : { from: r.from, to: Math.max(r.from, Math.min(s.end, r.to + step)) }
+    : { from: r.from, to: Math.max(r.from, Math.min(s.end, r.to + step)) };
 }
 
-export const edgeTo = (r: TimeRange, edge: 'from' | 'to', where: 'start' | 'end', s: TimeScale): TimeRange => {
-  const target = where === 'start' ? s.start : s.end
-  return edge === 'from' ? { from: Math.min(r.to, target), to: r.to } : { from: r.from, to: Math.max(r.from, target) }
-}
+export const edgeTo = (r: TimeRange, edge: "from" | "to", where: "start" | "end", s: TimeScale): TimeRange => {
+  const target = where === "start" ? s.start : s.end;
+  return edge === "from" ? { from: Math.min(r.to, target), to: r.to } : { from: r.from, to: Math.max(r.from, target) };
+};
 
 function* bucketed(inputs: readonly BarInput[], scale: TimeScale, minGap: number) {
-  let [bucket, col] = [-1, Number.NEGATIVE_INFINITY]
+  let [bucket, col] = [-1, Number.NEGATIVE_INFINITY];
   for (const input of inputs) {
-    const x = xOf(scale, input.ts)
+    const x = xOf(scale, input.ts);
     if (bucket < 0 || x - col >= minGap) {
-      ;[bucket, col] = [bucket + 1, x]
+      [bucket, col] = [bucket + 1, x];
     }
-    yield { input, x, bucket }
+    yield { input, x, bucket };
   }
 }
 
 export function bucketBars(inputs: readonly BarInput[], scale: TimeScale, minGap: number): Bar[] {
-  const out: Bar[] = []
+  const out: Bar[] = [];
   for (const { input, x, bucket } of bucketed(inputs, scale, minGap)) {
-    const bar = out[bucket]
+    const bar = out[bucket];
     if (!bar) {
-      out.push({ x, id: input.id, count: 1, tokens: input.tokens })
-      continue
+      out.push({ x, id: input.id, count: 1, tokens: input.tokens });
+      continue;
     }
-    bar.count += 1
+    bar.count += 1;
     if (input.tokens !== undefined && (bar.tokens === undefined || input.tokens > bar.tokens)) {
-      ;[bar.tokens, bar.id] = [input.tokens, input.id]
+      [bar.tokens, bar.id] = [input.tokens, input.id];
     }
   }
-  return out
+  return out;
 }
 
 export function barHolding(
@@ -135,146 +135,148 @@ export function barHolding(
   inputs: readonly BarInput[],
   id: string | undefined,
   scale: TimeScale,
-  minGap: number,
+  minGap: number
 ): Bar | undefined {
   if (id === undefined) {
-    return undefined
+    return undefined;
   }
   for (const { input, bucket } of bucketed(inputs, scale, minGap)) {
     if (input.id === id) {
-      return bars[bucket]
+      return bars[bucket];
     }
   }
-  return undefined
+  return undefined;
 }
 
 function initLaneDraw(lane: TimelineLane, byId: ReadonlyMap<string, TraceEvent>): LaneDraw {
-  const ok = lane.status === 'available'
-  const bars = ok ? lane.requests.map(r => ({ ts: r.ts, id: r.id, tokens: r.inputTokens })) : []
-  const draw: LaneDraw = { lane, bars, tools: [], prompts: [], failed: [], compactions: [] }
+  const ok = lane.status === "available";
+  const bars = ok ? lane.requests.map((r) => ({ ts: r.ts, id: r.id, tokens: r.inputTokens })) : [];
+  const draw: LaneDraw = { lane, bars, tools: [], prompts: [], failed: [], compactions: [] };
   if (ok) {
     for (const m of lane.markers) {
-      if (m.kind === 'prompt') {
-        draw.prompts.push({ ts: m.ts, id: m.eventId })
-      } else if (m.kind === 'failed-tool') {
-        draw.failed.push({ ts: m.ts, id: m.eventId })
+      if (m.kind === "prompt") {
+        draw.prompts.push({ ts: m.ts, id: m.eventId });
+      } else if (m.kind === "failed-tool") {
+        draw.failed.push({ ts: m.ts, id: m.eventId });
       } else {
-        draw.compactions.push({ ts: m.ts, id: m.eventId, preTokens: m.preTokens, postTokens: m.postTokens })
+        draw.compactions.push({ ts: m.ts, id: m.eventId, preTokens: m.preTokens, postTokens: m.postTokens });
       }
     }
   }
-  const spawnTs = lane.spawnEventId ? byId.get(lane.spawnEventId)?.ts : undefined
+  const spawnTs = lane.spawnEventId ? byId.get(lane.spawnEventId)?.ts : undefined;
   if (lane.spawnEventId && spawnTs !== undefined) {
-    draw.spawn = { ts: spawnTs, id: lane.spawnEventId }
+    draw.spawn = { ts: spawnTs, id: lane.spawnEventId };
   }
-  return draw
+  return draw;
 }
 
 export function timelineData(
   trace: Trace,
   lanes: readonly TimelineLane[],
-  byId: ReadonlyMap<string, TraceEvent>,
+  byId: ReadonlyMap<string, TraceEvent>
 ): TimelineData {
-  const mainId = mainAgentId(trace)
-  const draws = new Map<string, LaneDraw>()
+  const mainId = mainAgentId(trace);
+  const draws = new Map<string, LaneDraw>();
   for (const lane of lanes) {
-    draws.set(lane.id, initLaneDraw(lane, byId))
+    draws.set(lane.id, initLaneDraw(lane, byId));
   }
-  let [start, end] = [Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]
+  let [start, end] = [Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY];
   for (const e of trace.events) {
     if (!Number.isFinite(e.ts) || e.ts <= 0) {
-      continue
+      continue;
     }
-    ;[start, end] = [Math.min(start, e.ts), Math.max(end, e.ts)]
-    const draw = draws.get(e.agentId ?? mainId)
+    [start, end] = [Math.min(start, e.ts), Math.max(end, e.ts)];
+    const draw = draws.get(e.agentId ?? mainId);
     if (draw) {
-      ;[draw.from, draw.to] = [Math.min(draw.from ?? e.ts, e.ts), Math.max(draw.to ?? e.ts, e.ts)]
-      if (e.kind === 'tool_call') {
-        draw.tools.push({ ts: e.ts, id: e.id })
+      [draw.from, draw.to] = [Math.min(draw.from ?? e.ts, e.ts), Math.max(draw.to ?? e.ts, e.ts)];
+      if (e.kind === "tool_call") {
+        draw.tools.push({ ts: e.ts, id: e.id });
       }
     }
   }
   if (!Number.isFinite(start)) {
-    start = end = trace.session.startedAt ?? 0
+    start = end = trace.session.startedAt ?? 0;
   }
-  const main = draws.get(mainId) ?? draws.values().next().value!
+  const main = draws.get(mainId) ?? draws.values().next().value!;
   return {
     main,
-    subs: lanes.filter(l => l.id !== main.lane.id).map(l => draws.get(l.id)!),
+    subs: lanes.filter((l) => l.id !== main.lane.id).map((l) => draws.get(l.id)!),
     start,
     end,
-    top: main.bars.reduce((max, b) => Math.max(max, b.tokens ?? 0), 0),
-  }
+    top: main.bars.reduce((max, b) => Math.max(max, b.tokens ?? 0), 0)
+  };
 }
 
-let canvasCtx: CanvasRenderingContext2D | null | undefined
-const [fontsReady, setFontsReady] = createSignal(0)
-if (typeof document !== 'undefined' && 'fonts' in document) {
-  void document.fonts.ready.then(() => setFontsReady(c => c + 1))
+let canvasCtx: CanvasRenderingContext2D | null | undefined;
+const [fontsReady, setFontsReady] = createSignal(0);
+if (typeof document !== "undefined" && "fonts" in document) {
+  void document.fonts.ready.then(() => setFontsReady((c) => c + 1));
 }
 
 export function measureText(text: string, font: string, fallbackPx = 6.6): number {
-  fontsReady()
+  fontsReady();
   if (canvasCtx === undefined) {
-    canvasCtx = typeof document === 'undefined' ? null : document.createElement('canvas').getContext('2d')
+    canvasCtx = typeof document === "undefined" ? null : document.createElement("canvas").getContext("2d");
   }
   if (!canvasCtx) {
-    return Array.from(text).length * fallbackPx
+    return Array.from(text).length * fallbackPx;
   }
-  canvasCtx.font = font
-  return canvasCtx.measureText(text).width
+  canvasCtx.font = font;
+  return canvasCtx.measureText(text).width;
 }
 
 export function fitMeasured(text: string, width: number, measure: (text: string) => number): string {
   if (measure(text) <= width) {
-    return text
+    return text;
   }
-  const chars = Array.from(text)
-  let [lo, hi] = [0, chars.length]
+  const chars = Array.from(text);
+  let [lo, hi] = [0, chars.length];
   while (lo < hi) {
-    const mid = Math.ceil((lo + hi) / 2)
-    if (measure(`${chars.slice(0, mid).join('')}…`) <= width) {
-      lo = mid
+    const mid = Math.ceil((lo + hi) / 2);
+    if (measure(`${chars.slice(0, mid).join("")}…`) <= width) {
+      lo = mid;
     } else {
-      hi = mid - 1
+      hi = mid - 1;
     }
   }
-  return `${chars.slice(0, Math.max(1, lo)).join('')}…`
+  return `${chars.slice(0, Math.max(1, lo)).join("")}…`;
 }
 
 export const placeLabel = (x: number, width: number, right: number): LabelBox =>
-  x + 6 + width <= right ? { x: x + 6, width, flipped: false } : { x: Math.max(0, x - 6 - width), width, flipped: true }
+  x + 6 + width <= right
+    ? { x: x + 6, width, flipped: false }
+    : { x: Math.max(0, x - 6 - width), width, flipped: true };
 
 export function layoutLabels(rules: readonly { x: number; width: number }[], right: number): LabelSlot[] {
-  const slots: LabelSlot[] = []
-  let [lastRight, lastBoxed] = [Number.NEGATIVE_INFINITY, -1]
+  const slots: LabelSlot[] = [];
+  let [lastRight, lastBoxed] = [Number.NEGATIVE_INFINITY, -1];
   rules.forEach((rule, index) => {
-    const box = placeLabel(rule.x, rule.width, right)
+    const box = placeLabel(rule.x, rule.width, right);
     if (box.x >= lastRight + 4 && (!box.flipped || lastBoxed < 0 || box.x > rules[lastBoxed]!.x)) {
-      slots.push({ kind: 'boxed', box, more: 0 })
-      ;[lastRight, lastBoxed] = [box.x + box.width, index]
+      slots.push({ kind: "boxed", box, more: 0 });
+      [lastRight, lastBoxed] = [box.x + box.width, index];
     } else if (lastBoxed >= 0) {
-      const target = slots[lastBoxed]!
-      if (target.kind === 'boxed') {
-        target.more += 1
+      const target = slots[lastBoxed]!;
+      if (target.kind === "boxed") {
+        target.more += 1;
       }
-      slots.push({ kind: 'clustered', clusterOf: lastBoxed })
+      slots.push({ kind: "clustered", clusterOf: lastBoxed });
     } else {
-      slots.push({ kind: 'unplaced' })
+      slots.push({ kind: "unplaced" });
     }
-  })
-  return slots
+  });
+  return slots;
 }
 
 export const rovingIndex = (cur: number, key: string, count: number): number | undefined =>
   count === 0
     ? undefined
-    : key === 'ArrowRight' || key === 'ArrowDown'
+    : key === "ArrowRight" || key === "ArrowDown"
       ? Math.min(count - 1, cur + 1)
-      : key === 'ArrowLeft' || key === 'ArrowUp'
+      : key === "ArrowLeft" || key === "ArrowUp"
         ? Math.max(0, cur - 1)
-        : key === 'Home'
+        : key === "Home"
           ? 0
-          : key === 'End'
+          : key === "End"
             ? count - 1
-            : undefined
+            : undefined;

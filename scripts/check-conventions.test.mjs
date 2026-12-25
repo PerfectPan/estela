@@ -1,127 +1,96 @@
-import assert from 'node:assert/strict'
-import { describe, it } from 'node:test'
-import { checkRootViteConfig, checkSubpackageViteConfig } from './check-conventions.mjs'
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, relative } from "node:path";
+import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
 
-describe('checkSubpackageViteConfig', () => {
-  it('accepts clean sub-package vite configs including regexes, comments, strings, ternaries, and typed params', () => {
-    const problems = new Set()
-    const source = `
-      import { defineConfig } from 'vite-plus'
-      // lint: { rules: {} }
-      /* fmt: {} */
-      function helper(flag: boolean, fmt: string) {
-        const label = flag ? fmt : 'lint: ok'
-        return { deps: { alwaysBundle: [/^@rivus\\//] }, label }
-      }
-      export default defineConfig({
-        test: { environment: 'node' },
-      })
-    `
-    checkSubpackageViteConfig('packages/demo/vite.config.ts', source, problems)
-    assert.deepEqual([...problems], [])
-  })
+import { checkViteConfigPolicy } from "../packages/kernel/node_modules/@perfectpan/lint-config/vite-config-policy/index.js";
+import { fmt, lint } from "../packages/kernel/node_modules/@perfectpan/lint-config/vite-plus.js";
+import { VITE_CONFIG_POLICY, checkName } from "./check-conventions.mjs";
 
-  it('rejects lint/fmt blocks in property, quoted, computed, shorthand, post-regex, export, and nested-template positions', () => {
-    const cases = [
-      `export default defineConfig({ lint: {} })`,
-      `export default defineConfig({ fmt: {} })`,
-      `export default defineConfig({ 'lint': {} })`,
-      `export default defineConfig({ ['fmt']: {} })`,
-      `export default defineConfig({ lint, test: {} })`,
-      `export default defineConfig({ deps: [/^@rivus\\//], lint: {} })`,
-      `export default defineConfig({ external: id => /^@rivus\\//.test(id),\n  lint: {} })`,
-      `export const config = { lint: { rules: {} } }`,
-      `export function makeConfig() { return { lint: {} } }`,
-      `export { helper }\nconst cfg = { lint: { rules: {} } }`,
-      'const s = `${`a`}`\nexport default defineConfig({ lint: {} })',
-    ]
-    for (const source of cases) {
-      const problems = new Set()
-      checkSubpackageViteConfig('packages/demo/vite.config.ts', source, problems)
-      assert.equal(problems.size, 1, `expected failure for: ${source}`)
+const REPO_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
+
+describe("checkName", () => {
+  it("accepts kebab-case paths, fixed names, locale tags, and skipped directories", () => {
+    const problems = new Set();
+    for (const path of [
+      "packages/core/src/fold-state.ts",
+      "apps/web/src/item.test.tsx",
+      "README.md",
+      "README.zh-CN.md",
+      "docs/guide/getting-started.zh-CN.md",
+      "fixtures/sessions/demo/tool_definitions.json",
+      ".github/ISSUE_TEMPLATE/bug.yml",
+      ".github/pull_request_template.md",
+      ".gitlab/merge_request_templates/default.md"
+    ]) {
+      checkName(path, problems);
     }
-  })
+    assert.deepEqual([...problems], []);
+  });
 
-  it('ignores lint/fmt identifiers inside import/export binding clauses', () => {
-    const problems = new Set()
-    checkSubpackageViteConfig(
-      'packages/demo/vite.config.ts',
-      `import { lint, fmt } from './helper'\nimport def, { lint as l } from './other'\nexport { lint }\nexport default { test: {} }`,
-      problems,
-    )
-    assert.deepEqual([...problems], [])
-  })
-
-  it('rejects importing @perfectpan/lint-config in a sub-package vite config', () => {
-    const problems = new Set()
-    checkSubpackageViteConfig(
-      'packages/demo/vite.config.ts',
-      `import { lint } from '@perfectpan/lint-config/vite-plus'\nexport default { test: {} }`,
-      problems,
-    )
-    assert.equal(problems.size, 1)
-  })
-})
-
-describe('checkRootViteConfig', () => {
-  const validRoot = `
-    import { fmt, lint } from './packages/kernel/node_modules/@perfectpan/lint-config/vite-plus.js'
-    export default {
-      lint: {
-        ...lint,
-        rules: { ...lint.rules },
-        overrides: [...lint.overrides],
-      },
-      fmt: {
-        ...fmt,
-      },
+  it("rejects non-kebab directories, stems, and intermediate suffixes", () => {
+    for (const path of [
+      "packages/MyCore/src/index.ts",
+      "packages/core/src/foldState.ts",
+      "packages/core/src/fold_state.ts",
+      "docs/guide/getting-started.EN.md"
+    ]) {
+      const problems = new Set();
+      checkName(path, problems);
+      assert.equal(problems.size, 1, `expected failure for: ${path}`);
     }
-  `
+  });
+});
 
-  it('accepts a valid root vite config spreading lint, lint.rules, lint.overrides, and fmt', () => {
-    const problems = new Set()
-    checkRootViteConfig(validRoot, problems)
-    assert.deepEqual([...problems], [])
-  })
+describe("VITE_CONFIG_POLICY", () => {
+  it("accepts the repository root and sub-package vite.config.ts files", async () => {
+    const result = await checkViteConfigPolicy({ root: REPO_ROOT, ...VITE_CONFIG_POLICY });
+    assert.deepEqual(result.problems, []);
+    assert.ok(result.configs.includes("vite.config.ts"));
+    assert.ok(result.configs.includes("packages/kernel/vite.config.ts"));
+  });
 
-  it('rejects dropping ...lint even when ...lint.rules and ...lint.overrides remain', () => {
-    const problems = new Set()
-    checkRootViteConfig(validRoot.replace('...lint,', ''), problems)
-    assert.ok([...problems].some(p => p.includes('...lint ')))
-  })
+  it("rejects sub-package lint/fmt blocks and unwaived root overrides", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "estela-vite-policy-"));
+    try {
+      mkdirSync(join(dir, "packages/demo"), { recursive: true });
+      writeFileSync(join(dir, "vite.config.ts"), "");
+      writeFileSync(join(dir, "packages/demo/vite.config.ts"), "");
+      const configs = {
+        "vite.config.ts": {
+          fmt: { ...fmt },
+          lint: {
+            ...lint,
+            overrides: [
+              ...lint.overrides,
+              { files: ["**/*.test.{ts,mts,cts,tsx}"], rules: { "no-restricted-globals": "off" } }
+            ]
+          }
+        },
+        "packages/demo/vite.config.ts": { test: { environment: "node" } }
+      };
+      const loadConfig = async (filePath) => configs[relative(dir, filePath).replaceAll("\\", "/")];
 
-  it('rejects dropping ...fmt', () => {
-    const problems = new Set()
-    checkRootViteConfig(validRoot.replace('...fmt,', ''), problems)
-    assert.ok([...problems].some(p => p.includes('...fmt ')))
-  })
+      const clean = await checkViteConfigPolicy({ root: dir, ...VITE_CONFIG_POLICY, loadConfig });
+      assert.deepEqual(clean.problems, []);
 
-  it('rejects overriding locked shared rules with or without eslint/ prefix', () => {
-    const overrides = [
-      `'complexity': 'off'`,
-      `'eslint/complexity': 'off'`,
-      `complexity: ['error', 30]`,
-      `'eslint/max-lines': 'off'`,
-      `'max-lines-per-function': 'off'`,
-      `'eslint/max-depth': 'off'`,
-      `['eslint/complexity']: 'off'`,
-    ]
-    for (const rule of overrides) {
-      const problems = new Set()
-      checkRootViteConfig(validRoot.replace('...lint.rules', `...lint.rules, ${rule}`), problems)
-      assert.equal(problems.size, 1, `expected failure for rule override: ${rule}`)
+      configs["packages/demo/vite.config.ts"] = { lint: {}, fmt: {} };
+      const subPkg = await checkViteConfigPolicy({ root: dir, ...VITE_CONFIG_POLICY, loadConfig });
+      assert.ok(subPkg.problems.some((p) => p.includes("packages/demo/vite.config.ts") && p.includes("lint")));
+      assert.ok(subPkg.problems.some((p) => p.includes("packages/demo/vite.config.ts") && p.includes("fmt")));
+
+      configs["packages/demo/vite.config.ts"] = { test: { environment: "node" } };
+      configs["vite.config.ts"] = {
+        fmt: { ...fmt, semi: false },
+        lint: { ...lint, rules: { ...lint.rules, complexity: "off" } }
+      };
+      const drifted = await checkViteConfigPolicy({ root: dir, ...VITE_CONFIG_POLICY, loadConfig });
+      assert.ok(drifted.problems.some((p) => p.includes("fmt.semi")));
+      assert.ok(drifted.problems.some((p) => p.includes("complexity")));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
-  })
-
-  it('rejects overriding locked shared rules in exported helpers or after arrow-function regexes', () => {
-    const cases = [
-      `export const extra = { complexity: 'off' }\n${validRoot}`,
-      validRoot.replace('...lint.rules', `...lint.rules, helper: x => /foo\\//.test(x), complexity: 'off'`),
-    ]
-    for (const source of cases) {
-      const problems = new Set()
-      checkRootViteConfig(source, problems)
-      assert.equal(problems.size, 1, `expected failure for: ${source}`)
-    }
-  })
-})
+  });
+});

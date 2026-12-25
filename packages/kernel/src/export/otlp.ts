@@ -1,124 +1,124 @@
-import type { EventOf, PromptSlot, Trace, TraceEvent } from '../schema/index.ts'
-import { reconstruct } from '../context/reconstruct.ts'
-import { pairToolResults } from '../projection/tool-results.ts'
-import { laneIds, laneOf, mainAgentId, promptSnapshot } from '../trace/lanes.ts'
-import { compact, fnv1a } from '../utils.ts'
+import type { EventOf, PromptSlot, Trace, TraceEvent } from "../schema/index.ts";
+import { reconstruct } from "../context/reconstruct.ts";
+import { pairToolResults } from "../projection/tool-results.ts";
+import { laneIds, laneOf, mainAgentId, promptSnapshot } from "../trace/lanes.ts";
+import { compact, fnv1a } from "../utils.ts";
 
-export const OTLP_SEMCONV_VERSION = 'gen-ai-dev/1.42.0-dev' as const
+export const OTLP_SEMCONV_VERSION = "gen-ai-dev/1.42.0-dev" as const;
 
-export type OtlpKeyValue = { key: string; value: OtlpAnyValue }
+export type OtlpKeyValue = { key: string; value: OtlpAnyValue };
 export type OtlpAnyValue =
   | { stringValue: string }
   | { intValue: string }
   | { boolValue: boolean }
   | { arrayValue: { values: OtlpAnyValue[] } }
-  | { kvlistValue: { values: OtlpKeyValue[] } }
+  | { kvlistValue: { values: OtlpKeyValue[] } };
 export type OtlpSpan = {
-  traceId: string
-  spanId: string
-  parentSpanId?: string
-  name: string
-  kind: number
-  startTimeUnixNano: string
-  endTimeUnixNano: string
-  attributes?: OtlpKeyValue[]
-  status?: { code: number; message?: string }
-}
+  traceId: string;
+  spanId: string;
+  parentSpanId?: string;
+  name: string;
+  kind: number;
+  startTimeUnixNano: string;
+  endTimeUnixNano: string;
+  attributes?: OtlpKeyValue[];
+  status?: { code: number; message?: string };
+};
 export type OtlpExportTraceRequest = {
   resourceSpans: {
-    resource: { attributes: OtlpKeyValue[] }
-    scopeSpans: { scope: { name: string }; spans: OtlpSpan[] }[]
-  }[]
-}
+    resource: { attributes: OtlpKeyValue[] };
+    scopeSpans: { scope: { name: string }; spans: OtlpSpan[] }[];
+  }[];
+};
 
-const OUTPUT_KINDS = new Set<TraceEvent['kind']>(['assistant', 'reasoning', 'tool_call'])
-const SEEDS = [0x811c9dc5, 0x01935a51, 0x1003f0e1, 0x0ffee2d3] as const
+const OUTPUT_KINDS = new Set<TraceEvent["kind"]>(["assistant", "reasoning", "tool_call"]);
+const SEEDS = [0x811c9dc5, 0x01935a51, 0x1003f0e1, 0x0ffee2d3] as const;
 const hex = (k: string, n: number) =>
   SEEDS.slice(0, n)
-    .map(s => fnv1a(k, s).toString(16).padStart(8, '0'))
-    .join('')
+    .map((s) => fnv1a(k, s).toString(16).padStart(8, "0"))
+    .join("");
 const nano = (ms: number) => {
-  const whole = Math.max(0, Math.round(ms))
-  const sec = Math.floor(whole / 1000)
-  return `${sec}${String(whole - sec * 1000).padStart(3, '0')}000000`
-}
-const str = (stringValue: string): OtlpAnyValue => ({ stringValue })
-const json = (v: unknown): OtlpAnyValue => ({ stringValue: JSON.stringify(v) })
-const int = (v: number): OtlpAnyValue => ({ intValue: String(Math.round(v)) })
-const kv = (key: string, value: OtlpAnyValue): OtlpKeyValue => ({ key, value })
+  const whole = Math.max(0, Math.round(ms));
+  const sec = Math.floor(whole / 1000);
+  return `${sec}${String(whole - sec * 1000).padStart(3, "0")}000000`;
+};
+const str = (stringValue: string): OtlpAnyValue => ({ stringValue });
+const json = (v: unknown): OtlpAnyValue => ({ stringValue: JSON.stringify(v) });
+const int = (v: number): OtlpAnyValue => ({ intValue: String(Math.round(v)) });
+const kv = (key: string, value: OtlpAnyValue): OtlpKeyValue => ({ key, value });
 const opt = <T>(k: string, v: T | undefined, w: (x: T) => OtlpAnyValue): OtlpKeyValue[] =>
-  v !== undefined ? [kv(k, w(v))] : []
+  v !== undefined ? [kv(k, w(v))] : [];
 
-type Msg = { role: string; parts: Record<string, unknown>[] }
-const textPart = (type: string, v: unknown) => (typeof v === 'string' ? [{ type, content: v }] : [])
-const callPart = (e: EventOf<'tool_call'>) => ({
-  type: 'tool_call',
+type Msg = { role: string; parts: Record<string, unknown>[] };
+const textPart = (type: string, v: unknown) => (typeof v === "string" ? [{ type, content: v }] : []);
+const callPart = (e: EventOf<"tool_call">) => ({
+  type: "tool_call",
   id: e.payload.callId,
   name: e.payload.name,
-  arguments: e.payload.args ?? null,
-})
+  arguments: e.payload.args ?? null
+});
 
 function genAiMessage(e: TraceEvent): Msg | undefined {
   switch (e.kind) {
-    case 'user':
-    case 'assistant':
-      return { role: e.kind, parts: textPart('text', e.payload.text) }
-    case 'system':
-      return typeof e.payload.text === 'string'
-        ? { role: 'system', parts: textPart('text', e.payload.text) }
-        : undefined
-    case 'reasoning':
-      return { role: 'assistant', parts: textPart('reasoning', e.payload.text) }
-    case 'tool_call':
-      return { role: 'assistant', parts: [callPart(e)] }
-    case 'tool_result':
+    case "user":
+    case "assistant":
+      return { role: e.kind, parts: textPart("text", e.payload.text) };
+    case "system":
+      return typeof e.payload.text === "string"
+        ? { role: "system", parts: textPart("text", e.payload.text) }
+        : undefined;
+    case "reasoning":
+      return { role: "assistant", parts: textPart("reasoning", e.payload.text) };
+    case "tool_call":
+      return { role: "assistant", parts: [callPart(e)] };
+    case "tool_result":
       return {
-        role: 'tool',
-        parts: [{ type: 'tool_call_response', id: e.payload.callId, response: e.payload.output ?? null }],
-      }
+        role: "tool",
+        parts: [{ type: "tool_call_response", id: e.payload.callId, response: e.payload.output ?? null }]
+      };
     default:
-      return undefined
+      return undefined;
   }
 }
 
-function collectOutputMessages(laneEvents: readonly TraceEvent[], req: EventOf<'request'>): Msg[] {
+function collectOutputMessages(laneEvents: readonly TraceEvent[], req: EventOf<"request">): Msg[] {
   if (req.requestId === undefined) {
-    return []
+    return [];
   }
-  const output: Msg[] = []
+  const output: Msg[] = [];
   for (const item of laneEvents) {
     if (item.id === req.id || item.requestId !== req.requestId || !OUTPUT_KINDS.has(item.kind)) {
-      continue
+      continue;
     }
-    if (item.kind === 'tool_call') {
-      const last = output.at(-1)
-      if (last?.role === 'assistant') {
-        last.parts.push(callPart(item))
+    if (item.kind === "tool_call") {
+      const last = output.at(-1);
+      if (last?.role === "assistant") {
+        last.parts.push(callPart(item));
       } else {
-        output.push({ role: 'assistant', parts: [callPart(item)] })
+        output.push({ role: "assistant", parts: [callPart(item)] });
       }
-      continue
+      continue;
     }
-    const msg = genAiMessage(item)
+    const msg = genAiMessage(item);
     if (msg?.parts.length) {
-      output.push(msg)
+      output.push(msg);
     }
   }
-  return output
+  return output;
 }
 
 type OtlpContext = {
-  trace: Trace
-  mainId: string
-  keyBase: string
-  traceId: string
-  byId: ReadonlyMap<string, TraceEvent>
-  pairs: ReturnType<typeof pairToolResults>
-  spans: OtlpSpan[]
-  byEvent: Map<string, string>
-  byGroup: Map<string, string>
-  byLane: Map<string, string>
-}
+  trace: Trace;
+  mainId: string;
+  keyBase: string;
+  traceId: string;
+  byId: ReadonlyMap<string, TraceEvent>;
+  pairs: ReturnType<typeof pairToolResults>;
+  spans: OtlpSpan[];
+  byEvent: Map<string, string>;
+  byGroup: Map<string, string>;
+  byLane: Map<string, string>;
+};
 
 function addSpan(
   ctx: OtlpContext,
@@ -129,7 +129,7 @@ function addSpan(
   start: number,
   end: number,
   attributes: OtlpKeyValue[],
-  status?: OtlpSpan['status'],
+  status?: OtlpSpan["status"]
 ): void {
   ctx.spans.push(
     compact({
@@ -141,118 +141,118 @@ function addSpan(
       startTimeUnixNano: nano(start),
       endTimeUnixNano: nano(end),
       attributes,
-      status,
-    }),
-  )
+      status
+    })
+  );
 }
 
 function slotVal<T>(
   byId: ReadonlyMap<string, TraceEvent>,
   slot: PromptSlot | undefined,
   read: (s: NonNullable<ReturnType<typeof promptSnapshot>>) => T | undefined,
-  fb: () => T | undefined,
+  fb: () => T | undefined
 ): T | undefined {
-  if (!slot || slot.status === 'unavailable') {
-    return undefined
+  if (!slot || slot.status === "unavailable") {
+    return undefined;
   }
   if (slot.recordedBy === undefined) {
-    return fb()
+    return fb();
   }
-  const ev = byId.get(slot.recordedBy)
-  const snap = ev ? promptSnapshot(ev) : undefined
-  return snap ? read(snap) : undefined
+  const ev = byId.get(slot.recordedBy);
+  const snap = ev ? promptSnapshot(ev) : undefined;
+  return snap ? read(snap) : undefined;
 }
 
 function requestSurfaceAttrs(
   ctx: OtlpContext,
-  lane: Trace['agents'][number] | undefined,
+  lane: Trace["agents"][number] | undefined,
   isMain: boolean,
   laneEvents: readonly TraceEvent[],
-  e: EventOf<'request'>,
-  surface: ReturnType<typeof reconstruct>,
+  e: EventOf<"request">,
+  surface: ReturnType<typeof reconstruct>
 ): OtlpKeyValue[] {
-  if (surface.completeness === 'unavailable') {
-    return []
+  if (surface.completeness === "unavailable") {
+    return [];
   }
-  const input = surface.visibleIds.flatMap(id => {
-    const item = ctx.byId.get(id)
-    const msg = item && (e.requestId === undefined || item.requestId !== e.requestId) ? genAiMessage(item) : undefined
-    return msg ? [msg] : []
-  })
-  const output = collectOutputMessages(laneEvents, e)
-  const findSlot = (n: 'system' | 'tools') => surface.slots.find((s): s is PromptSlot => s.name === n)
+  const input = surface.visibleIds.flatMap((id) => {
+    const item = ctx.byId.get(id);
+    const msg = item && (e.requestId === undefined || item.requestId !== e.requestId) ? genAiMessage(item) : undefined;
+    return msg ? [msg] : [];
+  });
+  const output = collectOutputMessages(laneEvents, e);
+  const findSlot = (n: "system" | "tools") => surface.slots.find((s): s is PromptSlot => s.name === n);
   const sys = slotVal(
     ctx.byId,
-    findSlot('system'),
-    s => s.systemPrompt,
-    () => (isMain ? ctx.trace.session.systemPrompt : lane?.systemPrompt),
-  )
+    findSlot("system"),
+    (s) => s.systemPrompt,
+    () => (isMain ? ctx.trace.session.systemPrompt : lane?.systemPrompt)
+  );
   const tools = slotVal(
     ctx.byId,
-    findSlot('tools'),
-    s => s.tools,
-    () => (Array.isArray(ctx.trace.session.tools) ? ctx.trace.session.tools : undefined),
-  )
-  const compacted = laneEvents.some(i => i.kind === 'compaction' && i.seq < e.seq)
+    findSlot("tools"),
+    (s) => s.tools,
+    () => (Array.isArray(ctx.trace.session.tools) ? ctx.trace.session.tools : undefined)
+  );
+  const compacted = laneEvents.some((i) => i.kind === "compaction" && i.seq < e.seq);
   return [
-    ...opt('gen_ai.input.messages', input.length ? input : undefined, json),
-    ...opt('gen_ai.output.messages', output.length ? output : undefined, json),
-    ...opt('gen_ai.system_instructions', sys !== undefined ? [{ type: 'text', content: sys }] : undefined, json),
-    ...opt('gen_ai.tool.definitions', tools, json),
-    ...(compacted ? [kv('gen_ai.conversation.compacted', { boolValue: true })] : []),
-  ]
+    ...opt("gen_ai.input.messages", input.length ? input : undefined, json),
+    ...opt("gen_ai.output.messages", output.length ? output : undefined, json),
+    ...opt("gen_ai.system_instructions", sys !== undefined ? [{ type: "text", content: sys }] : undefined, json),
+    ...opt("gen_ai.tool.definitions", tools, json),
+    ...(compacted ? [kv("gen_ai.conversation.compacted", { boolValue: true })] : [])
+  ];
 }
 
 function emitRequestSpan(
   ctx: OtlpContext,
   laneId: string,
-  lane: Trace['agents'][number] | undefined,
+  lane: Trace["agents"][number] | undefined,
   isMain: boolean,
   laneEvents: readonly TraceEvent[],
   rootSpanId: string,
-  e: EventOf<'request'>,
+  e: EventOf<"request">
 ): void {
-  const spanId = hex(`request:${ctx.keyBase}\0${e.id}`, 2)
-  ctx.byEvent.set(e.id, spanId)
+  const spanId = hex(`request:${ctx.keyBase}\0${e.id}`, 2);
+  ctx.byEvent.set(e.id, spanId);
   if (e.requestId !== undefined && !ctx.byGroup.has(`${laneId}\0${e.requestId}`)) {
-    ctx.byGroup.set(`${laneId}\0${e.requestId}`, spanId)
+    ctx.byGroup.set(`${laneId}\0${e.requestId}`, spanId);
   }
-  const { model, responseId, finishReason, usage: u, startedAt, durationMs } = e.payload
-  const [start, surface] = [startedAt ?? e.ts, reconstruct(ctx.trace, e.id)]
+  const { model, responseId, finishReason, usage: u, startedAt, durationMs } = e.payload;
+  const [start, surface] = [startedAt ?? e.ts, reconstruct(ctx.trace, e.id)];
   const usageKvs: [string, number | undefined][] = [
-    ['input_tokens', u?.inputTokens],
-    ['output_tokens', u?.outputTokens],
-    ['cache_read.input_tokens', u?.cacheReadTokens],
-    ['cache_write.input_tokens', u?.cacheWriteTokens],
-    ['reasoning.output_tokens', u?.reasoningTokens],
-  ]
+    ["input_tokens", u?.inputTokens],
+    ["output_tokens", u?.outputTokens],
+    ["cache_read.input_tokens", u?.cacheReadTokens],
+    ["cache_write.input_tokens", u?.cacheWriteTokens],
+    ["reasoning.output_tokens", u?.reasoningTokens]
+  ];
   const attrs: OtlpKeyValue[] = [
-    kv('gen_ai.operation.name', str('chat')),
-    ...opt('gen_ai.request.model', model, str),
-    ...opt('gen_ai.response.id', responseId, str),
-    ...opt('gen_ai.response.finish_reasons', finishReason, f => ({ arrayValue: { values: [str(f)] } })),
+    kv("gen_ai.operation.name", str("chat")),
+    ...opt("gen_ai.request.model", model, str),
+    ...opt("gen_ai.response.id", responseId, str),
+    ...opt("gen_ai.response.finish_reasons", finishReason, (f) => ({ arrayValue: { values: [str(f)] } })),
     ...usageKvs.flatMap(([k, v]) => opt(`gen_ai.usage.${k}`, v, int)),
-    ...requestSurfaceAttrs(ctx, lane, isMain, laneEvents, e, surface),
-  ]
+    ...requestSurfaceAttrs(ctx, lane, isMain, laneEvents, e, surface)
+  ];
   addSpan(
     ctx,
     spanId,
     rootSpanId,
-    model !== undefined ? `chat ${model}` : 'chat',
+    model !== undefined ? `chat ${model}` : "chat",
     3,
     start,
     durationMs !== undefined ? start + durationMs : start,
-    attrs,
-  )
+    attrs
+  );
 }
 
-function emitToolSpan(ctx: OtlpContext, laneId: string, rootSpanId: string, e: EventOf<'tool_call'>): void {
-  const { callId, name, args } = e.payload
-  const parent = (e.requestId !== undefined ? ctx.byGroup.get(`${laneId}\0${e.requestId}`) : undefined) ?? rootSpanId
-  const [res, spanId] = [ctx.pairs.byCall.get(e), hex(`tool:${ctx.keyBase}\0${e.id}`, 2)]
-  ctx.byEvent.set(e.id, spanId)
-  const msg = typeof res?.payload.output === 'string' ? res.payload.output : undefined
-  const status = res?.payload.isError === true ? compact({ code: 2, message: msg }) : undefined
+function emitToolSpan(ctx: OtlpContext, laneId: string, rootSpanId: string, e: EventOf<"tool_call">): void {
+  const { callId, name, args } = e.payload;
+  const parent = (e.requestId !== undefined ? ctx.byGroup.get(`${laneId}\0${e.requestId}`) : undefined) ?? rootSpanId;
+  const [res, spanId] = [ctx.pairs.byCall.get(e), hex(`tool:${ctx.keyBase}\0${e.id}`, 2)];
+  ctx.byEvent.set(e.id, spanId);
+  const msg = typeof res?.payload.output === "string" ? res.payload.output : undefined;
+  const status = res?.payload.isError === true ? compact({ code: 2, message: msg }) : undefined;
   addSpan(
     ctx,
     spanId,
@@ -262,66 +262,66 @@ function emitToolSpan(ctx: OtlpContext, laneId: string, rootSpanId: string, e: E
     e.ts,
     res?.ts ?? e.ts,
     [
-      kv('gen_ai.operation.name', str('execute_tool')),
-      kv('gen_ai.tool.name', str(name)),
-      kv('gen_ai.tool.call.id', str(callId)),
-      ...opt('gen_ai.tool.call.arguments', args, json),
-      ...opt('gen_ai.tool.call.result', res?.payload.output, json),
+      kv("gen_ai.operation.name", str("execute_tool")),
+      kv("gen_ai.tool.name", str(name)),
+      kv("gen_ai.tool.call.id", str(callId)),
+      ...opt("gen_ai.tool.call.arguments", args, json),
+      ...opt("gen_ai.tool.call.result", res?.payload.output, json)
     ],
-    status,
-  )
+    status
+  );
 }
 
 function emitLane(ctx: OtlpContext, laneId: string): void {
-  const laneEvents = ctx.trace.events.filter(e => laneOf(e, ctx.mainId) === laneId)
+  const laneEvents = ctx.trace.events.filter((e) => laneOf(e, ctx.mainId) === laneId);
   if (!laneEvents.length) {
-    return
+    return;
   }
-  const [lane, isMain] = [ctx.trace.agents.find(a => a.id === laneId), laneId === ctx.mainId]
+  const [lane, isMain] = [ctx.trace.agents.find((a) => a.id === laneId), laneId === ctx.mainId];
   const parentSpanId =
-    (lane?.spawnEventId ? ctx.byEvent.get(lane.spawnEventId) : undefined)
-    ?? (!isMain && lane?.parentId ? ctx.byLane.get(lane.parentId) : undefined)
-    ?? (isMain ? undefined : ctx.byLane.get(ctx.mainId))
-  const agentName = isMain ? ctx.trace.agent : (lane?.title ?? laneId)
-  const rootSpanId = hex(`lane:${ctx.keyBase}\0${laneId}`, 2)
-  ctx.byLane.set(laneId, rootSpanId)
+    (lane?.spawnEventId ? ctx.byEvent.get(lane.spawnEventId) : undefined) ??
+    (!isMain && lane?.parentId ? ctx.byLane.get(lane.parentId) : undefined) ??
+    (isMain ? undefined : ctx.byLane.get(ctx.mainId));
+  const agentName = isMain ? ctx.trace.agent : (lane?.title ?? laneId);
+  const rootSpanId = hex(`lane:${ctx.keyBase}\0${laneId}`, 2);
+  ctx.byLane.set(laneId, rootSpanId);
   addSpan(ctx, rootSpanId, parentSpanId, `invoke_agent ${agentName}`, 1, laneEvents[0]!.ts, laneEvents.at(-1)!.ts, [
-    kv('gen_ai.operation.name', str('invoke_agent')),
-    kv('gen_ai.agent.name', str(agentName)),
-    ...opt('gen_ai.agent.version', ctx.trace.agentVersion, str),
-    kv('gen_ai.conversation.id', str(ctx.trace.session.id)),
-  ])
+    kv("gen_ai.operation.name", str("invoke_agent")),
+    kv("gen_ai.agent.name", str(agentName)),
+    ...opt("gen_ai.agent.version", ctx.trace.agentVersion, str),
+    kv("gen_ai.conversation.id", str(ctx.trace.session.id))
+  ]);
 
   // Requests first, so a tool span can name its request's chat span as parent.
   for (const e of laneEvents) {
-    if (e.kind === 'request') {
-      emitRequestSpan(ctx, laneId, lane, isMain, laneEvents, rootSpanId, e)
+    if (e.kind === "request") {
+      emitRequestSpan(ctx, laneId, lane, isMain, laneEvents, rootSpanId, e);
     }
   }
   for (const e of laneEvents) {
-    if (e.kind === 'tool_call') {
-      emitToolSpan(ctx, laneId, rootSpanId, e)
+    if (e.kind === "tool_call") {
+      emitToolSpan(ctx, laneId, rootSpanId, e);
     }
   }
 }
 
 export function toOtlp(trace: Trace): OtlpExportTraceRequest {
-  const keyBase = `${trace.agent}\0${trace.session.id}`
+  const keyBase = `${trace.agent}\0${trace.session.id}`;
   const ctx: OtlpContext = {
     trace,
     mainId: mainAgentId(trace),
     keyBase,
     traceId: hex(keyBase, 4),
-    byId: new Map(trace.events.map(e => [e.id, e])),
+    byId: new Map(trace.events.map((e) => [e.id, e])),
     pairs: pairToolResults(trace),
     spans: [],
     byEvent: new Map(),
     byGroup: new Map(),
-    byLane: new Map(),
-  }
+    byLane: new Map()
+  };
   for (const laneId of laneIds(trace)) {
-    emitLane(ctx, laneId)
+    emitLane(ctx, laneId);
   }
-  const resource = { attributes: [kv('service.name', str('estela'))] }
-  return { resourceSpans: [{ resource, scopeSpans: [{ scope: { name: 'estela' }, spans: ctx.spans }] }] }
+  const resource = { attributes: [kv("service.name", str("estela"))] };
+  return { resourceSpans: [{ resource, scopeSpans: [{ scope: { name: "estela" }, spans: ctx.spans }] }] };
 }

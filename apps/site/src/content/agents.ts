@@ -19,11 +19,11 @@ pi          | Pi                 | ~/.pi/agent/sessions/<cwd>/<time>_<id>.jsonl 
 qoder       | Qoder CLI          | ~/.qoder/projects/<cwd>/<session-id>.jsonl                                                     | QODER_CONFIG_DIR
 qwen-code   | Qwen Code          | ~/.qwen/projects/<cwd>/chats/<session-id>.jsonl                                                | QWEN_HOME
 zcode       | ZCode              | ~/.zcode/cli/db/db.sqlite                                                                      | ZCODE_STORAGE_DIR
-`
+`;
 
 export const AGENTS = SPEC.trim()
-  .split('\n')
-  .map(line => {
-    const [id, name, paths, home] = line.split('|').map(s => s.trim())
-    return { id: id!, name: name!, paths: paths!.split(', '), home: home!.split(', ') }
-  })
+  .split("\n")
+  .map((line) => {
+    const [id, name, paths, home] = line.split("|").map((s) => s.trim());
+    return { id: id!, name: name!, paths: paths!.split(", "), home: home!.split(", ") };
+  });

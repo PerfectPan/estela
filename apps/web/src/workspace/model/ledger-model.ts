@@ -1,196 +1,196 @@
-import type { RequestEntry, TimelineLane, Trace, TraceEvent, Turn } from '@rivus/estela-kernel'
-import * as kernel from '@rivus/estela-kernel'
+import type { RequestEntry, TimelineLane, Trace, TraceEvent, Turn } from "@rivus/estela-kernel";
+import * as kernel from "@rivus/estela-kernel";
 
-export type AvailableTimelineLane = Extract<TimelineLane, { status: 'available' }>
+export type AvailableTimelineLane = Extract<TimelineLane, { status: "available" }>;
 export type RowKind =
-  | 'user'
-  | 'request'
-  | 'tool'
-  | 'reasoning'
-  | 'reply'
-  | 'subagent'
-  | 'system'
-  | 'hook'
-  | 'compaction'
-  | 'unknown'
-export type LedgerFilter = 'all' | 'requests' | 'tools' | 'failures'
-export type LedgerLayout = 'turns' | 'lanes'
+  | "user"
+  | "request"
+  | "tool"
+  | "reasoning"
+  | "reply"
+  | "subagent"
+  | "system"
+  | "hook"
+  | "compaction"
+  | "unknown";
+export type LedgerFilter = "all" | "requests" | "tools" | "failures";
+export type LedgerLayout = "turns" | "lanes";
 
 export type Selection =
-  | { readonly kind: 'turn'; readonly turnId: string }
-  | { readonly kind: 'lane'; readonly laneId: string }
-  | { readonly kind: 'event'; readonly eventId: string }
-  | { readonly kind: 'hooks'; readonly firstEventId: string }
-  | { readonly kind: 'subagent'; readonly turnId: string; readonly laneId: string }
+  | { readonly kind: "turn"; readonly turnId: string }
+  | { readonly kind: "lane"; readonly laneId: string }
+  | { readonly kind: "event"; readonly eventId: string }
+  | { readonly kind: "hooks"; readonly firstEventId: string }
+  | { readonly kind: "subagent"; readonly turnId: string; readonly laneId: string };
 
 export const selectionKey = (s: Selection): string =>
-  s.kind === 'turn'
+  s.kind === "turn"
     ? s.turnId
-    : s.kind === 'lane'
+    : s.kind === "lane"
       ? `l:${s.laneId}`
-      : s.kind === 'event'
+      : s.kind === "event"
         ? `e:${s.eventId}`
-        : s.kind === 'hooks'
+        : s.kind === "hooks"
           ? `h:${s.firstEventId}`
-          : `s:${s.turnId}:${s.laneId}`
+          : `s:${s.turnId}:${s.laneId}`;
 
 export const selectionOfEntry = (e: Entry): Selection =>
-  e.type === 'hooks'
-    ? { kind: 'hooks', firstEventId: e.eventIds[0]! }
-    : e.type === 'subagent'
-      ? { kind: 'subagent', turnId: e.turnId, laneId: e.laneId }
-      : { kind: 'event', eventId: e.eventId }
+  e.type === "hooks"
+    ? { kind: "hooks", firstEventId: e.eventIds[0]! }
+    : e.type === "subagent"
+      ? { kind: "subagent", turnId: e.turnId, laneId: e.laneId }
+      : { kind: "event", eventId: e.eventId };
 
 export type Entry =
-  | { type: 'event'; id: string; eventId: string; kind: RowKind; ordinal: number; resultId?: string }
-  | { type: 'hooks'; id: string; eventIds: string[]; count: number }
-  | { type: 'compaction'; id: string; eventId: string }
+  | { type: "event"; id: string; eventId: string; kind: RowKind; ordinal: number; resultId?: string }
+  | { type: "hooks"; id: string; eventIds: string[]; count: number }
+  | { type: "compaction"; id: string; eventId: string }
   | {
-      type: 'subagent'
-      id: string
-      turnId: string
-      laneId: string
-      title?: string
-      eventId?: string
-      resultId?: string
-      ordinal?: number
-      children: Entry[]
-    }
+      type: "subagent";
+      id: string;
+      turnId: string;
+      laneId: string;
+      title?: string;
+      eventId?: string;
+      resultId?: string;
+      ordinal?: number;
+      children: Entry[];
+    };
 
 export interface TurnGroup {
-  id: string
-  turn: Turn
-  entries: Entry[]
-  hidden: number
+  id: string;
+  turn: Turn;
+  entries: Entry[];
+  hidden: number;
 }
 
 // prettier-ignore
 const ROW_KIND: Partial<Record<TraceEvent['kind'], RowKind>> = {
   user: 'user', assistant: 'reply', reasoning: 'reasoning', tool_call: 'tool',
   tool_result: 'tool', request: 'request', system: 'system', hook: 'hook', compaction: 'compaction',
-}
+};
 export const hookEntry = (eventId: string): Entry => ({
-  type: 'event',
+  type: "event",
   id: `e:${eventId}`,
   eventId,
-  kind: 'hook',
-  ordinal: 0,
-})
+  kind: "hook",
+  ordinal: 0
+});
 
-export const hasLedgerRow = (m: LedgerModel, e: TraceEvent): boolean => m.byId.get(e.id) === e && m.locate.has(e.id)
+export const hasLedgerRow = (m: LedgerModel, e: TraceEvent): boolean => m.byId.get(e.id) === e && m.locate.has(e.id);
 export const isFailedResult = (e: TraceEvent | undefined): boolean =>
-  e?.kind === 'tool_result' && e.payload.isError === true
+  e?.kind === "tool_result" && e.payload.isError === true;
 export const entryEventIds = (e: Entry): string[] =>
-  e.type === 'hooks'
+  e.type === "hooks"
     ? e.eventIds
-    : e.type === 'subagent'
+    : e.type === "subagent"
       ? [...(e.eventId ? [e.eventId] : []), ...e.children.flatMap(entryEventIds)]
-      : [e.eventId]
+      : [e.eventId];
 
 export function buildLedgerModel(trace: Trace) {
-  const mainId = kernel.mainAgentId(trace)
-  const byId = new Map(trace.events.map(e => [e.id, e]))
-  const lanes = kernel.projectLanes(trace)
-  const titles = new Map(lanes.flatMap(l => (l.title ? [[l.id, l.title] as const] : [])))
-  const spawnOf = new Map<string, string>()
+  const mainId = kernel.mainAgentId(trace);
+  const byId = new Map(trace.events.map((e) => [e.id, e]));
+  const lanes = kernel.projectLanes(trace);
+  const titles = new Map(lanes.flatMap((l) => (l.title ? [[l.id, l.title] as const] : [])));
+  const spawnOf = new Map<string, string>();
   for (const l of lanes) {
     if (l.id !== mainId && l.spawnEventId && byId.has(l.spawnEventId)) {
-      spawnOf.set(l.spawnEventId, l.id)
+      spawnOf.set(l.spawnEventId, l.id);
     }
   }
-  const results = kernel.pairToolResults(trace)
+  const results = kernel.pairToolResults(trace);
   // Why: store resolves only the last occurrence of an id; joining stale endpoints would mispair rows.
-  const consumed = new Set<TraceEvent>()
+  const consumed = new Set<TraceEvent>();
   for (const [call, res] of results.byCall) {
     if (byId.get(call.id) === call && byId.get(res.id) === res) {
-      consumed.add(res)
+      consumed.add(res);
     }
   }
-  const ordinals = new Map<string, number>()
-  let next = 1
+  const ordinals = new Map<string, number>();
+  let next = 1;
   for (const e of trace.events) {
-    if (e.kind !== 'hook' && e.kind !== 'compaction' && !consumed.has(e)) {
-      ordinals.set(e.id, next++)
+    if (e.kind !== "hook" && e.kind !== "compaction" && !consumed.has(e)) {
+      ordinals.set(e.id, next++);
     }
   }
-  const locate = new Map<string, { turnId: string; entryId: string; parents: string[] }>()
-  const entriesMap = new Map<string, Entry>()
-  const hidden = kernel.hiddenAfterCompaction(trace)
+  const locate = new Map<string, { turnId: string; entryId: string; parents: string[] }>();
+  const entriesMap = new Map<string, Entry>();
+  const hidden = kernel.hiddenAfterCompaction(trace);
 
   function entriesOf(events: TraceEvent[], turnId: string, parents: string[]): Entry[] {
-    const out: Entry[] = []
+    const out: Entry[] = [];
     for (const row of kernel.foldHookRuns(events)) {
-      if (row.type === 'hooks') {
-        const id = `h:${row.eventIds[0]}`
-        const hooks: Entry = { type: 'hooks', id, eventIds: row.eventIds, count: row.count }
-        out.push(hooks)
-        entriesMap.set(id, hooks)
+      if (row.type === "hooks") {
+        const id = `h:${row.eventIds[0]}`;
+        const hooks: Entry = { type: "hooks", id, eventIds: row.eventIds, count: row.count };
+        out.push(hooks);
+        entriesMap.set(id, hooks);
         for (const eid of row.eventIds) {
-          locate.set(eid, { turnId, entryId: `e:${eid}`, parents: [...parents, id] })
-          entriesMap.set(`e:${eid}`, hookEntry(eid))
+          locate.set(eid, { turnId, entryId: `e:${eid}`, parents: [...parents, id] });
+          entriesMap.set(`e:${eid}`, hookEntry(eid));
         }
-        continue
+        continue;
       }
-      const ev = byId.get(row.eventId)!
+      const ev = byId.get(row.eventId)!;
       if (consumed.has(ev)) {
-        continue
+        continue;
       }
-      const id = `e:${ev.id}`
-      const place = { turnId, entryId: id, parents }
-      locate.set(ev.id, place)
+      const id = `e:${ev.id}`;
+      const place = { turnId, entryId: id, parents };
+      locate.set(ev.id, place);
       const entry: Entry =
-        ev.kind === 'compaction'
-          ? { type: 'compaction', id, eventId: ev.id }
-          : { type: 'event', id, eventId: ev.id, kind: ROW_KIND[ev.kind] ?? 'unknown', ordinal: ordinals.get(ev.id)! }
-      if (entry.type === 'event' && ev.kind === 'tool_call') {
-        const res = results.byCall.get(ev)
+        ev.kind === "compaction"
+          ? { type: "compaction", id, eventId: ev.id }
+          : { type: "event", id, eventId: ev.id, kind: ROW_KIND[ev.kind] ?? "unknown", ordinal: ordinals.get(ev.id)! };
+      if (entry.type === "event" && ev.kind === "tool_call") {
+        const res = results.byCall.get(ev);
         if (res && consumed.has(res)) {
-          entry.resultId = res.id
-          locate.set(res.id, place)
+          entry.resultId = res.id;
+          locate.set(res.id, place);
         }
       }
-      out.push(entry)
-      entriesMap.set(id, entry)
+      out.push(entry);
+      entriesMap.set(id, entry);
     }
-    return out
+    return out;
   }
 
-  let offset = 0
-  const turns: TurnGroup[] = kernel.projectTurns(trace).map(turn => {
-    const turnId = `t${turn.index}`
-    const events = trace.events.slice(offset, offset + turn.eventIds.length)
-    offset += events.length
-    const main: TraceEvent[] = []
-    const byLane = new Map<string, TraceEvent[]>()
-    let hiddenCount = 0
+  let offset = 0;
+  const turns: TurnGroup[] = kernel.projectTurns(trace).map((turn) => {
+    const turnId = `t${turn.index}`;
+    const events = trace.events.slice(offset, offset + turn.eventIds.length);
+    offset += events.length;
+    const main: TraceEvent[] = [];
+    const byLane = new Map<string, TraceEvent[]>();
+    let hiddenCount = 0;
     for (const e of events) {
       if (hidden.has(e.id)) {
-        hiddenCount += 1
+        hiddenCount += 1;
       }
       if (byId.get(e.id) !== e) {
-        continue
+        continue;
       }
-      const lane = e.agentId ?? mainId
+      const lane = e.agentId ?? mainId;
       if (lane === mainId) {
-        main.push(e)
+        main.push(e);
       } else {
-        const list = byLane.get(lane) ?? []
-        list.push(e)
-        byLane.set(lane, list)
+        const list = byLane.get(lane) ?? [];
+        list.push(e);
+        byLane.set(lane, list);
       }
     }
-    const entries = entriesOf(main, turnId, [])
+    const entries = entriesOf(main, turnId, []);
     for (const [laneId, laneEvents] of byLane) {
-      const id = `s:${turnId}:${laneId}`
-      const children = entriesOf(laneEvents, turnId, [id])
+      const id = `s:${turnId}:${laneId}`;
+      const children = entriesOf(laneEvents, turnId, [id]);
       if (!children.length) {
-        continue
+        continue;
       }
-      const spawnAt = entries.findIndex(e => e.type === 'event' && spawnOf.get(e.eventId) === laneId)
-      const spawn = spawnAt >= 0 ? entries[spawnAt] : undefined
-      if (spawn?.type === 'event') {
+      const spawnAt = entries.findIndex((e) => e.type === "event" && spawnOf.get(e.eventId) === laneId);
+      const spawn = spawnAt >= 0 ? entries[spawnAt] : undefined;
+      if (spawn?.type === "event") {
         const entry: Entry = {
-          type: 'subagent',
+          type: "subagent",
           id,
           turnId,
           laneId,
@@ -198,47 +198,47 @@ export function buildLedgerModel(trace: Trace) {
           eventId: spawn.eventId,
           ordinal: spawn.ordinal,
           ...(spawn.resultId ? { resultId: spawn.resultId } : {}),
-          children,
-        }
-        entries[spawnAt] = entry
-        entriesMap.set(id, entry)
-        locate.set(spawn.eventId, { turnId, entryId: id, parents: [] })
+          children
+        };
+        entries[spawnAt] = entry;
+        entriesMap.set(id, entry);
+        locate.set(spawn.eventId, { turnId, entryId: id, parents: [] });
         if (spawn.resultId) {
-          locate.set(spawn.resultId, { turnId, entryId: id, parents: [] })
+          locate.set(spawn.resultId, { turnId, entryId: id, parents: [] });
         }
-        continue
+        continue;
       }
-      const firstSeq = laneEvents[0]!.seq
-      const at = entries.findIndex(e => byId.get(entryEventIds(e)[0]!)!.seq > firstSeq)
-      const entry: Entry = { type: 'subagent', id, turnId, laneId, title: titles.get(laneId), children }
-      entries.splice(at < 0 ? entries.length : at, 0, entry)
-      entriesMap.set(id, entry)
+      const firstSeq = laneEvents[0]!.seq;
+      const at = entries.findIndex((e) => byId.get(entryEventIds(e)[0]!)!.seq > firstSeq);
+      const entry: Entry = { type: "subagent", id, turnId, laneId, title: titles.get(laneId), children };
+      entries.splice(at < 0 ? entries.length : at, 0, entry);
+      entriesMap.set(id, entry);
     }
-    return { id: turnId, turn, entries, hidden: hiddenCount }
-  })
+    return { id: turnId, turn, entries, hidden: hiddenCount };
+  });
 
-  const shadowed = new Map<string, { count: number; from?: number; to?: number }>()
+  const shadowed = new Map<string, { count: number; from?: number; to?: number }>();
   for (const e of trace.events) {
     if (!e.shadowedBy) {
-      continue
+      continue;
     }
-    const st = shadowed.get(e.shadowedBy) ?? { count: 0 }
-    st.count += 1
-    const ord = ordinals.get(e.id)
+    const st = shadowed.get(e.shadowedBy) ?? { count: 0 };
+    st.count += 1;
+    const ord = ordinals.get(e.id);
     if (ord !== undefined) {
-      st.from = Math.min(st.from ?? ord, ord)
-      st.to = Math.max(st.to ?? ord, ord)
+      st.from = Math.min(st.from ?? ord, ord);
+      st.to = Math.max(st.to ?? ord, ord);
     }
-    shadowed.set(e.shadowedBy, st)
+    shadowed.set(e.shadowedBy, st);
   }
 
-  const requests = new Map<string, { entry: RequestEntry; lane: AvailableTimelineLane; index: number }>()
+  const requests = new Map<string, { entry: RequestEntry; lane: AvailableTimelineLane; index: number }>();
   for (const lane of lanes) {
-    if (lane.status === 'available') {
-      lane.requests.forEach((entry, index) => requests.set(entry.id, { entry, lane, index }))
+    if (lane.status === "available") {
+      lane.requests.forEach((entry, index) => requests.set(entry.id, { entry, lane, index }));
     }
   }
-  return { trace, turns, lanes, byId, ordinals, locate, hidden, results, requests, entries: entriesMap, shadowed }
+  return { trace, turns, lanes, byId, ordinals, locate, hidden, results, requests, entries: entriesMap, shadowed };
 }
 
-export type LedgerModel = ReturnType<typeof buildLedgerModel>
+export type LedgerModel = ReturnType<typeof buildLedgerModel>;

@@ -1,77 +1,78 @@
-import type { JSX } from 'solid-js'
-import { createSignal, For, Show } from 'solid-js'
-import { Btn, Icon, type IconName } from '@/components/common.tsx'
-import { chooseLocale, locale, translate as t, type MessageKey } from '@/i18n/locale.ts'
+import type { JSX } from "solid-js";
+import { createSignal, For, Show } from "solid-js";
+import { Btn } from "@/components/btn.tsx";
+import { Icon, type IconName } from "@/components/icon.tsx";
+import { chooseLocale, locale, translate as t, type MessageKey } from "@/i18n/locale.ts";
 
-export type ThemeMode = 'system' | 'light' | 'dark'
-const THEME_KEY = 'estela-theme'
-const media = () => window.matchMedia('(prefers-color-scheme: dark)')
-const [themeMode, setThemeMode] = createSignal<ThemeMode>('system')
+export type ThemeMode = "system" | "light" | "dark";
+const THEME_KEY = "estela-theme";
+const media = () => window.matchMedia("(prefers-color-scheme: dark)");
+const [themeMode, setThemeMode] = createSignal<ThemeMode>("system");
 const applyTheme = () => {
-  const c = themeMode()
-  document.documentElement.dataset.theme = c === 'system' ? (media().matches ? 'dark' : 'light') : c
-}
+  const c = themeMode();
+  document.documentElement.dataset.theme = c === "system" ? (media().matches ? "dark" : "light") : c;
+};
 
 export function initTheme(): void {
-  let saved: ThemeMode = 'system'
+  let saved: ThemeMode = "system";
   try {
-    const v = localStorage.getItem(THEME_KEY)
-    if (v === 'dark' || v === 'light') {
-      saved = v
+    const v = localStorage.getItem(THEME_KEY);
+    if (v === "dark" || v === "light") {
+      saved = v;
     }
   } catch {
     // Private mode.
   }
-  setThemeMode(saved)
-  applyTheme()
-  media().addEventListener('change', () => {
-    if (themeMode() === 'system') {
-      applyTheme()
+  setThemeMode(saved);
+  applyTheme();
+  media().addEventListener("change", () => {
+    if (themeMode() === "system") {
+      applyTheme();
     }
-  })
+  });
 }
 
 function chooseTheme(next: ThemeMode): void {
   try {
-    if (next === 'system') {
-      localStorage.removeItem(THEME_KEY)
+    if (next === "system") {
+      localStorage.removeItem(THEME_KEY);
     } else {
-      localStorage.setItem(THEME_KEY, next)
+      localStorage.setItem(THEME_KEY, next);
     }
   } catch {
     // Private mode.
   }
-  setThemeMode(next)
-  applyTheme()
+  setThemeMode(next);
+  applyTheme();
 }
 
-const nextTheme = (c: ThemeMode): ThemeMode => (c === 'system' ? 'light' : c === 'light' ? 'dark' : 'system')
+const nextTheme = (c: ThemeMode): ThemeMode => (c === "system" ? "light" : c === "light" ? "dark" : "system");
 const META: Record<ThemeMode, readonly [MessageKey, IconName]> = {
-  system: ['common.themeSystem', 'system'],
-  light: ['common.themeLight', 'sun'],
-  dark: ['common.themeDark', 'moon'],
-}
+  system: ["common.themeSystem", "system"],
+  light: ["common.themeLight", "sun"],
+  dark: ["common.themeDark", "moon"]
+};
 const themeLabel = () =>
-  t('common.themeSwitch', { mode: t(META[themeMode()][0]), next: t(META[nextTheme(themeMode())][0]) })
+  t("common.themeSwitch", { mode: t(META[themeMode()][0]), next: t(META[nextTheme(themeMode())][0]) });
 const S = {
-  bar: 'flex h-[52px] shrink-0 items-center justify-between gap-4 border-b border-border bg-background px-5',
-  jump: 'flex h-8 items-center gap-2 rounded-lg border border-input px-2.5 text-[13px] whitespace-nowrap text-muted-foreground hover:bg-accent hover:text-foreground',
-  kbd: 'rounded border border-input px-[5px] py-px font-mono text-[11px] leading-none text-subtle',
-  icon: 'grid size-8 place-items-center rounded-lg border border-input text-muted-foreground hover:bg-accent hover:text-foreground',
-  lang: 'grid h-8 min-w-8 place-items-center rounded-lg border border-input px-1.5 font-mono text-[12px] text-muted-foreground hover:bg-accent hover:text-foreground',
-} as const
+  bar: "flex h-[52px] shrink-0 items-center justify-between gap-4 border-b border-border bg-background px-5",
+  jump: "flex h-8 items-center gap-2 rounded-lg border border-input px-2.5 text-[13px] whitespace-nowrap text-muted-foreground hover:bg-accent hover:text-foreground",
+  kbd: "rounded border border-input px-[5px] py-px font-mono text-[11px] leading-none text-subtle",
+  icon: "grid size-8 place-items-center rounded-lg border border-input text-muted-foreground hover:bg-accent hover:text-foreground",
+  lang: "grid h-8 min-w-8 place-items-center rounded-lg border border-input px-1.5 font-mono text-[12px] text-muted-foreground hover:bg-accent hover:text-foreground"
+} as const;
 
 export function TopBar(props: {
-  crumbs?: string[]
-  onJump?: () => void
-  jumpLabel?: MessageKey
-  searchIcon?: boolean
-  actions?: JSX.Element
-  report?: boolean
+  crumbs?: string[];
+  onJump?: () => void;
+  jumpLabel?: MessageKey;
+  searchIcon?: boolean;
+  actions?: JSX.Element;
+  report?: boolean;
 }) {
-  const crumbs = () => props.crumbs ?? []
-  const switchTheme = () => chooseTheme(nextTheme(themeMode()))
-  const switchLang = () => chooseLocale(locale() === 'en' ? 'zh-CN' : 'en')
+  const crumbs = () => props.crumbs ?? [];
+  const switchTheme = () => chooseTheme(nextTheme(themeMode()));
+  const switchLang = () => chooseLocale(locale() === "en" ? "zh-CN" : "en");
   return (
     <header class={S.bar}>
       <div class="flex min-w-0 items-center gap-3.5">
@@ -89,25 +90,25 @@ export function TopBar(props: {
             <circle cx="13" cy="14" r="2" fill="var(--background)" stroke="var(--foreground)" stroke-width="1.6" />
             <circle cx="21" cy="5" r="2" fill="var(--kind-request)" />
           </svg>
-          <span class="text-[15px] font-semibold tracking-[-0.01em]">{t('common.appName')}</span>
+          <span class="text-[15px] font-semibold tracking-[-0.01em]">{t("common.appName")}</span>
         </a>
         <nav class="flex min-w-0 items-center gap-2.5 text-[13px]">
           <span class="text-subtle">/</span>
           <Show
             when={props.report}
             fallback={
-              <a href="#/" class={crumbs().length ? 'text-muted-foreground hover:text-foreground' : 'text-foreground'}>
-                {t('common.sessions')}
+              <a href="#/" class={crumbs().length ? "text-muted-foreground hover:text-foreground" : "text-foreground"}>
+                {t("common.sessions")}
               </a>
             }
           >
-            <span class="text-muted-foreground">{t('report.title')}</span>
+            <span class="text-muted-foreground">{t("report.title")}</span>
           </Show>
           <For each={crumbs()}>
             {(crumb, i) => (
               <>
                 <span class="text-subtle">/</span>
-                <span class={`truncate ${i() === crumbs().length - 1 ? 'text-foreground' : 'text-muted-foreground'}`}>
+                <span class={`truncate ${i() === crumbs().length - 1 ? "text-foreground" : "text-muted-foreground"}`}>
                   {crumb}
                 </span>
               </>
@@ -120,7 +121,7 @@ export function TopBar(props: {
           <Show when={props.searchIcon}>
             <Icon name="search" />
           </Show>
-          <span>{t(props.jumpLabel ?? 'common.goToEvents')}</span>
+          <span>{t(props.jumpLabel ?? "common.goToEvents")}</span>
           <kbd aria-hidden="true" class={S.kbd}>
             ⌘K
           </kbd>
@@ -137,15 +138,15 @@ export function TopBar(props: {
         </Btn>
         <Btn
           class={S.lang}
-          aria-label={t('common.languageSwitch')}
-          title={t('common.languageSwitch')}
+          aria-label={t("common.languageSwitch")}
+          title={t("common.languageSwitch")}
           data-testid="language-switch"
           onClick={switchLang}
         >
-          {t('common.languageShort')}
+          {t("common.languageShort")}
         </Btn>
         {props.actions}
       </div>
     </header>
-  )
+  );
 }
