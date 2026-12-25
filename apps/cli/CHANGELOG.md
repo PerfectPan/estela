@@ -2,6 +2,18 @@
 
 Versions up to 0.1.0 were published as `@rivus/agent-trace`.
 
+## 0.8.2
+
+### Patch Changes
+
+- [#249](https://github.com/PerfectPan/estela/pull/249) [`5997d6b`](https://github.com/PerfectPan/estela/commit/5997d6bb8ee8e34c06cbbdb73739b8ddc4257d3a) Thanks [@nyx-cell](https://github.com/nyx-cell)! - Align repository formatting and React multi-component lint rules with `@perfectpan/lint-config` `v0.12.0`, splitting multi-component `.tsx` modules into single-component files and enforcing Vite+ config policy via `@perfectpan/lint-config/vite-config-policy` without changing runtime behavior.
+
+- [#247](https://github.com/PerfectPan/estela/pull/247) [`9a22c84`](https://github.com/PerfectPan/estela/commit/9a22c84dfebf32b2a1b1f97f5036bcb2c1a2ffcf) Thanks [@PerfectPan](https://github.com/PerfectPan)! - Adopt `@perfectpan/lint-config` `v0.10.0` and split oversized modules and functions without changing external behavior.
+
+- [#248](https://github.com/PerfectPan/estela/pull/248) [`d509f00`](https://github.com/PerfectPan/estela/commit/d509f00e0ce3b683a580c212f94517cada719cdd) Thanks [@nyx-cell](https://github.com/nyx-cell)! - Adopt `@perfectpan/lint-config` `v0.11.0` and refactor high-complexity functions and duplicate CLI setup without changing external behavior.
+
+- [#244](https://github.com/PerfectPan/estela/pull/244) [`af7e769`](https://github.com/PerfectPan/estela/commit/af7e76958c05534069d6b54b21ee4ee9a320e84b) Thanks [@PerfectPan](https://github.com/PerfectPan)! - Consolidate internal packages into three layers (`kernel`, `core`, `server`), adopt discriminated unions across trace/view/session/UI state, and slim bundled CLI, web, and dsh-plugin outputs without changing external behavior.
+
 ## 0.8.1
 
 ### Patch Changes
