@@ -7,6 +7,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./core": "./src/core/estela-core.ts",
+    "./redact": "./src/sessions/redaction.ts",
     "./sqlite-warning": "./src/index/suppress-sqlite-warning.ts"
   },
   "scripts": {

@@ -55,6 +55,7 @@ Anything a log does not record is shown as `unavailable`, never estimated.
 - **Reports and exports.** One redacted `index.html` to share, an ATIF v1.8 trajectory for Harbor, and an OTLP/JSON trace for Langfuse, LangSmith, or Phoenix.
 - **MCP tools.** `estela mcp` lets an agent find an earlier session and read what its model saw at a failing request.
 - **DeepSeek Harness plugin.** Install `@rivus/dsh-estela` into `dsh web` to open the Estela workspace for the current session beside Chat and Trajectory; see [DeepSeek Harness plugin](docs/guide/dsh-plugin.md).
+- **Dim plugin (experimental).** `@rivus/dim-estela` embeds the Estela workspace inside Dim Web (`dimcode-alpha`); see [Dim plugin](docs/guide/dim-plugin.md).
 
 ## Supported agents
 

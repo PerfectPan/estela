@@ -1,0 +1,64 @@
+{
+  "name": "@rivus/dim-estela",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Estela view of the current Dim session: ledger, Model saw, Compare, cost, and report export.",
+  "homepage": "https://github.com/PerfectPan/estela",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/PerfectPan/estela.git",
+    "directory": "apps/dim-plugin"
+  },
+  "bugs": {
+    "url": "https://github.com/PerfectPan/estela/issues"
+  },
+  "license": "GPL-3.0-only",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "exports": {
+    ".": "./dist/host.mjs",
+    "./ui": "./dist/ui/panel.js",
+    "./icon": "./assets/icon.png",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dim-plugin.json",
+    "dist/host.mjs",
+    "dist/ui/panel.js",
+    "dist/ui/icon.png",
+    "dist/report-shell.html",
+    "dist/THIRD-PARTY-NOTICES.txt",
+    "assets",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "vp pack 2>&1 && node scripts/build-ui.mjs",
+    "lint": "vp lint src test scripts vite.config.ts 2>&1",
+    "test": "vp test 2>&1",
+    "test:smoke": "ESTELA_DIM_SMOKE=1 vp test run 2>&1",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@arcships/rutis": "0.26.0",
+    "@perfectpan/lint-config": "catalog:",
+    "@playwright/test": "catalog:",
+    "@rivus/agent-kit": "catalog:",
+    "@rivus/estela-core": "workspace:*",
+    "@rivus/estela-kernel": "workspace:*",
+    "@rivus/estela-server": "workspace:*",
+    "@rivus/estela-web": "workspace:*",
+    "@types/node": "catalog:",
+    "happy-dom": "catalog:",
+    "tinyexec": "catalog:",
+    "typescript": "catalog:",
+    "vite-plugin-solid": "catalog:",
+    "vite-plus": "catalog:",
+    "zod": "catalog:"
+  }
+}

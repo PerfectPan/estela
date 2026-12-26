@@ -56,7 +56,7 @@ export function SessionView(p: {
       : undefined;
   };
   return (
-    <div class="flex min-h-0 flex-1 flex-col">
+    <div class="@container flex min-h-0 flex-1 flex-col">
       <SessionHeader
         trace={p.session().trace}
         summary={p.session().summary}
@@ -76,7 +76,7 @@ export function SessionView(p: {
         </p>
       )}
       <Timeline state={state} compareId={compareId()} />
-      <div class="flex min-h-0 flex-1">
+      <div class="flex min-h-0 flex-1 flex-col @[760px]:flex-row" data-testid="workspace-split">
         <Ledger state={state} start={start()} follow={p.follow} embedded={p.embedded} />
         <Inspector state={state} start={start()} embedded={p.embedded} />
       </div>

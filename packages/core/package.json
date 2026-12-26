@@ -15,14 +15,14 @@
   },
   "dependencies": {
     "@rivus/estela-kernel": "workspace:*",
-    "es-toolkit": "catalog:"
+    "es-toolkit": "catalog:",
+    "zod": "catalog:"
   },
   "devDependencies": {
     "@perfectpan/lint-config": "catalog:",
     "@rivus/agent-kit": "catalog:",
     "@types/node": "catalog:",
     "typescript": "catalog:",
-    "vite-plus": "catalog:",
-    "zod": "catalog:"
+    "vite-plus": "catalog:"
   }
 }

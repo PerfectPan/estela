@@ -20,7 +20,9 @@ const sameSpecs = (a?: readonly FetchSpec[], b?: readonly FetchSpec[]) =>
   a === b || (Boolean(a && b && a.length === b.length) && a!.every((item, i) => item.key === b![i]!.key));
 
 const S = {
-  aside: "flex shrink-0 flex-col border-l border-border bg-secondary",
+  aside: "flex shrink-0 flex-col border-t border-border bg-secondary @[760px]:border-t-0 @[760px]:border-l",
+  expanded: "h-[52%] min-h-[200px] max-h-[65%] @[760px]:h-auto @[760px]:min-h-0 @[760px]:max-h-none",
+  empty: "m-0 px-4 py-2.5 text-[12.5px] text-subtle @[760px]:px-[22px] @[760px]:py-5 @[760px]:text-[13px]",
   notice: "m-0 rounded-md border border-input px-2.5 py-1.5 text-[12px] text-muted-foreground"
 } as const;
 
@@ -227,12 +229,18 @@ export function Inspector(props: { state: WorkspaceState; start: number; embedde
         {notice()}
       </p>
     );
-  const asideCls = () => fmt.cx(S.aside, props.embedded ? "w-[clamp(340px,38%,470px)]" : "w-[470px]");
-  const scrollCls = () => fmt.cx("min-h-0 flex-1 overflow-y-auto px-[22px]", props.embedded ? "pt-4 pb-6" : "py-4");
+  const asideCls = () => {
+    const width = props.embedded ? "@[760px]:w-[clamp(340px,38%,470px)]" : "@[760px]:w-[470px]";
+    return fmt.cx(S.aside, "w-full", width, entry() ? S.expanded : "@[760px]:h-auto");
+  };
+  const scrollCls = () => {
+    const pad = props.embedded ? "pt-4 pb-6" : "py-4";
+    return fmt.cx("min-h-0 flex-1 overflow-y-auto px-4 @[760px]:px-[22px]", pad);
+  };
 
   return (
     <aside class={asideCls()} aria-label={t("inspector.label")} data-testid="inspector">
-      <Show when={entry()} fallback={<p class="m-0 px-[22px] py-5 text-[13px] text-subtle">{t("inspector.empty")}</p>}>
+      <Show when={entry()} fallback={<p class={S.empty}>{t("inspector.empty")}</p>}>
         {(cur) => (
           <>
             <InspectorHeader

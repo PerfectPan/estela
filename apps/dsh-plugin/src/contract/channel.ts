@@ -1,5 +1,8 @@
+import { reportExportPayloadSchema, type ReportExportPayload } from "@rivus/estela-core";
 import * as z from "zod/mini";
 import type { EventDetailPayload, TraceViewPayload } from "./view-codec.ts";
+
+export { reportExportPayloadSchema, type ReportExportPayload };
 
 export const DSH_VERSION = "0.2.2-rc.5";
 export const CHANNEL = "/estela";
@@ -22,16 +25,6 @@ const boundedId = z.string().check(
   z.maxLength(256),
   z.refine((v) => !/\p{Cc}/u.test(v), { error: "must not contain control characters" })
 );
-
-export const reportExportPayloadSchema = z.object({
-  filename: z.string().check(z.minLength(1)),
-  html: z.string().check(z.minLength(1)),
-  truncated: z.boolean(),
-  events: z.int(),
-  total: z.int()
-});
-
-export type ReportExportPayload = z.output<typeof reportExportPayloadSchema>;
 
 export const channelInputs = {
   "session/open": z.object({ sessionId: boundedId }),

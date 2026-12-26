@@ -130,7 +130,7 @@ function webNotices(root) {
 function render(title, notices) {
   const byId = new Map();
   notices.forEach((n) => {
-    if (!n.name.startsWith("@rivus/estela") && n.name !== "@rivus/dsh-estela") {
+    if (!n.name.startsWith("@rivus/estela") && n.name !== "@rivus/dsh-estela" && n.name !== "@rivus/dim-estela") {
       byId.set(`${n.name}@${n.version}`, n);
     }
   });

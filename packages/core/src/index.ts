@@ -15,3 +15,11 @@ export { stampsMatch } from "./store/source-check.ts";
 export * from "./store/trace-store.ts";
 export { TraceIds } from "./trace/ids.ts";
 export { applyTraceAppend } from "./trace/view-delta.ts";
+export {
+  decodeReportExport,
+  isEventDetail,
+  isTraceViewAppend,
+  isTraceViewResult,
+  reportExportPayloadSchema,
+  type ReportExportPayload
+} from "./wire-guards.ts";

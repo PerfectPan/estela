@@ -36,6 +36,11 @@ requireBuilt(
   pluginDist,
   `apps/dsh-plugin/dist is missing. Run "pnpm --filter '@rivus/dsh-estela...' run build" first.`
 );
+const dimPluginDist = "host.mjs ui/panel.js report-shell.html".split(" ").map((f) => `apps/dim-plugin/dist/${f}`);
+requireBuilt(
+  dimPluginDist,
+  `apps/dim-plugin/dist is missing. Run "pnpm --filter '@rivus/dim-estela...' run build" first.`
+);
 
 const [TIMEOUT_MS, FLUSH_WAIT_MS] = [120_000, 500];
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));

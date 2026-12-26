@@ -1,6 +1,6 @@
 > 中文阅读版。以英文原文 README.md 为准。
 
-<!-- source-blob: 89d0269290433c97e7c065657f373871f9d4e956 -->
+<!-- source-blob: 1210f0ad0b1f07475e88934f09028193329452ff -->
 
 <p align="center">
   <a href="README.md">English</a> · <strong>简体中文</strong>
@@ -59,6 +59,7 @@ npx @rivus/estela
 - **报告与导出。** 一个可分享的已脱敏 `index.html`，一个供 Harbor 使用的 ATIF v1.8 轨迹，一个供 Langfuse、LangSmith 或 Phoenix 使用的 OTLP/JSON trace。
 - **MCP 工具。** `estela mcp` 让代理找到之前的会话，并读取某个失败请求时模型看到的内容。
 - **DeepSeek Harness 插件。** 在 `dsh web` 中安装 `@rivus/dsh-estela`，即可在 Chat 和 Trajectory 旁直接打开当前会话的 Estela 工作区；见[DeepSeek Harness 插件](docs/guide/dsh-plugin.zh-CN.md)。
+- **Dim 插件（实验性）。** `@rivus/dim-estela` 将 Estela 工作区嵌入 Dim Web（`dimcode-alpha`）；见[Dim 插件](docs/guide/dim-plugin.zh-CN.md)。
 
 ## 支持的代理
 

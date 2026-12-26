@@ -22,6 +22,12 @@ dsh-report-shell-raw  | bytes | kb | 480   | 1 | dsh plugin dist/report-shell.ht
 dsh-report-shell-gzip | bytes | kb | 135   | 1 | dsh plugin dist/report-shell.html, gzip     | 111.9 kB gzipped; ~20% headroom.
 dsh-host              | bytes | kb | 1260  | 1 | dsh plugin dist/host.mjs                    | 1,108.9 kB DevFrame-free server core + agent-kit 0.30.0; ~14% headroom.
 dsh-tarball           | bytes | kb | 650   | 1 | dsh plugin tarball (pnpm pack)              | 561.6 kB plugin tarball with report shell, notices, icon, and cordis.patch.yml; ~16% headroom.
+dim-ui-raw            | bytes | kb | 590   | 1 | dim plugin dist/ui/panel.js, raw            | 490.7 kB self-contained ESM Shadow DOM panel with narrow layout; ~20% headroom.
+dim-ui-gzip           | bytes | kb | 155   | 1 | dim plugin dist/ui/panel.js, gzip           | 125.6 kB gzipped; ~23% headroom.
+dim-report-shell-raw  | bytes | kb | 480   | 1 | dim plugin dist/report-shell.html, raw      | 385.6 kB pre-baked system-font report shell; ~24% headroom.
+dim-report-shell-gzip | bytes | kb | 135   | 1 | dim plugin dist/report-shell.html, gzip     | 111.4 kB gzipped; ~21% headroom.
+dim-host              | bytes | kb | 150   | 1 | dim plugin dist/host.mjs                    | 119.1 kB lightweight host bundling @arcships/rutis + server/redact; ~26% headroom.
+dim-tarball           | bytes | kb | 400   | 1 | dim plugin tarball (pnpm pack)              | 323.7 kB zero-dep plugin tarball with UI panel, report shell, icon, and notices; ~24% headroom.
 `;
 
 export const BUDGETS = SPEC.trim()

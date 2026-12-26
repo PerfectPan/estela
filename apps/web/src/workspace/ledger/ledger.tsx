@@ -143,7 +143,10 @@ export function Ledger(props: { state: WorkspaceState; start: number; follow?: F
   const onClose = () => (s.search.setQuery(""), setFinding(false), scroller.el?.focus());
 
   return (
-    <section class="flex min-w-0 flex-1 flex-col overflow-hidden" aria-label={t("ledger.label")}>
+    <section
+      class="flex min-h-[140px] min-w-0 flex-1 flex-col overflow-hidden @[760px]:min-h-0"
+      aria-label={t("ledger.label")}
+    >
       <LedgerToolbar state={s} finding={finding()} follow={props.follow} embedded={props.embedded} onFind={onFind} />
       <Show when={finding()}>
         <SearchBar state={s} onClose={onClose} input={searchIn.set} />

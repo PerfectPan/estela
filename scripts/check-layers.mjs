@@ -17,6 +17,7 @@ const [K, C, KIT, S, W] = [
 const ALLOW = {
   "@rivus/estela": [KIT, S, W, C, K],
   "@rivus/dsh-estela": [S, W, KIT, C, K],
+  "@rivus/dim-estela": [S, W, KIT, C, K],
   [S]: [KIT, C, K],
   [W]: [KIT, C, K],
   "@rivus/estela-e2e": [],

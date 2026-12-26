@@ -215,5 +215,38 @@ test("DSH-2, DSH-6, DSH-7, DSH-11: embedded workspace isolation, Model saw, Comp
     await expect(activePanel(page)).toContainText("1 failed");
     expect(await page.evaluate(() => window.__embed!.eventCalls())).toBe(0);
     expect(opened.navs()).toBe(1);
+
+    await page.evaluate(() => window.__embed!.set(undefined, "en"));
+    await page.setViewportSize({ width: 420, height: 820 });
+    const split = ws.getByTestId("workspace-split");
+    const ledger = ws.getByTestId("ledger");
+    const inspector = ws.getByTestId("inspector");
+    const closeBtn = ws.getByRole("button", { name: "Close inspector" });
+    if (await closeBtn.isVisible()) {
+      await closeBtn.click();
+    }
+    await expect(inspector).toContainText("Select an event to inspect it.");
+    const compactLedger = await ledger.boundingBox();
+    const compactInspector = await inspector.boundingBox();
+    expect(compactLedger).not.toBeNull();
+    expect(compactInspector).not.toBeNull();
+    expect(compactLedger!.y + compactLedger!.height).toBeLessThanOrEqual(compactInspector!.y + 2);
+    expect(compactLedger!.width).toBeGreaterThanOrEqual(400);
+    expect(compactInspector!.height).toBeLessThan(60);
+
+    await ws.locator('[role="option"][data-row-type="event"]').filter({ hasText: "REQUEST" }).first().click();
+    await expect(closeBtn).toBeVisible();
+    const expandedInspector = await inspector.boundingBox();
+    expect(expandedInspector).not.toBeNull();
+    expect(expandedInspector!.height).toBeGreaterThanOrEqual(200);
+    expect(await split.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    const rawTab = ws.getByRole("tab", { name: "Raw" });
+    await rawTab.scrollIntoViewIfNeeded();
+    await expect(rawTab).toBeVisible();
+
+    await closeBtn.click();
+    const closedInspector = await inspector.boundingBox();
+    expect(closedInspector).not.toBeNull();
+    expect(closedInspector!.height).toBeLessThan(60);
   });
 });

@@ -1,0 +1,33 @@
+{
+  "name": "estela",
+  "description": "Estela view of the current Dim session: ledger, Model saw, Compare, cost, and report export.",
+  "version": "0.1.0",
+  "code": {
+    "entry": "dist/host.mjs",
+    "inject": ["partRegistry"]
+  },
+  "ui": {
+    "version": 1,
+    "root": "dist/ui",
+    "panels": [
+      {
+        "id": "workspace",
+        "title": {
+          "default": "Estela",
+          "translations": {
+            "zh": "Estela"
+          }
+        },
+        "icon": "icon.png",
+        "entry": "panel.js",
+        "placement": "session-panel",
+        "requires": ["session.state"],
+        "methods": [
+          { "name": "session.estela.view", "scope": "branch" },
+          { "name": "session.estela.event", "scope": "branch" },
+          { "name": "session.estela.report", "scope": "branch" }
+        ]
+      }
+    ]
+  }
+}

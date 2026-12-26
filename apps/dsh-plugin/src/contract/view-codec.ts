@@ -1,14 +1,17 @@
-import type { EventDetail, TraceViewAppend, TraceViewResult } from "@rivus/estela-core";
 import {
-  isTrace,
-  laneSchema,
-  skippedEntrySchema,
-  traceEventSchema,
-  traceSessionSchema,
-  viewInfoSchema
-} from "@rivus/estela-kernel";
+  decodeReportExport,
+  isEventDetail,
+  isTraceViewAppend,
+  isTraceViewResult,
+  type EventDetail,
+  type TraceViewAppend,
+  type TraceViewResult
+} from "@rivus/estela-core";
 import * as z from "zod/mini";
-import { reportExportPayloadSchema, type ReportExportPayload } from "./channel.ts";
+
+/** @internal */
+export { isTraceViewAppend, isTraceViewResult };
+export { decodeReportExport };
 
 interface EncodedTraceView {
   readonly encoding: "gzip-base64";
@@ -29,42 +32,6 @@ export const encodedEventDetailSchema = z.object({
   originalUnavailable: z.optional(z.literal(true))
 });
 
-const viewEnvelopeSchema = z.object({
-  kind: z.literal("full"),
-  traceId: z.string(),
-  bytes: z.number(),
-  summary: z.looseObject({}),
-  trace: z.unknown(),
-  revision: z.optional(z.number())
-});
-const viewAppendSchema = z.object({
-  kind: z.literal("append"),
-  traceId: z.string(),
-  baseRevision: z.number(),
-  revision: z.number(),
-  events: z.array(traceEventSchema),
-  session: traceSessionSchema,
-  agents: z.array(laneSchema),
-  skipped: z.array(skippedEntrySchema),
-  sourceFiles: z.array(z.string()),
-  view: z.optional(viewInfoSchema),
-  summary: z.looseObject({}),
-  bytes: z.number()
-});
-const eventOriginalSchema = z.discriminatedUnion("originalStatus", [
-  z.object({ originalStatus: z.literal("unavailable"), reason: z.string() }),
-  z.object({ originalStatus: z.literal("available") })
-]);
-
-/** @internal */
-export function isTraceViewResult(value: unknown): value is TraceViewResult {
-  const p = z.safeParse(viewEnvelopeSchema, value);
-  return p.success && isTrace(p.data.trace);
-}
-/** @internal */
-export const isTraceViewAppend = (v: unknown): v is TraceViewAppend => z.safeParse(viewAppendSchema, v).success;
-const isEventDetail = (v: unknown): v is EventDetail =>
-  z.safeParse(traceEventSchema, v).success && z.safeParse(eventOriginalSchema, v).success;
 const isViewOrDelta = (v: unknown): v is TraceViewResult | TraceViewAppend =>
   isTraceViewAppend(v) || isTraceViewResult(v);
 
@@ -104,11 +71,3 @@ export const decodeTraceViewOrDelta = (p: unknown): Promise<TraceViewResult | Tr
   decodeWith(p, isViewOrDelta, "invalid trace view payload");
 export const decodeEventDetail = (p: unknown): Promise<EventDetail> =>
   decodeWith(p, isEventDetail, "invalid trace event payload", encodedEventDetailSchema);
-
-export function decodeReportExport(payload: unknown): ReportExportPayload {
-  const parsed = z.safeParse(reportExportPayloadSchema, payload);
-  if (!parsed.success) {
-    throw new Error("invalid report export payload");
-  }
-  return parsed.data;
-}
