@@ -250,6 +250,41 @@ describe("translateDimTimeline", () => {
           }
         },
         150
+      ),
+      ev(
+        "tr-obj",
+        7,
+        "step/tool-completed",
+        { call_id: "c-obj", result: { content: { code: 2 }, isError: true } },
+        160
+      ),
+      ev(
+        "tu-a",
+        8,
+        "step/tool-call",
+        { request_id: "r-a", call: null, calls: [{ id: "shared", name: "read", input: {} }] },
+        170
+      ),
+      ev(
+        "tr-a",
+        9,
+        "step/tool-result",
+        { request_id: "r-a", call_id: "shared", results: null, result: { content: "A" } },
+        180
+      ),
+      ev(
+        "tu-b",
+        10,
+        "step/tool-use",
+        { request_id: "r-b", call: { id: "shared", name: "read", input: {} }, calls: null },
+        190
+      ),
+      ev(
+        "tr-b",
+        11,
+        "step/tool-result",
+        { request_id: "r-b", results: [{ call_id: "shared", result: { content: "B" } }] },
+        200
       )
     ];
 
@@ -261,6 +296,14 @@ describe("translateDimTimeline", () => {
       isError: true,
       output: { isError: true, error: "ENOENT" }
     });
+    expect(trace.events.find((e) => e.id === "tr-obj")?.payload).toMatchObject({
+      isError: true,
+      output: { content: { code: 2 }, isError: true }
+    });
+    expect(trace.events.filter((e) => e.kind === "tool_call" && e.payload.callId === "shared")).toHaveLength(2);
+    expect(
+      trace.events.filter((e) => e.kind === "tool_result" && e.payload.callId === "shared").map((e) => e.payload.output)
+    ).toEqual(["A", "B"]);
     const liveReq = trace.events.find((e) => e.kind === "request");
     expect(liveReq?.kind === "request" && liveReq.payload.durationMs).toBeUndefined();
     expect(trace.capabilities).not.toContain("durations");

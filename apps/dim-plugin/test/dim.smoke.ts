@@ -1,7 +1,8 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { existsSync } from "node:fs";
 import * as fs from "node:fs/promises";
 import http from "node:http";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { chromium, type Browser, type Page } from "@playwright/test";
@@ -104,16 +105,22 @@ async function startMockOpenAiServer(): Promise<MockServerHandle> {
 }
 
 function buildSmokeEnv(fakeHome: string, extra: Record<string, string> = {}): Record<string, string> {
-  const drop = (k: string) => /_API_KEY$/i.test(k) || k === "ESTELA_REDACT" || k.startsWith("DIM_");
+  const drop = (k: string) =>
+    /_API_KEY$/i.test(k) || k === "ESTELA_REDACT" || k.startsWith("DIM_") || k.toLowerCase().startsWith("npm_config_");
   const base = Object.fromEntries(
     Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined && !drop(entry[0]))
   );
   return {
     ...base,
+    PATH: [dirname(process.execPath), base.PATH].filter(Boolean).join(delimiter),
     HOME: fakeHome,
     USERPROFILE: fakeHome,
     XDG_CONFIG_HOME: join(fakeHome, ".config"),
     XDG_CACHE_HOME: join(fakeHome, ".cache"),
+    npm_config_cache: join(fakeHome, ".npm-cache"),
+    npm_config_userconfig: join(fakeHome, ".npmrc"),
+    npm_config_audit: "false",
+    npm_config_fund: "false",
     ...extra
   };
 }
@@ -269,28 +276,37 @@ describe("Dim plugin end-to-end smoke", () => {
       throw new Error(`could not parse session id from dima exec output:\n${execOut}`);
     }
 
+    const npmBin = process.platform === "win32" ? "npm.cmd" : "npm";
+    const nodeSource = existsSync(join(dirname(process.execPath), npmBin)) ? "system" : "download";
     await runCli(
       dimaBin,
-      [...dimArgs, "runtime", "config", "node", "--source", "system"],
+      [...dimArgs, "runtime", "config", "node", "--source", nodeSource],
       smokeEnv,
       workDir,
       "dima runtime config node"
     );
     await runCli(dimaBin, [...dimArgs, "runtime", "install", "node"], smokeEnv, workDir, "dima runtime install node");
     let nodeReady = false;
-    for (const deadline = Date.now() + 60_000; Date.now() < deadline;) {
+    let lastRuntimeList = "";
+    for (const deadline = Date.now() + 180_000; Date.now() < deadline;) {
+      lastRuntimeList = await runCli(dimaBin, [...dimArgs, "runtime", "list"], smokeEnv, workDir, "dima runtime list");
       if (
-        /node[\s\S]*ready/i.test(
-          await runCli(dimaBin, [...dimArgs, "runtime", "list"], smokeEnv, workDir, "dima runtime list")
-        )
+        /node[\s\S]*ready/i.test(lastRuntimeList) &&
+        !/installing|downloading|acquiring|pending/i.test(lastRuntimeList)
       ) {
         nodeReady = true;
+        break;
+      }
+      if (/node[\s\S]*(?:failed|error)/i.test(lastRuntimeList)) {
         break;
       }
       await sleep(500);
     }
     if (!nodeReady) {
-      throw new Error("timed out waiting for Dim node runtime to report ready");
+      const daemonTail = (await fs.readFile(join(dimHome, "rust/daemon.log"), "utf8").catch(() => "")).slice(-2000);
+      throw new Error(
+        `Dim node runtime did not become ready (source=${nodeSource}):\n${lastRuntimeList}\n${daemonTail}`
+      );
     }
 
     const pluginInstallOut = await runCli(
