@@ -33,7 +33,7 @@ export function InspectorHeader(props: {
   onClose: () => void;
 }) {
   return (
-    <div class="flex flex-col gap-3 px-[22px] pt-[18px]">
+    <div class="flex flex-col gap-3 px-4 pt-3.5 @[760px]:px-[22px] @[760px]:pt-[18px]">
       <div class="flex items-center justify-between gap-3">
         <div class="flex min-w-0 items-center gap-[9px]">
           <KindSquare kind={entryKind(props.entry)} size="title" />
@@ -55,7 +55,7 @@ export function InspectorHeader(props: {
       )}
       <div
         ref={props.tablistRef}
-        class="flex gap-[18px] border-b border-border text-[13px]"
+        class="flex gap-[18px] overflow-x-auto border-b border-border text-[13px]"
         role="tablist"
         aria-label={t("inspector.label")}
         onKeyDown={props.onTabKey}

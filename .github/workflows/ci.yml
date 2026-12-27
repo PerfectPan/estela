@@ -91,6 +91,9 @@ jobs:
       # Builds the dsh plugin bundles (host and client) before measuring their sizes alongside the CLI.
       - name: Build the dsh plugin before budgets
         run: pnpm --filter '@rivus/dsh-estela...' run build
+      # Builds the dim plugin bundles (host, UI panel, and report shell) before measuring their sizes alongside the CLI.
+      - name: Build the dim plugin before budgets
+        run: pnpm --filter '@rivus/dim-estela...' run build
       # Reuses the production builds from the smoke and plugin build steps; generates its sessions into a temp
       # directory and writes the measured-vs-budget table to the job summary. Budgets and reasons: scripts/budgets/budgets.mjs.
       - name: Performance and size budgets
@@ -185,3 +188,25 @@ jobs:
         env:
           ESTELA_DSH_VERSION: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'latest' || '' }}
         run: pnpm -C apps/dsh-plugin run test:smoke
+
+  # Packs @rivus/dim-estela, installs it into a temporary dim home against pinned dimcode-alpha,
+  # and drives Dim Web with Chromium.
+  dim-plugin:
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)
+    name: dim-plugin
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/setup@v3
+        with:
+          runtime: node@^26.13.1
+          cache: true
+          require-lockfile: true
+      - name: Build Web once before the dim plugin smoke test
+        run: pnpm --filter @rivus/estela-web run build
+      - name: Install Chromium for Playwright
+        working-directory: apps/dim-plugin
+        run: npx playwright install --with-deps chromium
+      - name: dim plugin smoke on the installed tarball
+        run: pnpm -C apps/dim-plugin run test:smoke

@@ -1,6 +1,6 @@
 > 中文阅读版。以英文原文 docs/development/setup.md 为准。
 
-<!-- source-blob: 07108be2ea35012dee08109f6124c042af2b8657 -->
+<!-- source-blob: 8275af8e374dea54b62bac4c686dde84976f67f2 -->
 
 # 开发
 
@@ -43,7 +43,7 @@ node scripts/check-budgets.mjs
 
 - 首屏行耗时：包含 2,500 个 Claude Code 会话和 2,500 个 Codex 会话的合成主目录（约 190 MB，`scripts/budgets/synthetic-home.mjs`）。计时从启动 `dist/bin.mjs` 进程开始，到通过会话浏览器使用的同一 DevFrame 客户端收到首个包含全部会话的 `list-sessions({})` 响应为止。服务器只有在会话目录取得列表行后才开始监听，因此这一刻正是浏览器能够展示它们的时刻。冷启动没有索引；热启动复用冷启动在所有摘要完成后写下的索引，且如果 CLI 未报告行数据来自索引则判为失败。
 - 大型会话：通过命令行传入由 `packages/server/test/support/large-session.ts`（S12 生成器）生成的 100 MB Codex rollout 文件；计时持续到收到 `get-trace-view` 响应，峰值 RSS 取 CLI 进程的 `maxRSS`。
-- 体积：网页打包产物的 JS 与 CSS 原始体积和 gzip 体积、`dist/cli.mjs` 体积、CLI 的 `pnpm pack` tarball 体积，以及 dsh 插件的 `dist/client.js`（原始体积与 gzip 体积）、`dist/report-shell.html`（原始体积与 gzip 体积）、`dist/host.mjs` 和 `pnpm pack` tarball 体积。
+- 体积：网页打包产物的 JS 与 CSS 原始体积和 gzip 体积、`dist/cli.mjs` 体积、CLI 的 `pnpm pack` tarball 体积，dsh 插件的 `dist/client.js`（原始体积与 gzip 体积）、`dist/report-shell.html`（原始体积与 gzip 体积）、`dist/host.mjs` 和 `pnpm pack` tarball 体积，以及 dim 插件的 `dist/ui/panel.js`（原始体积与 gzip 体积）、`dist/report-shell.html`（原始体积与 gzip 体积）、`dist/host.mjs` 和 `pnpm pack` tarball 体积。
 
 它会打印实测值与预算的对比表，在设置了 `$GITHUB_STEP_SUMMARY` 时将其追加到该文件中，并在任一强制预算超出时以 1 退出。各预算项、是否强制执行以及各项数字的依据均写在 `scripts/budgets/budgets.mjs` 中。使体积超出预算的 PR 需在同一个 PR 中上调该文件中的数字，并在依据和 PR 的 Validation 部分写明新测量值。
 
@@ -92,6 +92,8 @@ pnpm pack --pack-destination /tmp  # the tarball; `files` ships dist (with THIRD
 ```
 
 `pnpm --filter '@rivus/dsh-estela...' run build` 将 DeepSeek Harness 插件构建为 `apps/dsh-plugin/dist/host.mjs`（`vp pack`）、`dist/client.js`（`apps/dsh-plugin/scripts/build-client.mjs`）和 `dist/THIRD-PARTY-NOTICES.txt`；`pnpm --filter @rivus/dsh-estela pack` 会将这些文件连同 `cordis.patch.yml`（dsh 激活插件所必需）和 `assets/icon.png` 一同打包。
+
+`pnpm --filter '@rivus/dim-estela...' run build` 将 Dim 插件构建为 `apps/dim-plugin/dist/host.mjs`（`vp pack`）、`dist/ui/panel.js`、`dist/ui/icon.png` 与 `dist/report-shell.html`（`apps/dim-plugin/scripts/build-ui.mjs`）和 `dist/THIRD-PARTY-NOTICES.txt`，不包含任何运行时依赖。
 
 `pnpm pack` 会把清单中的 `workspace:` 和 `catalog:` 说明符重写为实际版本号。`npm pack` 会保留它们，而 `catalog:` 协议会导致 npm 无法安装该 tarball。
 

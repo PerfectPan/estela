@@ -1,6 +1,6 @@
 > 中文阅读版。以英文原文 docs/architecture/overview.md 为准。
 
-<!-- source-blob: 1ddebe69be417cb58cf1a3095cc2dc83666ed6b9 -->
+<!-- source-blob: 62ce07646a5936e47b9344b5f3530fd08e7d3b00 -->
 
 # 架构
 
@@ -103,9 +103,10 @@ dsh plugin (@rivus/dsh-estela inside dsh web)
 |---|---|
 | `packages/kernel`（`@rivus/estela-kernel`） | 纯领域 schema 与引擎（不含 `node:*` 和 `devframe`）：规范 `Trace`（`schema: 'estela'`）、事件载荷类型与 `zod/mini` schema（`src/schema/`）、规范文件头部检查、`SessionFs` 读取接口形状、折叠、重建、`diffContext`、`compareSessions`、`toView` / `fitView`、投影、目录价费用、ATIF 与 OTLP 导出投影 |
 | `packages/core`（`@rivus/estela-core`） | 不含 DevFrame 与 `node:*` 的跨宿主会话引擎：`TraceStore`（含 `refresh`、`viewSince`、`diffTraceView`、`applyTraceAppend`）、`TraceIds`、协议类型（`src/protocol.ts`）、`buildReport` 以及纯报告 HTML 辅助函数（`scriptSafe`、`jsonSafe`、`reportCspMeta`、`injectReportData`、`reportFilename`） |
-| `packages/server`（`@rivus/estela-server`） | `createEstelaCore`（`./core`，不含 DevFrame 与 `node:sqlite`）：加固平台、`TraceStore`、脱敏与报告构建；`./sqlite-warning`：`node:sqlite` 警告过滤；`createEstelaServer`：SQLite 会话索引（`src/index/`）、会话目录（`src/catalog/`）、`SessionWatcher`（`src/sessions/watch/`）、按实例隔离的 DevFrame RPC 处理函数与会话状态发布器（`src/rpc/`）、单文件报告直接打包（`src/report/`）、MCP 代理工具（`src/agent-tools/`）以及由 `setup` 负责注册和启动的 DevFrame 定义；通过 kit 读取会话 |
+| `packages/server`（`@rivus/estela-server`） | `createEstelaCore`（`./core`，不含 DevFrame 与 `node:sqlite`）：加固平台、`TraceStore`、脱敏与报告构建；`./redact`：不含 `agent-kit/sessions` 的轻量主目录脱敏入口；`./sqlite-warning`：`node:sqlite` 警告过滤；`createEstelaServer`：SQLite 会话索引（`src/index/`）、会话目录（`src/catalog/`）、`SessionWatcher`（`src/sessions/watch/`）、按实例隔离的 DevFrame RPC 处理函数与会话状态发布器（`src/rpc/`）、单文件报告直接打包（`src/report/`）、MCP 代理工具（`src/agent-tools/`）以及由 `setup` 负责注册和启动的 DevFrame 定义；通过 kit 读取会话 |
 | `apps/web`（`@rivus/estela-web`） | Solid SPA：哈希路由 `#/`（会话浏览器）、`#/s/<traceId>`（工作区）和 `#/compare/<A>/<B>`（对比会话）、报告模式（`./report`）、`<estela-workspace>` 自定义元素（`./embed`）、设计 token、`en` / `zh-CN` 词典 |
 | `apps/cli`（`@rivus/estela`） | 命令行、终端输出、打开浏览器，以及 ATIF 和 OTLP 导出；基于 `createEstelaServer` 启动 `dev`、`build` 和 `mcp`；以 `@rivus/estela` 发布 |
+| `apps/dim-plugin`（`@rivus/dim-estela`） | npm 初始化前保持 private。Dim（`dimcode-alpha`）插件：打包 `@arcships/rutis` 与 `@rivus/estela-server/redact` 的零依赖宿主端（`src/host/`，读取 `timelineStore` 及多段分叉分支祖先）、基于 `<estela-workspace>` 的 Shadow DOM UI 面板（`src/client/panel.ts`）、`dim-plugin.json` 以及构建产物（`dist/host.mjs`、`dist/ui/panel.js`、`dist/ui/icon.png`、`dist/report-shell.html`） |
 | `apps/dsh-plugin`（`@rivus/dsh-estela`） | DeepSeek Harness 插件：基于 `createEstelaCore` 的宿主端（`src/host/`）、基于 `<estela-workspace>` 的客户端（`src/client/`）、仅报告壳入口（`src/report-shell/`）、通道契约（`src/contract/`）、清单与 `cordis.patch.yml`，以及三份产物（`dist/host.mjs`、`dist/client.js`、`dist/report-shell.html`）；以 `@rivus/dsh-estela` 发布 |
 | `apps/e2e`（`@rivus/estela-e2e`） | 私有包：针对已安装 tarball 的 CLI 冒烟测试和 Playwright 测试套件 |
 | `apps/site`（`@rivus/estela-site`） | 私有包：静态落地页和双语文档站（React + TanStack Start + Fumadocs）以及部署到 GitHub Pages 的在线演示报告；不随 npm 包发布 |

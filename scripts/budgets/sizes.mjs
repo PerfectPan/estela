@@ -9,7 +9,11 @@ const tarballBytes = (cwd, outDir) => {
 };
 
 export function measureSizes(root, outDir) {
-  const [cliDir, pluginDir] = [join(root, "apps/cli"), join(root, "apps/dsh-plugin")];
+  const [cliDir, pluginDir, dimDir] = [
+    join(root, "apps/cli"),
+    join(root, "apps/dsh-plugin"),
+    join(root, "apps/dim-plugin")
+  ];
   const assets = join(cliDir, "dist/web/assets");
   let [raw, gzip] = [0, 0];
   for (const name of readdirSync(assets)) {
@@ -21,6 +25,8 @@ export function measureSizes(root, outDir) {
   }
   const dshClient = readFileSync(join(pluginDir, "dist/client.js"));
   const dshShell = readFileSync(join(pluginDir, "dist/report-shell.html"));
+  const dimUi = readFileSync(join(dimDir, "dist/ui/panel.js"));
+  const dimShell = readFileSync(join(dimDir, "dist/report-shell.html"));
   return {
     "web-raw": raw,
     "web-gzip": gzip,
@@ -31,6 +37,12 @@ export function measureSizes(root, outDir) {
     "dsh-report-shell-raw": dshShell.length,
     "dsh-report-shell-gzip": gzipSync(dshShell).length,
     "dsh-host": statSync(join(pluginDir, "dist/host.mjs")).size,
-    "dsh-tarball": tarballBytes(pluginDir, outDir)
+    "dsh-tarball": tarballBytes(pluginDir, outDir),
+    "dim-ui-raw": dimUi.length,
+    "dim-ui-gzip": gzipSync(dimUi).length,
+    "dim-report-shell-raw": dimShell.length,
+    "dim-report-shell-gzip": gzipSync(dimShell).length,
+    "dim-host": statSync(join(dimDir, "dist/host.mjs")).size,
+    "dim-tarball": tarballBytes(dimDir, outDir)
   };
 }

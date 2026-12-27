@@ -191,6 +191,89 @@ export default {
         }
       },
       {
+        // The dim plugin's host half uses the lightweight redaction entry instead of the root server barrel
+        // (or createEstelaCore), stays free of DevFrame and node:sqlite, and keeps @rivus/agent-kit type-only.
+        files: ["apps/dim-plugin/src/host/**/*.{ts,mts,cts,tsx}"],
+        rules: {
+          "no-restricted-imports": [
+            "error",
+            {
+              paths: [
+                {
+                  name: "@rivus/estela-server",
+                  message:
+                    "Import from @rivus/estela-server/redact instead so the dim host stays lightweight and DevFrame-free."
+                },
+                {
+                  name: "@rivus/estela-server/core",
+                  message:
+                    "Import from @rivus/estela-server/redact instead so the dim host stays lightweight and DevFrame-free."
+                },
+                {
+                  name: "node:sqlite",
+                  message: "apps/dim-plugin/src/host must not import node:sqlite."
+                }
+              ],
+              patterns: [
+                agentKitTypesOnly,
+                {
+                  group: ["devframe", "devframe/**"],
+                  message: "apps/dim-plugin/src/host must not import devframe."
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        // The dim plugin's client half runs inside Dim Web's shadow root with zero external runtime imports.
+        files: ["apps/dim-plugin/src/client/**/*.{ts,mts,cts,tsx}"],
+        rules: {
+          "no-restricted-imports": [
+            "error",
+            {
+              patterns: [
+                agentKitTypesOnly,
+                {
+                  group: ["*", "**/*", "!./*", "!./**", "!@rivus/estela-web/embed", "!@rivus/estela-core", "!zod/mini"],
+                  allowTypeImports: true,
+                  message:
+                    "apps/dim-plugin/src/client may import at runtime only from src/client/**, @rivus/estela-web/embed, @rivus/estela-core, and zod/mini."
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        files: ["apps/dim-plugin/src/client/**/*.test.{ts,mts,cts,tsx}"],
+        rules: {
+          "no-restricted-imports": [
+            "error",
+            {
+              patterns: [
+                agentKitTypesOnly,
+                {
+                  group: [
+                    "*",
+                    "**/*",
+                    "!./*",
+                    "!./**",
+                    "!@rivus/estela-web/embed",
+                    "!@rivus/estela-core",
+                    "!zod/mini",
+                    "!vite-plus/test"
+                  ],
+                  allowTypeImports: true,
+                  message:
+                    "apps/dim-plugin/src/client tests may import at runtime only from src/client/**, @rivus/estela-web/embed, @rivus/estela-core, zod/mini, and vite-plus/test."
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
         // The dsh plugin's client half runs in the browser inside dsh's module loader: at runtime it
         // may import only from src/client/**, src/contract/**, @rivus/estela-web/embed, and react.
         files: ["apps/dsh-plugin/src/client/**/*.{ts,mts,cts,tsx}"],

@@ -41,7 +41,7 @@ const metaPairs = (prefix: string, pages: string[], titles?: Record<"en" | "zh-C
     data: titles ? { title: titles[locale], defaultOpen: true, pages } : { pages }
   }));
 const GUIDE_PAGES =
-  "README getting-started concepts workspace supported-agents exports mcp dsh-plugin privacy troubleshooting ...".split(
+  "README getting-started concepts workspace supported-agents exports mcp dsh-plugin dim-plugin privacy troubleshooting ...".split(
     " "
   );
 const META_FILES: VirtualFile[] = [

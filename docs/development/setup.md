@@ -39,7 +39,7 @@ node scripts/check-budgets.mjs
 
 - First rows: a synthetic home with 2,500 Claude Code and 2,500 Codex sessions (about 190 MB, `scripts/budgets/synthetic-home.mjs`). The clock runs from spawning `dist/bin.mjs` to the first `list-sessions({})` response that holds every session, called through DevFrame's own client as the session browser does. The server listens only after the catalog has rows, so this is the moment the browser can show them. Cold has no index; warm reuses the index the cold run wrote after every summary finished, and fails unless the CLI reports that its rows came from the index.
 - Large session: a 100 MB Codex rollout from `packages/server/test/support/large-session.ts` (the S12 generator), given on the command line; the clock runs to the `get-trace-view` response, and peak RSS is the CLI process's `maxRSS`.
-- Sizes: the web bundle's JS and CSS raw and gzip, `dist/cli.mjs`, the CLI `pnpm pack` tarball, and the dsh plugin's `dist/client.js` (raw and gzip), `dist/report-shell.html` (raw and gzip), `dist/host.mjs`, and `pnpm pack` tarball.
+- Sizes: the web bundle's JS and CSS raw and gzip, `dist/cli.mjs`, the CLI `pnpm pack` tarball, the dsh plugin's `dist/client.js` (raw and gzip), `dist/report-shell.html` (raw and gzip), `dist/host.mjs`, and `pnpm pack` tarball, and the dim plugin's `dist/ui/panel.js` (raw and gzip), `dist/report-shell.html` (raw and gzip), `dist/host.mjs`, and `pnpm pack` tarball.
 
 It prints a measured-vs-budget table, appends it to `$GITHUB_STEP_SUMMARY` when set, and exits 1 when an enforced budget is exceeded. The budgets, which ones are enforced, and the reason for each number live in `scripts/budgets/budgets.mjs`. A PR that grows a size past its budget raises the number there in the same PR, with the new measurement in the reason and in its Validation section.
 
@@ -88,6 +88,8 @@ pnpm pack --pack-destination /tmp  # the tarball; `files` ships dist (with THIRD
 ```
 
 `pnpm --filter '@rivus/dsh-estela...' run build` builds the DeepSeek Harness plugin into `apps/dsh-plugin/dist/host.mjs` (`vp pack`), `dist/client.js` (`apps/dsh-plugin/scripts/build-client.mjs`), and `dist/THIRD-PARTY-NOTICES.txt`; `pnpm --filter @rivus/dsh-estela pack` packs those files along with `cordis.patch.yml` (required for dsh activation) and `assets/icon.png`.
+
+`pnpm --filter '@rivus/dim-estela...' run build` builds the Dim plugin into `apps/dim-plugin/dist/host.mjs` (`vp pack`), `dist/ui/panel.js`, `dist/ui/icon.png`, and `dist/report-shell.html` (`apps/dim-plugin/scripts/build-ui.mjs`), and `dist/THIRD-PARTY-NOTICES.txt` with zero runtime dependencies.
 
 `pnpm pack` rewrites the `workspace:` and `catalog:` specifiers in the manifest into real versions. `npm pack` leaves them in, and the `catalog:` protocol makes the tarball uninstallable by npm.
 

@@ -49,6 +49,11 @@ const config = {
       // suite and the Publish check) must build the web app first.
       ignoreDependencies: ["@rivus/estela-web"]
     },
+    "apps/dim-plugin": {
+      entry: ["src/host/index.ts!", "src/client/panel.ts!"],
+      project: projectWithout(["scripts", "test"]),
+      ignoreDependencies: [...(process.argv.includes("--production") ? ["solid-js"] : [])]
+    },
     "apps/dsh-plugin": {
       entry: [
         "src/host/index.ts!",
