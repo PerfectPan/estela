@@ -5,9 +5,10 @@ type Defined<T extends object> = { [K in keyof T as undefined extends T[K] ? nev
   [K in keyof T as undefined extends T[K] ? K : never]?: Exclude<T[K], undefined>;
 };
 
-export function compact<T extends object>(obj: T): Defined<T> {
-  // Known-type narrowing: omitBy drops only `undefined` values, preserving every required key.
-  return omitBy(obj, (value) => value === undefined) as unknown as Defined<T>;
+// omitBy drops only `undefined` values while TS types its return as `Partial<T>`.
+export function compact<T extends object>(obj: T): Defined<T>;
+export function compact<T extends object>(obj: T): Partial<T> {
+  return omitBy(obj, (value) => value === undefined);
 }
 
 export function cutUtf16(value: string, max: number): string {

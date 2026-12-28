@@ -1,6 +1,6 @@
 import { fold, isTrace, reconstruct, summaryOf } from "@rivus/estela-kernel";
 import { describe, expect, it } from "vite-plus/test";
-import { toJsonSafe, toJsonSafeObject, translateDimTimeline, type DimBranchEvent } from "./translate.ts";
+import { toJsonSafe, toJsonSafeObject, toParsedJson, translateDimTimeline, type DimBranchEvent } from "./translate.ts";
 
 const ev = (
   id: string,
@@ -337,5 +337,20 @@ describe("toJsonSafe", () => {
     expect(toJsonSafe(huge)).toBe(huge.toString());
     expect(toJsonSafe(Number.POSITIVE_INFINITY)).toBeNull();
     expect(toJsonSafe(Number.NaN)).toBeNull();
+  });
+
+  it("handles nested arrays/objects and keeps own __proto__ in toParsedJson while rejecting non-JSON values", () => {
+    const raw = JSON.parse('{"__proto__":{"polluted":true},"list":[1,"a",true,null,{"k":2}]}') as unknown;
+    const parsed = toParsedJson(raw);
+    expect(parsed).toEqual(raw);
+    expect(Object.prototype.hasOwnProperty.call(parsed, "__proto__")).toBe(true);
+    expect(Object.getOwnPropertyDescriptor(parsed, "__proto__")?.value).toEqual({ polluted: true });
+    expect(Object.getPrototypeOf(parsed)).toBe(Object.prototype);
+    expect(({} as { polluted?: boolean }).polluted).toBeUndefined();
+
+    expect(() => toParsedJson(new Date(0))).toThrow(TypeError);
+    expect(() => toParsedJson(new Map([["a", 1]]))).toThrow(TypeError);
+    expect(() => toParsedJson([1, Symbol("x")])).toThrow(TypeError);
+    expect(() => toParsedJson(() => 1)).toThrow(TypeError);
   });
 });

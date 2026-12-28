@@ -54,6 +54,7 @@
     "@rivus/estela-server": "workspace:*",
     "@rivus/estela-web": "workspace:*",
     "@types/node": "catalog:",
+    "es-toolkit": "catalog:",
     "happy-dom": "catalog:",
     "tinyexec": "catalog:",
     "typescript": "catalog:",

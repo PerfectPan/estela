@@ -73,9 +73,20 @@ function toolNames(tools: readonly unknown[] | undefined): string[] | undefined 
 type Avail = Extract<ReconstructResult, { completeness: "full" | "partial" }>;
 type Snap = TracePromptSnapshotPayload;
 type Held = { id: string; snapshot?: Snap };
-// Known-union narrowing: `reconstruct` always returns all 5 slots in order when available.
-const slotOf = <N extends ContextSlotName>(r: Avail, n: N) =>
-  r.slots.find((i) => i.name === n) as Extract<ContextSlot, { name: N }>;
+const slotOf = (r: Avail, n: ContextSlotName): ContextSlot => {
+  const slot = r.slots.find((i) => i.name === n);
+  if (!slot) {
+    throw new Error(`missing context slot: ${n}`);
+  }
+  return slot;
+};
+const promptSlotOf = (r: Avail, n: "system" | "tools"): PromptSlot => {
+  const slot = slotOf(r, n);
+  if (slot.name !== "system" && slot.name !== "tools") {
+    throw new Error(`expected prompt slot: ${n}`);
+  }
+  return slot;
+};
 
 function compareSlot(before: ContextSlot, after: ContextSlot): SlotDiff {
   if (before.status === "unavailable" || after.status === "unavailable") {
@@ -161,15 +172,15 @@ export function diffContext(trace: Trace, firstId: string, secondId: string): Co
   const tok = (r: Avail) => r.tokens.find((g) => g.from === "request.inputTokens")?.tokens;
   const [bTok, aTok] = [tok(before), tok(after)];
   const sys = cmpPrompt(
-    slotOf(before, "system"),
-    slotOf(after, "system"),
+    promptSlotOf(before, "system"),
+    promptSlotOf(after, "system"),
     "systemPrompt",
     (s) => s.systemPromptSameAs,
     (s) => s.systemPrompt
   );
   const td = cmpPrompt(
-    slotOf(before, "tools"),
-    slotOf(after, "tools"),
+    promptSlotOf(before, "tools"),
+    promptSlotOf(after, "tools"),
     "tools",
     (s) => s.toolsSameAs,
     (s) => JSON.stringify(s.tools)

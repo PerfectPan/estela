@@ -7,7 +7,7 @@
 // declares @perfectpan/lint-config at the same version; packages/kernel's copy is used because every project depends
 // on kernel, so any install includes its node_modules. For the same reason this file does not call vite-plus's
 // `defineConfig`.
-import { fmt, lint } from "./packages/kernel/node_modules/@perfectpan/lint-config/vite-plus.js";
+import { defineLint, fmt } from "./packages/kernel/node_modules/@perfectpan/lint-config/vite-plus.js";
 
 /** packages/server reads sessions through the kit; elsewhere its types come in through `import type`. */
 const agentKitTypesOnly = {
@@ -60,19 +60,16 @@ const nodeBuiltins = [
 ];
 
 export default {
-  lint: {
-    ...lint,
+  lint: defineLint({
     // `*.gen.ts`: TanStack Router's generated route tree; `.source/**`: Fumadocs MDX generated collections (`apps/site`).
     ignorePatterns: ["**/dist/**", "**/node_modules/**", "**/*.gen.ts", "**/.source/**"],
     rules: {
-      ...lint.rules,
       // Vitest's `expect(value, message)` takes a failure message.
       "vitest/valid-expect": ["error", { maxArgs: 2 }],
       // The smoke suites assert through the shared `expectCleanOutput`; type-level tests assert through expectTypeOf.
       "vitest/expect-expect": ["error", { assertFunctionNames: ["expect", "expectTypeOf", "expectCleanOutput"] }]
     },
     overrides: [
-      ...lint.overrides,
       {
         // A later override that sets no-restricted-imports replaces these options, so it repeats this pattern.
         files: ["**/*.{js,mjs,cjs,jsx,ts,mts,cts,tsx}"],
@@ -342,7 +339,7 @@ export default {
         }
       }
     ]
-  },
+  }),
   fmt: {
     ...fmt,
     ignorePatterns: [
