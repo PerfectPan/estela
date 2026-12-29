@@ -1,10 +1,12 @@
 import type { ChildProcess } from "node:child_process";
+import type { Server as NetServer } from "node:net";
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { networkInterfaces } from "node:os";
-import { delimiter, dirname } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import process from "node:process";
 import { normalizeSpawnCommand } from "tinyexec";
+import * as z from "zod/mini";
 
 export type CliHome = { home: string; cache: string; fakeBin: string; node: string };
 export type Server = {
@@ -86,6 +88,26 @@ export const readyUrl = (text: string) => {
   const m = /(http:\/\/localhost:\d+\/__estela\/)#\/s\/([0-9a-f]+)/.exec(text);
   return m ? { base: m[1]!, traceId: m[2]! } : undefined;
 };
+
+const portSchema = z.object({ port: z.number() });
+
+export const smokeOpenLog = (root: string, name: string): string => join(root, `opened-${name}.log`);
+
+export async function listenLoopback(server: NetServer): Promise<number> {
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      server.removeListener("error", reject);
+      resolve();
+    });
+  });
+  const parsed = portSchema.safeParse(server.address());
+  if (!parsed.success) {
+    server.close();
+    throw new Error("failed to bind loopback port");
+  }
+  return parsed.data.port;
+}
 
 export const lanAddress = () =>
   Object.values(networkInterfaces())

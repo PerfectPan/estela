@@ -1,6 +1,6 @@
 import type { CliHome, Server } from "./cli-process.ts";
 import { chmod, cp, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
-import { createServer, type Server as NetServer } from "node:net";
+import { createServer } from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
@@ -9,16 +9,26 @@ import { spawn as spawnPty } from "node-pty";
 import { afterAll, describe, expect, inject, it } from "vite-plus/test";
 import * as z from "zod/mini";
 import cliPackage from "../../cli/package.json" with { type: "json" };
-import { fakeOpener, openArgs, openedUrls, openSeen, readyUrl, run, smokeEnv, start, waitFor } from "./cli-process.ts";
+import {
+  fakeOpener,
+  listenLoopback,
+  openArgs,
+  openedUrls,
+  openSeen,
+  readyUrl,
+  run,
+  smokeEnv,
+  smokeOpenLog,
+  start,
+  waitFor
+} from "./cli-process.ts";
 import { claudeAssistant, claudeUser } from "./fixture-home.ts";
 import { expectCleanOutput, mcpClient, sessions } from "./mcp-client.ts";
 import { repo } from "./prepare-run.ts";
 
 const ctx = inject("smoke");
-const openLog = (name: string) => join(ctx.root, `opened-${name}.log`);
 const runCli = (args: string[], name: string, extra?: Record<string, string>) =>
-  run(ctx.node, [ctx.bin, ...args], { cwd: ctx.installDir, env: smokeEnv(ctx, openLog(name), extra) });
-const portOf = (s: NetServer) => z.object({ port: z.number() }).parse(s.address()).port;
+  run(ctx.node, [ctx.bin, ...args], { cwd: ctx.installDir, env: smokeEnv(ctx, smokeOpenLog(ctx.root, name), extra) });
 const cannotLock = process.platform === "win32" || process.getuid?.() === 0;
 const REQ_FILES =
   "LICENSE README.md package.json dist/bin.mjs dist/cli.mjs dist/THIRD-PARTY-NOTICES.txt dist/web/index.html dist/fixtures/demo.trace.json skills/estela/SKILL.md";
@@ -33,7 +43,7 @@ describe("installed tarball", () => {
 
     const help = await run("npx", ["--no-install", "estela", "--help"], {
       cwd: ctx.installDir,
-      env: smokeEnv(ctx, openLog("help"))
+      env: smokeEnv(ctx, smokeOpenLog(ctx.root, "help"))
     });
     expect(help).toMatchObject({ code: 0, stderr: "" });
     expect(help.stdout.split("\n")[0]).toBe(`estela ${cliPackage.version}`);
@@ -48,7 +58,10 @@ describe("installed tarball", () => {
 
   it("S13: Node 22 gets one line naming Node.js 24", async () => {
     const n22Args = ["-y", "--registry", ctx.registry, "node@22", ctx.bin, "--help"];
-    const node22 = await run("npx", n22Args, { cwd: ctx.installDir, env: smokeEnv(ctx, openLog("s13")) });
+    const node22 = await run("npx", n22Args, {
+      cwd: ctx.installDir,
+      env: smokeEnv(ctx, smokeOpenLog(ctx.root, "s13"))
+    });
     expect([node22.code, `${node22.stdout}${node22.stderr}`]).toEqual([1, "estela requires Node.js 24 or later.\n"]);
   });
 
@@ -132,7 +145,7 @@ describe("installed tarball", () => {
   });
 
   it("S2, port errors, and S16 --pick: dev server OTP launch, busy --port exit, and TTY picker", async () => {
-    const log = openLog("s2");
+    const log = smokeOpenLog(ctx.root, "s2");
     const s2 = start(ctx.node, [ctx.bin, ctx.claudePlain, "--port", "0", ...openArgs], {
       cwd: ctx.installDir,
       env: smokeEnv(ctx, log)
@@ -158,8 +171,7 @@ describe("installed tarball", () => {
     }
 
     const busy = createServer();
-    await new Promise<void>((r) => busy.listen(0, "127.0.0.1", () => r()));
-    const busyPort = portOf(busy);
+    const busyPort = await listenLoopback(busy);
     try {
       const res = await runCli(["--host", "127.0.0.1", "--port", String(busyPort), "--no-open"], "busy");
       expect(res.code).toBe(1);
@@ -169,7 +181,7 @@ describe("installed tarball", () => {
       await new Promise<void>((r) => busy.close(() => r()));
     }
 
-    const pickLog = openLog("s16");
+    const pickLog = smokeOpenLog(ctx.root, "s16");
     const ptyOpts = { name: "xterm-256color", cols: 120, rows: 40, cwd: ctx.installDir, env: smokeEnv(ctx, pickLog) };
     const term = spawnPty(ctx.node, [ctx.bin, "--pick", "--port", "0", ...openArgs], ptyOpts);
     let screen = "";
@@ -201,7 +213,7 @@ describe("installed tarball", () => {
 describe.skipIf(cannotLock)("#171: unreadable agent session folder", () => {
   const [locked, servers]: [string[], Server[]] = [[], []];
   const launch = (where: CliHome, args: string[], input = false) => {
-    const env = smokeEnv(where, openLog(`u-${servers.length}`));
+    const env = smokeEnv(where, smokeOpenLog(ctx.root, `u-${servers.length}`));
     const s = start(ctx.node, [ctx.bin, ...args], { cwd: ctx.installDir, env, input });
     servers.push(s);
     return s;
