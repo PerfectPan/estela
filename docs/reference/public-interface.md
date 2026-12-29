@@ -4,7 +4,7 @@ Audience: users who script Estela or connect it to other tools, and maintainers 
 
 ## Version policy
 
-`@rivus/estela` is at 0.x. Until 1.0, a breaking change to a covered surface ships in a minor release with a changeset that says what changed; a fix ships in a patch release. From 1.0, a breaking change to a covered surface needs a major release, a new capability a minor one, and a fix a patch one ([Release Intent](../../CONTRIBUTING.md#release-intent)).
+`@rivus/estela` follows semantic versioning from 1.0.0: a breaking change to a covered surface needs a major release, a new capability a minor one, and a fix a patch one ([Release Intent](../../CONTRIBUTING.md#release-intent)). `@rivus/dsh-estela` remains at 0.x; see its section below.
 
 A change is breaking when a script, MCP client, or tool that worked with the previous version stops working or gets a different meaning: a removed or renamed command, option, environment variable, or MCP tool; a new required input; a different default; a different exit code; or a removed or renamed field in an output that is covered here. Adding an optional input, an output field, a command, or a tool is not breaking.
 
@@ -89,7 +89,7 @@ The DeepSeek Harness plugin is published as `@rivus/dsh-estela` for the `web` pr
 - Redaction on by default, with `ESTELA_REDACT=0` in the `dsh` process environment disabling redaction for the live View; exported reports always redact.
 - No plugin configuration.
 
-Its version policy is the same 0.x policy as `@rivus/estela`: a breaking change to a covered surface ships in a minor release before 1.0 (and a major release from 1.0), and a fix ships in a patch release. Narrowing the `engines.dsh` range is breaking and ships in a minor release while on 0.x.
+`@rivus/dsh-estela` is at 0.x: a breaking change to a covered surface ships in a minor release before 1.0 (and a major release from 1.0), and a fix ships in a patch release. Narrowing the `engines.dsh` range is breaking and ships in a minor release while on 0.x.
 
 Tests: `apps/dsh-plugin/test/host.test.ts` (redaction, always-redacted report export, owner-only access, failure modes, snapshot guarantees), `apps/dsh-plugin/test/worker.test.ts` (worker store and report build), and `apps/dsh-plugin/test/package-artifacts.test.ts` (manifest fields, `engines.dsh`, the report shell's CSP, the packed tarball, and bundle boundaries).
 

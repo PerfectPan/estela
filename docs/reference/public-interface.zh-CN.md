@@ -1,6 +1,6 @@
 > 中文阅读版。以英文原文 docs/reference/public-interface.md 为准。
 
-<!-- source-blob: 0d5abb47d182986d28637ac4e328553aa264dafd -->
+<!-- source-blob: 4af14a532da77f9dc7842754c2e5c48bd703ca03 -->
 
 # 公共接口与兼容性
 
@@ -8,7 +8,7 @@
 
 ## 版本策略
 
-`@rivus/estela` 目前处于 0.x 阶段。在 1.0 之前，对已覆盖接口的破坏性变更在 minor 版本中发布，并附带说明变更内容的 changeset；问题修复在 patch 版本中发布。从 1.0 开始，对已覆盖接口的破坏性变更需要 major 版本，新功能需要 minor 版本，修复需要 patch 版本（见[发布意图](../../CONTRIBUTING.md#release-intent)）。
+`@rivus/estela` 从 1.0.0 起遵循语义化版本控制：对已覆盖接口的破坏性变更需要 major 版本，新功能需要 minor 版本，修复需要 patch 版本（见[发布意图](../../CONTRIBUTING.md#release-intent)）。`@rivus/dsh-estela` 仍处于 0.x 阶段，见下文对应章节。
 
 当原本配合上一版本工作的脚本、MCP 客户端或工具停止工作或语义发生改变时，即构成破坏性变更：移除或重命名命令、选项、环境变量或 MCP 工具；新增必填输入；更改默认值；更改退出码；或移除、重命名此处已覆盖输出中的字段。新增可选输入、输出字段、命令或工具不属于破坏性变更。
 
@@ -93,7 +93,7 @@ DeepSeek Harness 插件以 `@rivus/dsh-estela` 发布，支持 `web` profile（�
 - 默认开启脱敏，在 `dsh` 进程环境中设置 `ESTELA_REDACT=0` 可关闭实时视图的脱敏；导出的报告始终脱敏。
 - 插件没有任何配置项。
 
-其版本策略与 `@rivus/estela` 的 0.x 策略相同：在 1.0 之前，对已覆盖接口的破坏性变更随 minor 版本发布（从 1.0 起随 major 版本发布），问题修复随 patch 版本发布。收窄 `engines.dsh` 范围属于破坏性变更，在 0.x 期间随 minor 版本发布。
+`@rivus/dsh-estela` 目前处于 0.x 阶段：在 1.0 之前，对已覆盖接口的破坏性变更随 minor 版本发布（从 1.0 起随 major 版本发布），问题修复随 patch 版本发布。收窄 `engines.dsh` 范围属于破坏性变更，在 0.x 期间随 minor 版本发布。
 
 测试：`apps/dsh-plugin/test/host.test.ts`（脱敏、始终脱敏的报告导出、仅限 owner 访问、失败模式、快照保障）、`apps/dsh-plugin/test/worker.test.ts`（工作线程存储与报告构建）以及 `apps/dsh-plugin/test/package-artifacts.test.ts`（清单字段、`engines.dsh`、报告外壳的 CSP、打包后的 tarball 与产物边界）。
 
