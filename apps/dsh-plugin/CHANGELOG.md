@@ -1,5 +1,25 @@
 # @rivus/dsh-estela
 
+## 0.4.1
+
+### Patch Changes
+
+- [#249](https://github.com/PerfectPan/estela/pull/249) [`5997d6b`](https://github.com/PerfectPan/estela/commit/5997d6bb8ee8e34c06cbbdb73739b8ddc4257d3a) Thanks [@nyx-cell](https://github.com/nyx-cell)! - Align repository formatting and React multi-component lint rules with `@perfectpan/lint-config` `v0.12.0`, splitting multi-component `.tsx` modules into single-component files and enforcing Vite+ config policy via `@perfectpan/lint-config/vite-config-policy` without changing runtime behavior.
+
+- [#250](https://github.com/PerfectPan/estela/pull/250) [`014479f`](https://github.com/PerfectPan/estela/commit/014479f0f10cd627da2f763b31159b3700da44b0) Thanks [@nyx-cell](https://github.com/nyx-cell)! - Stack the workspace ledger and inspector vertically in narrow embedded containers and share wire validation guards across host plugins.
+
+- [#247](https://github.com/PerfectPan/estela/pull/247) [`9a22c84`](https://github.com/PerfectPan/estela/commit/9a22c84dfebf32b2a1b1f97f5036bcb2c1a2ffcf) Thanks [@PerfectPan](https://github.com/PerfectPan)! - Adopt `@perfectpan/lint-config` `v0.10.0` and split oversized modules and functions without changing external behavior.
+
+- [#248](https://github.com/PerfectPan/estela/pull/248) [`d509f00`](https://github.com/PerfectPan/estela/commit/d509f00e0ce3b683a580c212f94517cada719cdd) Thanks [@nyx-cell](https://github.com/nyx-cell)! - Adopt `@perfectpan/lint-config` `v0.11.0` and refactor high-complexity functions and duplicate CLI setup without changing external behavior.
+
+- [#253](https://github.com/PerfectPan/estela/pull/253) [`8f1700e`](https://github.com/PerfectPan/estela/commit/8f1700ee6c92e5611631aa6a34a0feb5670fe875) Thanks [@PerfectPan](https://github.com/PerfectPan)! - Adopt `@perfectpan/lint-config` `v0.13.0` (`defineLint`) and fix `typescript/no-unsafe-type-assertion` violations across shared packages, apps, and host plugins without changing runtime behavior.
+
+- [#254](https://github.com/PerfectPan/estela/pull/254) [`664a39c`](https://github.com/PerfectPan/estela/commit/664a39cae0abf9d57471e256a3d3fa721eb1e348) Thanks [@PerfectPan](https://github.com/PerfectPan)! - Override the build-time `parse5` transitive dependency to `8.1.1` (`GHSA-wp8c-jm64-5g84`) and separate `@rivus/dsh-estela`'s `0.x` version policy note from `@rivus/estela`'s 1.0.0 policy.
+
+- [#244](https://github.com/PerfectPan/estela/pull/244) [`af7e769`](https://github.com/PerfectPan/estela/commit/af7e76958c05534069d6b54b21ee4ee9a320e84b) Thanks [@PerfectPan](https://github.com/PerfectPan)! - Consolidate internal packages into three layers (`kernel`, `core`, `server`), adopt discriminated unions across trace/view/session/UI state, and slim bundled CLI, web, and dsh-plugin outputs without changing external behavior.
+
+- [#251](https://github.com/PerfectPan/estela/pull/251) [`0028d9c`](https://github.com/PerfectPan/estela/commit/0028d9ce5c66ae8439d3ed1176f5858f824da2e3) Thanks [@renovate](https://github.com/apps/renovate)! - Update runtime dependencies (`@devframes/agentic`, `devframe`) and bundled workspace dependencies (`@bomb.sh/router`, `es-toolkit`, `solid-js`, `@tanstack/solid-virtual`, `@fontsource/instrument-sans`, `@fontsource/jetbrains-mono`, and `tailwind-merge`) used by `@rivus/estela` and `@rivus/dsh-estela`.
+
 ## 0.4.0
 
 ### Minor Changes
