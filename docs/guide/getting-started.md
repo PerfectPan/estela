@@ -18,7 +18,7 @@ estela
 The command reads the session folders of every supported agent (an agent with none shows the folders it checked), starts a local server, and opens your browser. The server listens on `localhost:7392`, or on the next free port when 7392 is taken. The opened URL carries a one-time code that lets that browser in; another browser has to enter the code the terminal prints. When the output is not a terminal, the progress is plain lines like these:
 
 ```text
-estela 0.8.1
+estela 1.0.0
 Claude Code: 12/12 files read
 Codex: 0 files, checked ~/.codex/sessions, ~/.codex/archived_sessions
 ...

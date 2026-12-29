@@ -1,6 +1,6 @@
 > 中文阅读版。以英文原文 docs/guide/getting-started.md 为准。
 
-<!-- source-blob: ae10eaff93d53ebb30d0fd24481e15a87473c93d -->
+<!-- source-blob: 1830734d464449efc701716191f94a6a20746a53 -->
 
 # 入门
 
@@ -22,7 +22,7 @@ estela
 该命令读取每个受支持代理的会话目录（没有会话的代理会显示它检查过的目录），启动本地服务器，并打开浏览器。服务器默认监听 `localhost:7392`；当 7392 被占用时，监听下一个空闲端口。打开的 URL 带有一次性验证码，用于授权该浏览器访问；其他浏览器需要输入终端打印的验证码。当输出不是终端时，进度会以如下纯文本行输出：
 
 ```text
-estela 0.8.1
+estela 1.0.0
 Claude Code: 12/12 files read
 Codex: 0 files, checked ~/.codex/sessions, ~/.codex/archived_sessions
 ...
