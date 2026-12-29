@@ -10,9 +10,9 @@ import { normalizeBasePath } from "./src/lib/site.ts";
 
 const srcRoot = fileURLToPath(new URL("src", import.meta.url));
 
-/** `ESTELA_SITE_BASE` (default `/estela/`), with the leading and trailing slash Vite expects. */
+/** `ESTELA_SITE_BASE` (default `/`), with the leading and trailing slash Vite expects. */
 function siteBase(): string {
-  const value = process.env.ESTELA_SITE_BASE ?? "/estela/";
+  const value = process.env.ESTELA_SITE_BASE ?? "/";
   const trimmed = value.replace(/^\/+|\/+$/g, "");
   return trimmed === "" ? "/" : `/${trimmed}/`;
 }
@@ -20,7 +20,7 @@ function siteBase(): string {
 const base = siteBase();
 
 export default defineConfig({
-  // GitHub Pages serves a project site under /<repository>/; the router basepath follows this base.
+  // Served at / on estela.run by default; ESTELA_SITE_BASE overrides for subpath builds.
   base,
   resolve: {
     alias: {

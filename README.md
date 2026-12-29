@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="https://perfectpan.github.io/estela/">Website</a> · <a href="https://perfectpan.github.io/estela/docs/guide/">Docs</a>
+  <a href="https://estela.run/">Website</a> · <a href="https://estela.run/docs/guide/">Docs</a>
 </p>
 
 <p align="center">
