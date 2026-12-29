@@ -19,7 +19,8 @@ function freeKey(shown: string, taken: Set<string>, next: Map<string, number>): 
 }
 
 /** Applies `text` to every string and object key, disambiguating colliding redacted keys with `#2`, `#3`, …. */
-function everyString<T>(value: T, text: Redactor): T {
+function everyString<T>(value: T, text: Redactor): T;
+function everyString(value: unknown, text: Redactor): unknown {
   // The walk changes strings only, so the value keeps its type; Object.fromEntries keeps `__proto__` as an own key.
   const walk = (item: unknown): unknown => {
     if (typeof item === "string") {
@@ -35,7 +36,7 @@ function everyString<T>(value: T, text: Redactor): T {
     }
     return item;
   };
-  return walk(value) as T;
+  return walk(value);
 }
 
 /** Redacts every home in `homes` (longest first so nested homes replace before parents), one whole-value pass per home. */

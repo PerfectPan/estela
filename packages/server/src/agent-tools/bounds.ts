@@ -104,6 +104,12 @@ export function pageWithin<S, T>(
   }
   return { items, nextOffset: end < all.length ? end : undefined };
 }
+// Computed property `[key]` widens to `{ [x: string]: V }` in TS object literals.
+function singleton<K extends string, V>(key: K, value: V): Record<K, V>;
+function singleton(key: string, value: unknown): object {
+  return { [key]: value };
+}
+
 export function paginate<B extends object, K extends string, S, T>(
   base: B,
   key: K,
@@ -122,7 +128,6 @@ export function paginate<B extends object, K extends string, S, T>(
     jsonChars({ ...head, [key]: [], nextOffset: all.length }),
     budget
   );
-  // Known-type narrowing: computed property `[key]` widens to `{ [x: string]: T[] }` in TS object literals.
-  const field = { [key]: page.items } as Record<K, T[]>;
+  const field = singleton(key, page.items);
   return page.nextOffset === undefined ? { ...head, ...field } : { ...head, ...field, nextOffset: page.nextOffset };
 }

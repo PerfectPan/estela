@@ -8,6 +8,9 @@ import type { WorkspaceState } from "../model/workspace-state.ts";
 import { PeaksPanel } from "./peaks-panel.tsx";
 import { ToolRow } from "./tool-row.tsx";
 
+const COL_KEYS = ["calls", "paired", "failures", "timed", "total", "average", "slowest", "bytes", "largest"] as const;
+type Col = (typeof COL_KEYS)[number];
+
 const cols = {
   calls: (x) => x.calls,
   paired: (x) => x.paired,
@@ -18,10 +21,8 @@ const cols = {
   slowest: (x) => (x.status === "paired" ? x.timing?.maxMs : undefined),
   bytes: (x) => (x.status === "paired" ? x.output?.bytes : undefined),
   largest: (x) => (x.status === "paired" ? x.output?.largestBytes : undefined)
-} satisfies Record<string, (tool: ToolBreakdown) => number | undefined>;
+} satisfies Record<Col, (tool: ToolBreakdown) => number | undefined>;
 
-type Col = keyof typeof cols;
-const COL_KEYS = Object.keys(cols) as Col[];
 const PAGE = 25;
 
 const S = {

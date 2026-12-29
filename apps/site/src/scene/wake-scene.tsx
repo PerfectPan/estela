@@ -49,13 +49,13 @@ export function WakeScene({ locale, t, className }: { locale: Locale; t: Diction
     motion.addEventListener("change", onMotion);
     const [host, canvas] = [hostRef.current, canvasRef.current];
     if (!motion.matches && host && canvas) {
-      void import("./wake-renderer.ts").then(({ createWakeRenderer }) => {
+      void import("./wake-renderer.ts").then(({ ANCHOR_IDS, createWakeRenderer }) => {
         if (cancelled) {
           return;
         }
         const onAnchors = (points: Record<AnchorId, { x: number; y: number }>) => {
-          for (const [id, pt] of Object.entries(points)) {
-            const el = labels.current[id as AnchorId];
+          for (const id of ANCHOR_IDS) {
+            const [el, pt] = [labels.current[id], points[id]];
             if (el) {
               el.style.transform = `translate3d(${pt.x.toFixed(1)}px, ${pt.y.toFixed(1)}px, 0)`;
             }

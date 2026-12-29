@@ -1,6 +1,5 @@
 import type { Page } from "@playwright/test";
 import type { Server } from "../cli-process.ts";
-import type { E2eContext } from "./global-setup.ts";
 import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -29,7 +28,7 @@ export const ctx = (() => {
   if (!raw) {
     throw new Error(`${CONTEXT_ENV} is not set; run through playwright.config.ts`);
   }
-  return z.parse(ctxSchema, JSON.parse(raw)) as E2eContext;
+  return z.parse(ctxSchema, JSON.parse(raw));
 })();
 let runs = 0;
 

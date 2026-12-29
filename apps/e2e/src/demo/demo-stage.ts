@@ -10,6 +10,12 @@ import { setTimeout as sleep } from "node:timers/promises";
  * a constant frame rate. Nothing here changes the app; the overlay ignores pointer events.
  */
 
+declare global {
+  interface Window {
+    demoCaption?: (text: string | null) => void;
+  }
+}
+
 /** Runs in the page before any app script: the pointer, the click ring, and `window.demoCaption`. */
 function overlay(): void {
   const install = () => {
@@ -55,16 +61,14 @@ function overlay(): void {
       },
       true
     );
-    Object.assign(window, {
-      demoCaption(text: string | null) {
-        if (text) {
-          caption.textContent = text;
-          caption.classList.add("shown");
-        } else {
-          caption.classList.remove("shown");
-        }
+    window.demoCaption = (text: string | null) => {
+      if (text) {
+        caption.textContent = text;
+        caption.classList.add("shown");
+      } else {
+        caption.classList.remove("shown");
       }
-    });
+    };
   };
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", install);
@@ -150,8 +154,10 @@ export class Stage {
   async caption(text: string | null): Promise<void> {
     if (this.captions) {
       await this.page.evaluate((value) => {
-        // The overlay script above defines this function on window; the cast names its known shape.
-        (window as unknown as { demoCaption: (text: string | null) => void }).demoCaption(value);
+        if (!window.demoCaption) {
+          throw new Error("demo overlay is not installed");
+        }
+        window.demoCaption(value);
       }, text);
     }
   }

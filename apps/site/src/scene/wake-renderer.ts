@@ -6,7 +6,8 @@ import type { SessionShape } from "./session-shape.ts";
 type Rgb = [number, number, number];
 type Role = "request" | "shadowed" | "subagent" | "prompt" | "rule" | "hatch" | "tool" | "link" | "halo";
 type Inst = [x: number, y: number, z: number, w: number, h: number, d: number, role: Role, delay: number];
-export type AnchorId = "context" | "compaction" | "lane" | "selected";
+export const ANCHOR_IDS = ["context", "compaction", "lane", "selected"] as const;
+export type AnchorId = (typeof ANCHOR_IDS)[number];
 type ScreenPoint = { x: number; y: number };
 export type WakeRendererOptions = {
   canvas: HTMLCanvasElement;
@@ -143,28 +144,31 @@ void main(){
 
 function instancedBoxes(gl: OGLRenderingContext, instances: Inst[]) {
   const n = instances.length;
-  const [offset, size, delay] = [new Float32Array(n * 3), new Float32Array(n * 3), new Float32Array(n)];
+  const [offset, size, color, delay] = [
+    new Float32Array(n * 3),
+    new Float32Array(n * 3),
+    new Float32Array(n * 3),
+    new Float32Array(n)
+  ];
   instances.forEach(([x, y, z, w, h, d, , dl], i) => {
     offset.set([x, y, z], i * 3);
     size.set([w, h, d], i * 3);
     delay[i] = dl;
   });
-  return new Box(gl, {
+  const geometry = new Box(gl, {
     attributes: {
       offset: { instanced: 1, size: 3, data: offset },
       size: { instanced: 1, size: 3, data: size },
-      color: { instanced: 1, size: 3, data: new Float32Array(n * 3) },
+      color: { instanced: 1, size: 3, data: color },
       delay: { instanced: 1, size: 1, data: delay }
     }
   });
+  return { geometry, color };
 }
 
-function paint(geometry: Box, instances: Inst[], roles: Record<Role, Rgb>) {
-  const color = geometry.attributes.color!;
-  // Known-type narrowing: instancedBoxes creates `color` with Float32Array.
-  const data = color.data as Float32Array;
-  instances.forEach((it, i) => data.set(roles[it[6]], i * 3));
-  color.needsUpdate = true;
+function paint(mesh: { geometry: Box; color: Float32Array }, instances: Inst[], roles: Record<Role, Rgb>) {
+  instances.forEach((it, i) => mesh.color.set(roles[it[6]], i * 3));
+  mesh.geometry.attributes.color!.needsUpdate = true;
 }
 
 export function createWakeRenderer(options: WakeRendererOptions): { dispose: () => void } | undefined {
@@ -201,7 +205,7 @@ export function createWakeRenderer(options: WakeRendererOptions): { dispose: () 
     axis: { value: [0, 0, 0] }
   };
   const boxMesh = (instances: Inst[], uAlpha: number, glass = false) => {
-    const geometry = instancedBoxes(gl, instances);
+    const mesh = instancedBoxes(gl, instances);
     const uniforms = {
       uTime: u.time,
       uGrow: { value: GROW_SECONDS },
@@ -215,8 +219,8 @@ export function createWakeRenderer(options: WakeRendererOptions): { dispose: () 
       ...(glass && { transparent: true, depthWrite: false }),
       uniforms
     });
-    new Mesh(gl, { geometry, program, frustumCulled: false }).setParent(scene);
-    return geometry;
+    new Mesh(gl, { geometry: mesh.geometry, program, frustumCulled: false }).setParent(scene);
+    return mesh;
   };
   const [solidGeo, glassGeo] = [boxMesh(layout.solid, 1), boxMesh(layout.glass, 0.2, true)];
   const floorProg = new Program(gl, {
@@ -260,8 +264,12 @@ export function createWakeRenderer(options: WakeRendererOptions): { dispose: () 
   let [visible, frame, start, ready] = [true, 0, 0, false];
   const canDraw = () => visible && document.visibilityState === "visible";
   const [target, pt] = [new Vec3(layout.centerX + 1.8, 2.4, 0.8), new Vec3()];
-  // Known-type bookkeeping: populated for every anchor id in `layout.anchors` before passing to `onAnchors`.
-  const anchors = {} as Record<AnchorId, ScreenPoint>;
+  const anchors: Record<AnchorId, ScreenPoint> = {
+    context: { x: 0, y: 0 },
+    compaction: { x: 0, y: 0 },
+    lane: { x: 0, y: 0 },
+    selected: { x: 0, y: 0 }
+  };
 
   const draw = (now: number) => {
     frame = 0;

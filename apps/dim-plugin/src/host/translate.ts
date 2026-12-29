@@ -1,5 +1,6 @@
 import type { Capability } from "@rivus/agent-kit/transcript";
 import { compact, TRACE_SCHEMA, type Trace, type TraceEvent } from "@rivus/estela-kernel";
+import { isPlainObject } from "es-toolkit/predicate";
 import * as z from "zod/mini";
 
 export type BridgeJsonValue = null | boolean | number | bigint | string | BridgeJsonValue[] | BridgeJsonObject;
@@ -115,13 +116,28 @@ const toNum = (v: number | bigint | null | undefined) =>
 const meta = (id: string, ts: number, line: number, requestId?: string) =>
   compact({ id, seq: 0, ts, source: { file: "dimcode.sqlite", offset: 0, length: 0, line }, requestId });
 
+// Walks JSON.parse output; `isPlainObject` rejects non-plain objects and `Object.fromEntries` keeps own `__proto__` keys.
+/** @internal */
+export function toParsedJson(v: unknown): BridgeJsonValue {
+  if (v === null || typeof v === "string" || typeof v === "boolean" || typeof v === "number") {
+    return v;
+  }
+  if (Array.isArray(v)) {
+    return v.map(toParsedJson);
+  }
+  if (isPlainObject(v)) {
+    return Object.fromEntries(Object.entries(v).map(([k, val]) => [k, toParsedJson(val)]));
+  }
+  throw new TypeError("Expected JSON value");
+}
+
 /** @internal */
 export function toJsonSafe(value: unknown): BridgeJsonValue {
   // TS lib types JSON.stringify as returning string, but undefined/function/symbol produce undefined at runtime.
   const json = JSON.stringify(value, (_k, v: unknown) =>
     typeof v === "bigint" ? (Number.isFinite(Number(v)) ? Number(v) : String(v)) : v
   ) as string | undefined;
-  return json === undefined ? null : (JSON.parse(json) as BridgeJsonValue);
+  return json === undefined ? null : toParsedJson(JSON.parse(json));
 }
 
 /** Ensures a plain object has no undefined keys or bigint values before crossing the Dim bridge. */
@@ -388,9 +404,7 @@ export function translateDimTimeline(
       [has((e) => e.kind === "reasoning"), "reasoning"],
       [has((e) => e.kind === "compaction"), "compaction"],
       [
-        has(
-          (e) => e.kind === "compaction" && (e.payload.preTokens !== undefined || e.payload.postTokens !== undefined)
-        ),
+        has((e) => e.kind === "compaction" && (e.payload.preTokens ?? e.payload.postTokens) !== undefined),
         "compactionTokens"
       ],
       [has((e) => e.kind === "system" && Boolean(e.payload.systemPrompt?.length)), "systemPrompt"],
