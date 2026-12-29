@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import { readFile, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { join } from "node:path";
+import { listenLoopback } from "../cli-process.ts";
 import {
   activePanel,
   assertCdS1AcrossCompaction,
@@ -88,12 +89,7 @@ async function withEmbedHost(sessionPath: string, slug: string, run: (open: Open
     ];
     res.writeHead(200, { "content-type": type }).end(body);
   });
-  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
-  const addr = server.address();
-  if (!addr || typeof addr === "string") {
-    server.close();
-    throw new Error("failed to bind loopback port");
-  }
+  const port = await listenLoopback(server);
   try {
     await run(async (page, opts = {}) => {
       let navs = 0;
@@ -107,7 +103,7 @@ async function withEmbedHost(sessionPath: string, slug: string, run: (open: Open
         theme: opts.theme ?? "dark",
         lang: opts.lang ?? "en"
       });
-      const url = `http://127.0.0.1:${addr.port}/host/session?${q.toString()}#host-anchor`;
+      const url = `http://127.0.0.1:${port}/host/session?${q.toString()}#host-anchor`;
       await page.goto(url);
       return { url, navs: () => navs };
     });

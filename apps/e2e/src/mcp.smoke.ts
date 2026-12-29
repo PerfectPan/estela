@@ -5,13 +5,12 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vite-plus/test";
 import * as z from "zod/mini";
-import { lanAddress, smokeEnv, start, waitFor, type Server } from "./cli-process.ts";
+import { lanAddress, smokeEnv, smokeOpenLog, start, waitFor, type Server } from "./cli-process.ts";
 import { buildFixtureHome, claudeUser } from "./fixture-home.ts";
 import { callResult, expectCleanOutput, mcpClient, reply, sessions, toolList } from "./mcp-client.ts";
 import { repo } from "./prepare-run.ts";
 
 const ctx = inject("smoke");
-const openLog = (name: string) => join(ctx.root, `opened-${name}.log`);
 const str = z.string();
 const turnsSchema = z.object({
   turns: z.array(z.object({ promptEventId: z.optional(str), failedToolEventIds: z.array(str) }))
@@ -50,7 +49,9 @@ describe("mcp stdio & HTTP", () => {
     );
     const cache = join(ctx.root, "mcp-cache");
     await mkdir(cache, { recursive: true });
-    const env = smokeEnv({ home, cache, fakeBin: ctx.fakeBin, node: ctx.node }, openLog("s17"), { ESTELA_REDACT: "0" });
+    const env = smokeEnv({ home, cache, fakeBin: ctx.fakeBin, node: ctx.node }, smokeOpenLog(ctx.root, "s17"), {
+      ESTELA_REDACT: "0"
+    });
     server = start(ctx.node, [ctx.bin, "mcp"], { cwd: ctx.installDir, env, input: true });
     client = mcpClient(server);
     await client.initialize();
@@ -112,7 +113,10 @@ describe("mcp stdio & HTTP", () => {
     expect(existsSync(join(ctx.root, "mcp-cache", "rivus-estela", "index.sqlite"))).toBe(true);
     const noIdxCache = join(ctx.root, "mcp-no-index-cache");
     await mkdir(noIdxCache, { recursive: true });
-    const env = smokeEnv({ home, cache: noIdxCache, fakeBin: ctx.fakeBin, node: ctx.node }, openLog("s19"));
+    const env = smokeEnv(
+      { home, cache: noIdxCache, fakeBin: ctx.fakeBin, node: ctx.node },
+      smokeOpenLog(ctx.root, "s19")
+    );
     const bare = start(ctx.node, [ctx.bin, "mcp", "--no-index"], { cwd: ctx.installDir, env, input: true });
     const bc = mcpClient(bare);
     try {
@@ -130,7 +134,7 @@ describe("mcp stdio & HTTP", () => {
     const startHttp = async (name: string, extra?: Record<string, string>) => {
       const cache = join(ctx.root, `${name}-cache`);
       await mkdir(cache, { recursive: true });
-      const env = smokeEnv({ home, cache, fakeBin: ctx.fakeBin, node: ctx.node }, openLog(name), extra);
+      const env = smokeEnv({ home, cache, fakeBin: ctx.fakeBin, node: ctx.node }, smokeOpenLog(ctx.root, name), extra);
       const s = start(ctx.node, [ctx.bin, "--mcp", "--no-open", "--port", "0"], { cwd: ctx.installDir, env });
       const ready = /Ready: http:\/\/localhost:(\d+)\/__estela\//;
       await waitFor("Ready line", () => ready.test(s.output().stdout));

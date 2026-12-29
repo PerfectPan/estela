@@ -40,8 +40,8 @@ const config = {
       // The dual-mode launcher: `./cli.mjs` only exists next to it in dist after
       // `vp pack` (see bin.mjs), so the file is excluded from import analysis.
       ignore: ["bin.mjs"],
-      // bin.mjs, ignored above, imports the version check at runtime; src/main.ts is Knip's default entry.
-      entry: ["src/main.ts!", "src/node-version.mjs!"],
+      // bin.mjs, ignored above, imports the version check at runtime.
+      entry: ["src/node-version.mjs!"],
       // The notices generator runs from vite.config.ts at pack time; its output ships, its code does not.
       project: projectWithout(["scripts"]),
       // Build order, not an import: `vp pack` copies apps/web/dist into the
@@ -50,13 +50,12 @@ const config = {
       ignoreDependencies: ["@rivus/estela-web"]
     },
     "apps/dim-plugin": {
-      entry: ["src/host/index.ts!", "src/client/panel.ts!"],
+      entry: ["src/client/panel.ts!"],
       project: projectWithout(["scripts", "test"]),
       ignoreDependencies: [...(process.argv.includes("--production") ? ["solid-js"] : [])]
     },
     "apps/dsh-plugin": {
       entry: [
-        "src/host/index.ts!",
         "src/client/index.ts!",
         "src/report-shell/main.ts!",
         "src/contract/channel.ts!",

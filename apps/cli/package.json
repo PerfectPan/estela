@@ -37,11 +37,11 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@devframes/agentic": "1.4.0",
+    "@devframes/agentic": "1.5.0",
     "devframe": "catalog:"
   },
   "devDependencies": {
-    "@bomb.sh/router": "0.8.0",
+    "@bomb.sh/router": "0.8.2",
     "@clack/prompts": "1.9.0",
     "@perfectpan/lint-config": "catalog:",
     "@rivus/agent-kit": "catalog:",
