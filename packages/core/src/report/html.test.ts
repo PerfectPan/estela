@@ -22,7 +22,7 @@ const reportOf = (text: string): ReportTrace => ({
 
 describe("report html helpers", () => {
   it("escapes script/comment closers, builds strict file:// CSP, injects without $ expansion, and sanitizes filenames", () => {
-    expect(scriptSafe('const a = "</script><!--";')).toBe('const a = "<\\/script><\\!--";');
+    expect(scriptSafe('const a = "</script><!--\x001";')).toBe('const a = "<\\/script><\\!--\\x001";');
     const raw = { html: "</script><!--<script>alert(1)</script>" };
     const encoded = jsonSafe(raw);
     expect(encoded).toContain("<\\/script><\\u0021--");

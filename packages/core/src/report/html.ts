@@ -5,8 +5,12 @@ export const REPORT_ELEMENT_ID = "report-trace";
 /** @internal */
 export const REPORT_DATA_PLACEHOLDER = "<!--ESTELA_REPORT_DATA-->";
 
-/** Escapes `</` and `<!--` so text cannot break out of an HTML `<script>` or `<style>` element. */
-export const scriptSafe = (text: string): string => text.replaceAll("</", "<\\/").replaceAll("<!--", "<\\!--");
+/**
+ * Escapes `</`, `<!--`, and raw U+0000 so text cannot break out of an HTML `<script>` or `<style>`
+ * element or be replaced with U+FFFD by the HTML5 tokenizer (corrupting strings and SHA-256 CSP).
+ */
+export const scriptSafe = (text: string): string =>
+  text.replaceAll("</", "<\\/").replaceAll("<!--", "<\\!--").replaceAll("\0", "\\x00");
 
 /** Serializes JSON safe to embed in HTML `<script>`, escaping `</` and `<!--` via JSON string escapes. */
 export const jsonSafe = (value: unknown): string =>
