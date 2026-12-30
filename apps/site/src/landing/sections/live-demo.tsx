@@ -13,14 +13,17 @@ export function LiveDemo({ t, sectionId, headingId, active }: SectionProps) {
   return (
     <section aria-labelledby={headingId} id={sectionId} className="border-y border-border bg-secondary">
       <div className={WRAP}>
-        <div className="flex flex-col gap-8 lg:flex-row lg:items-end lg:justify-between">
+        <div data-reveal="" className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
           <SectionHeading id={headingId} title={d.title} lead={d.lead} />
           <a href={DEMO_URL} target="_blank" rel="noopener" className={btnCls}>
             {d.open}
             <ExternalIcon />
           </a>
         </div>
-        <figure className={`mt-12 overflow-hidden rounded-xl border border-input bg-background ${SHADOW}`}>
+        <figure
+          data-reveal=""
+          className={`mt-8 overflow-hidden rounded-xl border border-input bg-background md:mt-10 ${SHADOW}`}
+        >
           <figcaption className={capCls}>
             <code className="text-foreground select-all">npx @rivus/estela build --out-dir demo</code>
             <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-secondary px-2.5 py-0.5 text-[11px] text-muted-foreground">

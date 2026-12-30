@@ -22,42 +22,46 @@ export function Hero({ locale, t, topId }: { locale: Locale; t: Dictionary; topI
       <div aria-hidden="true" className={HERO_GLOW} />
       <div className={HERO_GRID}>
         <div className="relative z-10 min-w-0 pt-14 pb-6 md:pt-20 lg:py-12">
-          <h1 className="m-0">
-            <span className="flex items-center gap-3.5">
-              <span className="shrink-0">
-                <SiteLogo size={38} />
+          <div className="hero-enter">
+            <h1 className="m-0">
+              <span className="flex items-center gap-3.5">
+                <span className="shrink-0">
+                  <SiteLogo size={38} />
+                </span>
+                <span className="display text-[clamp(46px,6.4vw,84px)]">{h.title}</span>
               </span>
-              <span className="display text-[clamp(46px,6.4vw,84px)]">{h.title}</span>
-            </span>
-            <span className="sr-only"> — </span>
-            <span className="mt-4 block max-w-[520px] text-[clamp(22px,2.2vw,28px)] leading-[1.2] font-medium tracking-[-0.02em] text-balance text-foreground">
-              {h.subtitle}
-            </span>
-          </h1>
-          <p className="mt-4 max-w-[500px] text-[16px] leading-relaxed text-pretty text-muted-foreground">{h.lead}</p>
-          <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center">
-            <InstallCommand t={t} />
+              <span className="sr-only"> — </span>
+              <span className="mt-4 block max-w-[520px] text-[clamp(22px,2.2vw,28px)] leading-[1.2] font-medium tracking-[-0.02em] text-balance text-foreground">
+                {h.subtitle}
+              </span>
+            </h1>
+            <p className="mt-4 max-w-[500px] text-[16px] leading-relaxed text-pretty text-muted-foreground">{h.lead}</p>
           </div>
-          <div className="mt-4 flex flex-wrap gap-3">
-            <a href="#demo" className={buttonVariants({ size: "lg" })}>
-              {h.demo}
-              <ArrowRightIcon />
-            </a>
-            <a href={REPOSITORY} rel="noopener" className={buttonVariants({ size: "lg", variant: "outline" })}>
-              <GithubIcon />
-              {h.source}
-            </a>
+          <div className="hero-enter" style={{ animationDelay: "60ms" }}>
+            <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center">
+              <InstallCommand t={t} />
+            </div>
+            <div className="mt-4 flex flex-wrap gap-3">
+              <a href="#demo" className={buttonVariants({ size: "lg" })}>
+                {h.demo}
+                <ArrowRightIcon />
+              </a>
+              <a href={REPOSITORY} rel="noopener" className={buttonVariants({ size: "lg", variant: "outline" })}>
+                <GithubIcon />
+                {h.source}
+              </a>
+            </div>
+            <ul className="mt-6 flex flex-col gap-1.5 font-mono text-[12px] text-muted-foreground sm:flex-row sm:flex-wrap sm:gap-x-5 sm:gap-y-2">
+              {h.facts.map((fact) => (
+                <li key={fact} className="flex items-center gap-2">
+                  <span className="size-1 shrink-0 rounded-full bg-subtle" aria-hidden="true" />
+                  {fact}
+                </li>
+              ))}
+            </ul>
           </div>
-          <ul className="mt-6 flex flex-col gap-1.5 font-mono text-[12px] text-muted-foreground sm:flex-row sm:flex-wrap sm:gap-x-5 sm:gap-y-2">
-            {h.facts.map((fact) => (
-              <li key={fact} className="flex items-center gap-2">
-                <span className="size-1 shrink-0 rounded-full bg-subtle" aria-hidden="true" />
-                {fact}
-              </li>
-            ))}
-          </ul>
         </div>
-        <div className="pb-10 lg:py-8">
+        <div className="hero-enter pb-10 lg:py-8" style={{ animationDelay: "90ms" }}>
           <WakeScene locale={locale} t={t} className={SCENE_CLS} />
         </div>
       </div>

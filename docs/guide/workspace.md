@@ -41,7 +41,7 @@ The link contains two opaque session IDs. Reloading it asks the same server for 
 
 One row per lane: the main agent first, then each subagent. Each request is a bar whose height is its recorded input tokens, so the bars show the context growing and dropping (most agents report per model call, while Grok Build and Cline CLI report per turn and DimCode reports per settlement; see [Supported agents](supported-agents.md#known-limits)). A request without recorded usage is a hollow bar. Dots mark your prompts and tool calls, triangles mark failed tool calls, and a dashed vertical rule marks a compaction, labeled with the tokens before and after it when recorded.
 
-Drag across the timeline to select a time range; the ledger then shows only the events in it, and the header states the range and event count. The two range handles also move with the arrow keys (Shift for larger steps), Home, and End. Clicking a request bar, on the main lane or a subagent lane, selects that request. Shift-click on another bar of the selected request's lane picks it for [Compare](#compare); on another lane it selects that request instead.
+Drag across the timeline to select a time range; the ledger then shows only the events in it, and the header states the range and event count. The two range handles also move with the arrow keys (Shift for larger steps), Home, and End. Drag the handle on the bottom edge of the timeline to expand or compact visible subagent lanes (double-click or press Enter on it to reset). Clicking a request bar, on the main lane or a subagent lane, selects that request. Shift-click on another bar of the selected request's lane picks it for [Compare](#compare); on another lane it selects that request instead.
 
 ## Bottlenecks
 
@@ -81,7 +81,7 @@ Search uses only the text in the loaded view. A notice appears if the view short
 
 ## Inspector
 
-Selecting an event opens it in the inspector. Its first line shows, for a request, the model, input and output tokens, duration, output speed (when recorded), finish reason, and cost; below it the cost split by token class (see [Cost](#cost)). The tabs:
+Selecting an event opens it in the inspector. On wide screens, drag the divider between the ledger and inspector to resize it (double-click or press Enter on the divider to reset). **Input**, **Output**, and **Raw** highlight JSON payloads and include a copy button for the full text. Its first line shows, for a request, the model, input and output tokens, duration, output speed (when recorded), finish reason, and cost; below it the cost split by token class (see [Cost](#cost)). The tabs:
 
 | Tab | Shows |
 |---|---|

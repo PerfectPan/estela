@@ -4,15 +4,15 @@ import { For } from "solid-js";
 import { AgentMark } from "@/components/agent-mark.tsx";
 import { Btn } from "@/components/btn.tsx";
 import { Icon } from "@/components/icon.tsx";
+import { browserText as b } from "@/i18n/browser.ts";
 import { num } from "@/i18n/locale-format.ts";
-import { translate as t } from "@/i18n/locale.ts";
 
 export type BrowserFlags = { compaction: boolean; subagents: boolean; failed: boolean };
 
 const FLAG_ITEMS = [
-  ["compaction", "has-compaction", "browser.hasCompaction"],
-  ["subagents", "has-subagents", "browser.hasSubagents"],
-  ["failed", "has-failed-tools", "browser.hasFailedTools"]
+  ["compaction", "has-compaction", "hasCompaction"],
+  ["subagents", "has-subagents", "hasSubagents"],
+  ["failed", "has-failed-tools", "hasFailedTools"]
 ] as const;
 
 const S = {
@@ -81,20 +81,20 @@ export function BrowserRail(props: {
       () => a.count,
       () => props.onAgent(props.agent === a.id ? undefined : a.id),
       a.id,
-      () => (a.count === 0 && a.checked ? t("browser.checked", { path: a.checked }) : undefined)
+      () => (a.count === 0 && a.checked ? b("checked", { path: a.checked }) : undefined)
     );
   return (
     <aside
       id="browser-rail"
       class={`${S.rail} ${props.open ? "absolute inset-y-0 left-0 z-20 flex shadow-lg md:static md:z-auto md:shadow-none" : "hidden md:flex"}`}
-      aria-label={t("browser.agents")}
+      aria-label={b("agents")}
     >
       {group(
-        t("browser.agents"),
+        b("agents"),
         <>
           {filterRow(
             () => !props.agent,
-            () => t("browser.allAgents"),
+            () => b("allAgents"),
             totalAgents,
             () => props.onAgent(undefined)
           )}
@@ -103,7 +103,7 @@ export function BrowserRail(props: {
             <details class="mt-0.5" open={totalAgents() === 0}>
               <summary class={S.summary}>
                 <Icon name="chevronRight" size={12} class="shrink-0 transition-transform [[open]_&]:rotate-90" />
-                <span class="truncate">{t("browser.noSessionsGroup", { count: num(emptyAgents().length) })}</span>
+                <span class="truncate">{b("noSessionsGroup", { count: num(emptyAgents().length) })}</span>
               </summary>
               <div class="mt-0.5 flex flex-col gap-0.5">
                 <For each={emptyAgents()}>{renderAgent}</For>
@@ -114,7 +114,7 @@ export function BrowserRail(props: {
       )}
       {props.projects.length > 0 &&
         group(
-          t("browser.projects"),
+          b("projects"),
           <For each={props.projects}>
             {([name, cnt]) =>
               filterRow(
@@ -127,7 +127,7 @@ export function BrowserRail(props: {
           </For>
         )}
       {group(
-        t("browser.showOnly"),
+        b("showOnly"),
         <For each={FLAG_ITEMS}>
           {([key, name, label]) => (
             <label class={S.chkLbl}>
@@ -145,7 +145,7 @@ export function BrowserRail(props: {
               >
                 {props.flags[key] && <Icon name="check" size={10} class="text-background" strokeWidth="3" />}
               </span>
-              {t(label)}
+              {b(label)}
             </label>
           )}
         </For>

@@ -26,6 +26,7 @@ export const en = {
     lead: "When an agent misses an instruction, open its local session log and select the request. See which messages were still in context and which ones compaction removed.",
     copy: "Copy command",
     copyCommandLabel: "Copy command:",
+    packageManagerLabel: "Package manager",
     copied: "Copied",
     copyFailed: "Select the command and copy it manually.",
     demo: "Preview the sample report",
@@ -280,6 +281,8 @@ export const en = {
   },
   footer: {
     wake: "Estela is Spanish for the wake a ship leaves behind.",
+    builtWithPrefix: "Local CLI server and MCP host built on ",
+    builtWithSuffix: ".",
     license: "GPL-3.0-only",
     changelog: "Release notes",
     security: "Security policy"

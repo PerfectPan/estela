@@ -1,4 +1,4 @@
-<!-- source-blob: e4c66191e84b69d7aa41b8c5adba5f93fde67bfb -->
+<!-- source-blob: 9a3323350f2d723ca434dc0dffcf6190cae2aeab -->
 
 <p align="center">
   <a href="README.md">English</a> · <strong>简体中文</strong>
@@ -31,6 +31,8 @@
 ```sh
 npx @rivus/estela
 ```
+
+也可使用 `pnpm dlx @rivus/estela`、`yarn dlx @rivus/estela` 或 `bunx @rivus/estela`。
 
 需要 Node.js 24 或更高版本，支持 macOS、Linux 和 Windows。它列出本机代理的会话，并在浏览器中打开。任何数据都不会离开本机。
 
@@ -112,6 +114,10 @@ node apps/cli/dist/bin.mjs
 ## 名字
 
 _Estela_ 是西班牙语，指船驶过水面后留下的航迹。会话日志是代理运行后留下的痕迹，Estela 读的就是它。包发布在 `@rivus` scope 下，_rivus_ 是拉丁语的“溪流”。
+
+## 致谢
+
+Estela 的本地 CLI 服务、流式 RPC 与 MCP 宿主基于 [DevFrame](https://github.com/devframes/devframe) 构建。
 
 ## 许可证
 

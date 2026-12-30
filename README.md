@@ -30,6 +30,8 @@
 npx @rivus/estela
 ```
 
+Also works with `pnpm dlx @rivus/estela`, `yarn dlx @rivus/estela`, or `bunx @rivus/estela`.
+
 Needs Node.js 24 or later, on macOS, Linux, or Windows. It lists the sessions of the agents on this machine and opens them in your browser. Nothing leaves your machine.
 
 ## Why
@@ -110,6 +112,10 @@ node apps/cli/dist/bin.mjs
 ## Name
 
 _Estela_ is Spanish for a wake: the trail a ship leaves on the water. A session log is the trail an agent leaves behind, and Estela reads it. The package is published in the `@rivus` scope; _rivus_ is Latin for a stream.
+
+## Acknowledgements
+
+Estela's local CLI server, streaming RPC, and MCP host are built on [DevFrame](https://github.com/devframes/devframe).
 
 ## License
 

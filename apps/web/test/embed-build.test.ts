@@ -33,7 +33,7 @@ afterAll(async () => {
 describe("embed build artifact", () => {
   it("omits DevFrame, standalone nav, @font-face, and process.env, and splits/ref-counts styles", async () => {
     expect(code).not.toMatch(/devframe|@font-face/i);
-    expect(code).not.toMatch(/#\/compare\/|Compare sessions|对比会话|session-picker|session-search/);
+    expect(code).not.toMatch(/#\/compare\/|Compare sessions|对比会话|onThisMachine|session-picker|session-search/);
     expect(code).not.toContain("process.env");
 
     const css = z.parse(z.string(), JSON.parse(`"${/"(\/\*! tailwindcss(?:[^"\\]|\\.)*)"/.exec(code)![1]}"`));

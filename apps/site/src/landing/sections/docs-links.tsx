@@ -6,14 +6,14 @@ import { SectionHeading } from "../section-heading.tsx";
 import { type SectionProps, SPLIT, WRAP } from "./shared.ts";
 
 const DOC_CARD =
-  "group flex h-full flex-col rounded-xl border border-border p-5 transition-colors hover:border-input hover:bg-secondary";
+  "group card-lift flex h-full flex-col rounded-xl border border-border p-5 hover:border-input hover:bg-secondary";
 
 export function DocsLinks({ t, sectionId, headingId }: SectionProps) {
   const arrowCls = "text-subtle transition-transform group-hover:translate-x-0.5 group-hover:text-foreground";
   return (
     <section aria-labelledby={headingId} id={sectionId} className="border-t border-border">
       <div className={`${SPLIT} ${WRAP}`}>
-        <div>
+        <div data-reveal="">
           <SectionHeading id={headingId} title={t.docs.title} />
           <a
             href={CONTRIBUTING_URL}
@@ -25,8 +25,8 @@ export function DocsLinks({ t, sectionId, headingId }: SectionProps) {
           </a>
         </div>
         <ul className="grid gap-4 sm:grid-cols-2">
-          {t.docs.links.map((link) => (
-            <li key={link.id}>
+          {t.docs.links.map((link, i) => (
+            <li key={link.id} data-reveal={String(i % 2)}>
               <Link to="/docs/$/" params={{ _splat: link.splat }} className={DOC_CARD}>
                 <span className="flex items-center justify-between font-semibold">
                   {link.label}

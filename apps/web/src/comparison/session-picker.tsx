@@ -3,6 +3,7 @@ import { createMemo, createSignal, For, onMount } from "solid-js";
 import { Btn } from "@/components/btn.tsx";
 import { ConnectionLost } from "@/components/connection-lost.tsx";
 import { Icon } from "@/components/icon.tsx";
+import { browserText as b } from "@/i18n/browser.ts";
 import { comparisonText as c } from "@/i18n/comparison.ts";
 import { dash, num, when } from "@/i18n/locale-format.ts";
 import { translate as t } from "@/i18n/locale.ts";
@@ -77,7 +78,7 @@ export function SessionPicker(props: {
       return <ConnectionLost />;
     }
     if (catalog.error()) {
-      return <p role="alert">{t("browser.connectionError", { reason: escapeBidi(catalog.error()!) })}</p>;
+      return <p role="alert">{b("connectionError", { reason: escapeBidi(catalog.error()!) })}</p>;
     }
     if (!catalog.loaded()) {
       return <p role="status">{t("common.loading")}</p>;
@@ -124,7 +125,7 @@ export function SessionPicker(props: {
           }}
         </For>
         {!matches().some((r) => !disabled(r)) && (
-          <p role="status">{matches().length || !query().trim() ? c("empty") : t("browser.noMatches")}</p>
+          <p role="status">{matches().length || !query().trim() ? c("empty") : b("noMatches")}</p>
         )}
         {matches().length > limit() && (
           <Btn class={S.item} onClick={() => setLimit((n) => n + PAGE)}>

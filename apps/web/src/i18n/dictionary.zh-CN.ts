@@ -1,4 +1,5 @@
 import type { Dictionary } from "./dictionary.en.ts";
+import { reportZhCN } from "./report.zh-CN.ts";
 
 /**
  * Simplified Chinese UI strings. Glossary, one term per concept:
@@ -72,49 +73,6 @@ export const zhCN = {
       compaction: "上下文压缩",
       unknown: "未知"
     }
-  },
-  browser: {
-    title: "会话",
-    onThisMachine: "本机共 {{ count }} 个",
-    agents: "代理",
-    allAgents: "全部代理",
-    noSessionsGroup: "未检测到会话（{{ count }}）",
-    filters: "筛选",
-    checked: "已检查 {{ path }}",
-    projects: "项目",
-    showOnly: "只显示",
-    hasCompaction: "含上下文压缩",
-    hasSubagents: "有子代理",
-    hasFailedTools: "有失败的工具调用",
-    search: "搜索标题和提示词",
-    searchContent: "搜索标题、提示词、回复、推理和工具结果",
-    searching: "正在搜索会话正文…",
-    searchSkipped: "有 {{ count }} 个会话的正文不可用。",
-    toolResult: "工具结果",
-    openMatch: "打开匹配事件",
-    searchSessions: "搜索会话",
-    sortLastActive: "按最近活动排序",
-    session: "会话",
-    turns: "轮次",
-    requests: "请求",
-    tokens: "Token",
-    duration: "时长",
-    active: "最近活动",
-    earlierThisWeek: "本周早些时候",
-    noSessions: "没有找到会话。左侧列出了已检查的代理目录。",
-    noMatches: "没有匹配的会话。",
-    summarizing: "正在读取 {{ count }} 个会话…",
-    shape: "上下文变化",
-    shapePending: "正在读取会话…",
-    shapeMissing: "这个代理没有记录每个请求的输入 Token。",
-    firstPrompt: "首条提示词",
-    durationLabel: "时长",
-    requestsLabel: "请求",
-    tokensInOut: "输入 / 输出 Token",
-    compactionsSubagents: "压缩 · 子代理",
-    failedTools: "{{ count }} 个失败的工具调用",
-    failedToolsOne: "1 个失败的工具调用",
-    connectionError: "无法连接 Estela 服务：{{ reason }}"
   },
   workspace: {
     matchUnavailable: "此会话中已找不到匹配的事件。",
@@ -216,6 +174,7 @@ export const zhCN = {
     compactionAt: "{{ label }}，位于 {{ time }}",
     rangeStart: "范围起点",
     rangeEnd: "范围终点",
+    resize: "调整时间线高度",
     moreLanes: "另有 {{ count }} 条泳道",
     laneUnavailable: "{{ title }} · 日志不可用",
     laneUnavailableNote: "会话记录了这个子代理，但它的日志缺失或无法读取。"
@@ -268,6 +227,9 @@ export const zhCN = {
     compare: "对比",
     raw: "原始记录",
     close: "关闭检查器",
+    resize: "调整检查器宽度",
+    copy: "复制",
+    copied: "已复制",
     empty: "选择一个事件进行查看。",
     titles: {
       user: "用户提示词",
@@ -399,29 +361,5 @@ export const zhCN = {
     leftNote: "其中 {{ count }} 个曾在较早请求的上下文中。",
     showAll: "显示全部 {{ count }} 个"
   },
-  report: {
-    title: "报告",
-    export: "导出报告",
-    exporting: "正在导出…",
-    downloaded: "已下载 {{ filename }}",
-    exportFailed: "导出失败：{{ reason }}",
-    dialogTitle: "导出此会话的报告",
-    dialogBody:
-      "报告是一个 index.html 文件，无需服务即可在浏览器中打开。报告已脱敏：主目录显示为 ~，已知格式的 API 密钥和令牌、私钥块以及 PASSWORD= 这类带名称凭据的值会被替换；未识别的机密仍会保留。",
-    dialogKeeps: "会话文本和文件内容仍保留在报告中。分享前请先阅读。",
-    dialogLimit: "报告包含此处显示的全部事件，以及前 {{ events }} 个事件或 {{ size }}（取较小者）的原始记录。",
-    cancel: "取消",
-    confirm: "导出",
-    writing: "正在写入报告…",
-    written: "报告已写入",
-    writtenDetail: "包含 {{ total }} 个事件中 {{ included }} 个的原始记录。",
-    failed: "无法写入报告：{{ reason }}",
-    close: "关闭",
-    banner:
-      "静态报告，已脱敏：主目录显示为 ~，已知格式的 API 密钥和令牌、私钥块以及 PASSWORD= 这类带名称凭据的值会被替换；未识别的机密仍会保留。会话文本和文件内容仍保留。",
-    truncated: "仅包含前 {{ included }} 个事件（共 {{ total }} 个）的原始记录。",
-    cappedNotice: "此报告中的长文本截短为 {{ count }} 个字符。已包含原始记录的事件在选中后显示完整文本。",
-    notIncluded: "此报告未包含该事件的原始记录。",
-    fullNotIncluded: "视图中已截短。此报告未包含该事件的完整文本。"
-  }
+  report: reportZhCN
 } satisfies Dictionary;

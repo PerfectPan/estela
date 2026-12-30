@@ -4,14 +4,77 @@ import { bytes } from "@/i18n/locale-format.ts";
 import { translate as t } from "@/i18n/locale.ts";
 import { escapeBidi, pretty, rowLine } from "@/lib/event-text.ts";
 import { cx } from "@/lib/format.ts";
+import { isJsonBlock, type JsonToken, type JsonTokenKind, tokenizeJson } from "@/lib/json-highlight.ts";
 import { Btn } from "@/components/btn.tsx";
 import { HighlightedText } from "@/components/highlighted-text.tsx";
+import { Icon } from "@/components/icon.tsx";
 import type { Entry, LedgerModel } from "../model/ledger-model.ts";
 import type { EventMatch } from "../model/workspace-state.ts";
 
 const [CACHE_SIZE, TEXT_CAP, TEXT_CHUNK, LINE_SLACK] = [20, 256 * 1024, 256 * 1024, 16 * 1024];
 const PRE = "m-0 font-mono text-[11.5px] leading-[1.6] break-words whitespace-pre-wrap [unicode-bidi:isolate]";
 const SHOW_ALL = "mt-3 self-start rounded-md border border-input px-2.5 py-1 text-[12px] text-link hover:bg-accent";
+const COPY_BTN =
+  "absolute top-1.5 right-1.5 z-10 grid size-6 place-items-center rounded border border-border bg-secondary/90 text-muted-foreground opacity-75 backdrop-blur-sm transition-opacity hover:border-input hover:text-foreground hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring";
+const JSON_CLS: Record<JsonTokenKind, string> = {
+  key: "text-kind-request",
+  string: "text-kind-user",
+  number: "text-kind-tool",
+  boolean: "text-kind-reasoning",
+  null: "text-kind-reasoning",
+  plain: "text-muted-foreground"
+};
+
+function renderJsonRange(tokens: readonly JsonToken[], lo: number, hi: number) {
+  let pos = 0;
+  return tokens.flatMap((tok) => {
+    const start = pos;
+    pos += tok.text.length;
+    const [a, b] = [Math.max(start, lo), Math.min(pos, hi)];
+    if (a >= b) {
+      return [];
+    }
+    const piece = escapeBidi(tok.text.slice(a - start, b - start));
+    return tok.kind === "plain" ? [piece] : [<span class={JSON_CLS[tok.kind]}>{piece}</span>];
+  });
+}
+
+function renderJsonHighlighted(text: string, pattern?: RegExp, fieldStart = 0) {
+  const tokens = tokenizeJson(text);
+  const found = pattern?.exec(text.slice(fieldStart));
+  if (!found) {
+    return renderJsonRange(tokens, 0, text.length);
+  }
+  const [start, end] = [fieldStart + found.index, fieldStart + found.index + found[0].length];
+  return (
+    <>
+      {renderJsonRange(tokens, 0, start)}
+      <mark class="rounded-sm bg-foreground text-background">{escapeBidi(text.slice(start, end))}</mark>
+      {renderJsonRange(tokens, end, text.length)}
+    </>
+  );
+}
+
+async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    if (typeof document === "undefined") {
+      return false;
+    }
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.cssText = "position:fixed;opacity:0";
+    document.body.appendChild(ta);
+    ta.select();
+    try {
+      return document.execCommand("copy");
+    } finally {
+      ta.remove();
+    }
+  }
+}
 
 export function createEventCache<T, K = string>(
   load: (item: K) => Promise<T>,
@@ -127,17 +190,43 @@ type TextExpansion =
 
 export function TextView(props: { text: string; muted?: boolean; match?: EventMatch }) {
   const chunks = createMemo(() => textChunks(props.text));
+  const isJson = createMemo(() => !props.muted && chunks().rest.length === 0 && isJsonBlock(chunks().head));
   const fieldStart = createMemo(() => (!props.match ? 0 : props.muted ? -1 : chunks().head.indexOf(props.match.text)));
   const excerpt = () => (fieldStart() < 0 ? props.match : undefined);
   const [exp, setExp] = createSignal<TextExpansion>({ state: "collapsed" });
+  const [copied, setCopied] = createSignal(false);
   let frame = 0;
+  let copyTimer: ReturnType<typeof setTimeout> | undefined;
+  let copySeq = 0;
   createEffect(
     on(
       () => props.text,
-      () => (cancelAnimationFrame(frame), setExp({ state: "collapsed" }))
+      () => (
+        cancelAnimationFrame(frame),
+        clearTimeout(copyTimer),
+        (copySeq += 1),
+        setExp({ state: "collapsed" }),
+        setCopied(false)
+      )
     )
   );
-  onCleanup(() => cancelAnimationFrame(frame));
+  onCleanup(() => {
+    cancelAnimationFrame(frame);
+    clearTimeout(copyTimer);
+    copySeq += 1;
+  });
+
+  function onCopy(): void {
+    const seq = ++copySeq;
+    void copyText(props.text).then((ok) => {
+      if (!ok || seq !== copySeq) {
+        return;
+      }
+      setCopied(true);
+      clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => setCopied(false), 1500);
+    });
+  }
 
   function expand(): void {
     const total = chunks().rest.length;
@@ -161,32 +250,52 @@ export function TextView(props: { text: string; muted?: boolean; match?: EventMa
     const c = exp();
     return c.state === "collapsed" ? [] : c.state === "expanded" ? chunks().rest : chunks().rest.slice(0, c.shown);
   };
+  const showCopy = () => !props.muted && props.text.length > 0;
+  const headPattern = () => (excerpt() ? undefined : props.match?.pattern);
   return (
-    <div class="flex flex-col" data-testid="inspector-body" dir="auto">
-      {excerpt() && (
-        <pre class={cx(PRE, "mb-3 text-muted-foreground")}>
-          <HighlightedText text={excerpt()!.text} pattern={excerpt()!.pattern} />
-        </pre>
+    <div
+      class={cx(
+        "group/code relative flex flex-col",
+        isJson() && "rounded-md border border-border bg-background px-3 py-2.5"
       )}
-      <pre class={cx(PRE, props.muted ? "text-subtle" : "text-foreground")}>
-        <HighlightedText
-          text={chunks().head}
-          pattern={excerpt() ? undefined : props.match?.pattern}
-          fieldStart={fieldStart()}
-        />
-      </pre>
-      <For each={rest()}>
-        {(b) => (
-          <pre class={cx(PRE, "text-foreground [contain-intrinsic-size:auto_2000px] [content-visibility:auto]")}>
-            {escapeBidi(b)}
-          </pre>
-        )}
-      </For>
-      {chunks().rest.length > 0 && exp().state === "collapsed" && (
-        <Btn class={SHOW_ALL} data-testid="show-all-text" onClick={expand}>
-          {t("inspector.showAllText", { size: `≈${bytes(props.text.length)}` })}
+    >
+      {showCopy() && (
+        <Btn
+          class={COPY_BTN}
+          data-testid="copy-text"
+          aria-label={t(copied() ? "inspector.copied" : "inspector.copy")}
+          title={t(copied() ? "inspector.copied" : "inspector.copy")}
+          onClick={onCopy}
+        >
+          <Icon name={copied() ? "check" : "copy"} size={13} class={copied() ? "text-kind-user" : undefined} />
         </Btn>
       )}
+      <div class={cx("flex flex-col", showCopy() && "pr-7")} data-testid="inspector-body" dir="auto">
+        {excerpt() && (
+          <pre class={cx(PRE, "mb-3 text-muted-foreground")}>
+            <HighlightedText text={excerpt()!.text} pattern={excerpt()!.pattern} />
+          </pre>
+        )}
+        <pre class={cx(PRE, props.muted ? "text-subtle" : "text-foreground")}>
+          {isJson() ? (
+            renderJsonHighlighted(chunks().head, headPattern(), fieldStart())
+          ) : (
+            <HighlightedText text={chunks().head} pattern={headPattern()} fieldStart={fieldStart()} />
+          )}
+        </pre>
+        <For each={rest()}>
+          {(b) => (
+            <pre class={cx(PRE, "text-foreground [contain-intrinsic-size:auto_2000px] [content-visibility:auto]")}>
+              {escapeBidi(b)}
+            </pre>
+          )}
+        </For>
+        {chunks().rest.length > 0 && exp().state === "collapsed" && (
+          <Btn class={SHOW_ALL} data-testid="show-all-text" onClick={expand}>
+            {t("inspector.showAllText", { size: `≈${bytes(props.text.length)}` })}
+          </Btn>
+        )}
+      </div>
     </div>
   );
 }

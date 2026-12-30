@@ -1,4 +1,6 @@
 import { expect, it } from "vite-plus/test";
+import { browserEn } from "../src/i18n/browser.en.ts";
+import { browserZhCN } from "../src/i18n/browser.zh-CN.ts";
 import { comparisonEn } from "../src/i18n/comparison.en.ts";
 import { comparisonZhCN } from "../src/i18n/comparison.zh-CN.ts";
 import { en } from "../src/i18n/dictionary.en.ts";
@@ -20,7 +22,10 @@ function flat(value: Nested, prefix = ""): Map<string, string> {
 const vars = (s: string) => [...s.matchAll(/\{\{\s*(\w+)\s*\}\}/g)].map((m) => m[1]!).toSorted();
 
 it("uses identical keys and placeholders in en and zh-CN", () => {
-  const [e, c] = [flat({ ...en, comparison: comparisonEn }), flat({ ...zhCN, comparison: comparisonZhCN })];
+  const [e, c] = [
+    flat({ ...en, browser: browserEn, comparison: comparisonEn }),
+    flat({ ...zhCN, browser: browserZhCN, comparison: comparisonZhCN })
+  ];
   expect([...c.keys()].toSorted()).toEqual([...e.keys()].toSorted());
   for (const [k, text] of e) {
     expect({ k, v: vars(c.get(k)!) }).toEqual({ k, v: vars(text) });

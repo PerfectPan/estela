@@ -149,8 +149,8 @@ html[data-theme="light"],
   --kind-reasoning: #9c5eaa;
   --kind-tool: #b0660c;
   --kind-subagent: #009284;
-  /* 8% fill with a 50% ring. */
-  --selection: color-mix(in srgb, var(--kind-request) 8%, transparent);
+  /* Clean white-based ice tint so light-mode selection stays crisp over cream. */
+  --selection: color-mix(in srgb, var(--link) 10%, var(--muted));
   --selection-ring: color-mix(in srgb, var(--kind-request) 50%, transparent);
   --link: #2568ad;
   /* Brand color, as in the light design. */
@@ -210,7 +210,7 @@ html[data-theme="light"],
   --subtle-foreground: var(--estela-host-subtle-fg, #636970);
   --destructive: var(--estela-host-destructive, #c93a32);
   --link: var(--estela-host-link, #2568ad);
-  --selection: var(--estela-host-selection, color-mix(in srgb, var(--kind-request) 8%, transparent));
+  --selection: var(--estela-host-selection, color-mix(in srgb, var(--link) 10%, var(--muted)));
   --selection-ring: var(--estela-host-selection-ring, color-mix(in srgb, var(--kind-request) 50%, transparent));
   --ring: var(--estela-host-ring, var(--selection-ring));
 }
@@ -230,6 +230,17 @@ body {
   /* The design HTML uses the browser default, not Tailwind's 1.5. */
   line-height: normal;
   -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--kind-request) 28%, transparent);
+  color: var(--foreground);
+}
+
+html[data-theme="light"] ::selection,
+:host([data-theme="light"]) ::selection {
+  background: color-mix(in srgb, var(--link) 18%, var(--muted));
+  color: var(--foreground);
 }
 
 /* Section labels are uppercase with tracking in English only; Chinese keeps normal case. */

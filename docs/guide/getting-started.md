@@ -2,13 +2,13 @@
 
 ## Run it
 
-Estela needs Node.js 24 or later and runs on macOS, Linux, and Windows. Run it without installing:
+Estela needs Node.js 24 or later and runs on macOS, Linux, and Windows. Run it without installing (or with `pnpm dlx`, `yarn dlx`, or `bunx`):
 
 ```sh
 npx @rivus/estela
 ```
 
-Or install the `estela` command once:
+Or install the `estela` command once (or globally with `pnpm add -g`, `yarn global add`, or `bun add -g`):
 
 ```sh
 npm install -g @rivus/estela

@@ -2,8 +2,8 @@ import type { JSX } from "solid-js";
 import { ConnectionLost } from "@/components/connection-lost.tsx";
 import { Icon } from "@/components/icon.tsx";
 import { Reload } from "@/components/reload.tsx";
+import { browserText as b } from "@/i18n/browser.ts";
 import { num } from "@/i18n/locale-format.ts";
-import { translate as t } from "@/i18n/locale.ts";
 import { connectionLost } from "@/shell/client.ts";
 
 const S = {
@@ -31,13 +31,13 @@ export function BrowserHeader(props: {
   return (
     <div class="flex flex-col gap-3 border-b border-border px-3 pt-4 pb-3.5 sm:gap-4 sm:px-[18px] sm:pt-[26px] sm:pb-[18px]">
       <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <h1 class="m-0 text-[22px] font-semibold tracking-[-0.02em] sm:text-[26px]">{t("browser.title")}</h1>
+        <h1 class="m-0 text-[22px] font-semibold tracking-[-0.02em] sm:text-[26px]">{b("title")}</h1>
         <span class="text-[13px] text-muted-foreground sm:text-[14px]">
-          {t("browser.onThisMachine", { count: num(props.total) })}
+          {b("onThisMachine", { count: num(props.total) })}
         </span>
         {props.pending > 0 && (
           <span class="text-[12px] text-subtle" data-testid="summarizing">
-            {t("browser.summarizing", { count: num(props.pending) })}
+            {b("summarizing", { count: num(props.pending) })}
           </span>
         )}
       </div>
@@ -61,17 +61,17 @@ export function BrowserHeader(props: {
             onKeyDown={props.onKeyDown}
           />
         </label>
-        <span class={S.sort}>{t("browser.sortLastActive")}</span>
+        <span class={S.sort}>{b("sortLastActive")}</span>
       </div>
       {((props.searching && props.hasVisible) || props.skipped > 0) && (
         <div role="status" class="flex gap-3 text-[12px] text-muted-foreground">
-          {props.searching && props.hasVisible && <span>{t("browser.searching")}</span>}
-          {props.skipped > 0 && <span>{t("browser.searchSkipped", { count: num(props.skipped) })}</span>}
+          {props.searching && props.hasVisible && <span>{b("searching")}</span>}
+          {props.skipped > 0 && <span>{b("searchSkipped", { count: num(props.skipped) })}</span>}
         </div>
       )}
       {!connectionLost() && props.error && (
         <div class="flex items-center gap-3" role="alert">
-          <p class="m-0 text-[13px] text-muted-foreground">{t("browser.connectionError", { reason: props.error })}</p>
+          <p class="m-0 text-[13px] text-muted-foreground">{b("connectionError", { reason: props.error })}</p>
           <Reload />
         </div>
       )}

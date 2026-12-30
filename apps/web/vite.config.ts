@@ -5,6 +5,7 @@ import { defineConfig } from "vite-plus";
 
 const clientRoot = fileURLToPath(new URL("src", import.meta.url));
 const FONTSOURCE_IMPORT = /^\s*@import\s+["']@fontsource\/[^"']+["']\s*;\s*$/gm;
+const EMBED_SOURCE_EXCLUSIONS = '@source not "./browser";\n@source not "./comparison";\n';
 
 /**
  * Embed builds inject no `@font-face` rules or webfont files: the embedded workspace uses the
@@ -17,7 +18,7 @@ function stripEmbedFonts() {
     transform(code: string, id: string) {
       const file = id.split("?", 1)[0]?.replaceAll("\\", "/");
       if (file?.endsWith("/styles.css")) {
-        return code.replace(FONTSOURCE_IMPORT, "");
+        return `${EMBED_SOURCE_EXCLUSIONS}${code.replace(FONTSOURCE_IMPORT, "")}`;
       }
       return undefined;
     }

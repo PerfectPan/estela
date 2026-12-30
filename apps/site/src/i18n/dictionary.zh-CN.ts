@@ -27,6 +27,7 @@ export const zhCN = {
     lead: "代理漏掉一条指令时，打开本机会话日志，选中当次请求，查看哪些消息仍在上下文中、哪些已被压缩移除。",
     copy: "复制命令",
     copyCommandLabel: "复制命令：",
+    packageManagerLabel: "包管理器",
     copied: "已复制",
     copyFailed: "请选中命令后手动复制。",
     demo: "预览示例报告",
@@ -265,6 +266,8 @@ export const zhCN = {
   },
   footer: {
     wake: "Estela 在西班牙语中指船驶过水面留下的航迹。",
+    builtWithPrefix: "本地 CLI 服务与 MCP 宿主基于 ",
+    builtWithSuffix: " 构建。",
     license: "GPL-3.0-only",
     changelog: "版本记录",
     security: "安全政策"

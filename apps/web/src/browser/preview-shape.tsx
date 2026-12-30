@@ -1,7 +1,7 @@
 import type { SessionListRow } from "@rivus/estela-core";
 import { For } from "solid-js";
+import { browserText as b } from "@/i18n/browser.ts";
 import { dash } from "@/i18n/locale-format.ts";
-import { translate as t } from "@/i18n/locale.ts";
 
 const [SHAPE_W, SHAPE_H, SHAPE_BASE, SHAPE_MAX, SHAPE_BAR] = [296, 46, 30, 24, 2];
 
@@ -10,7 +10,7 @@ export function PreviewShape(props: { state: SessionListRow["state"]; shape: rea
   const slot = () => SHAPE_W / Math.max(1, props.shape.length);
   return (
     <div class="flex flex-col gap-2">
-      <span class="section-label text-muted-foreground">{t("browser.shape")}</span>
+      <span class="section-label text-muted-foreground">{b("shape")}</span>
       {props.shape.length > 0 ? (
         <svg
           width={SHAPE_W}
@@ -18,7 +18,7 @@ export function PreviewShape(props: { state: SessionListRow["state"]; shape: rea
           viewBox={`0 0 ${SHAPE_W} ${SHAPE_H}`}
           class="block max-w-full"
           role="img"
-          aria-label={t("browser.shape")}
+          aria-label={b("shape")}
         >
           <For each={props.shape}>
             {(v, i) => {
@@ -40,11 +40,7 @@ export function PreviewShape(props: { state: SessionListRow["state"]; shape: rea
         </svg>
       ) : (
         <p class="m-0 flex h-[46px] items-center text-[12px] text-subtle">
-          {props.state === "pending"
-            ? t("browser.shapePending")
-            : props.state === "failed"
-              ? dash()
-              : t("browser.shapeMissing")}
+          {props.state === "pending" ? b("shapePending") : props.state === "failed" ? dash() : b("shapeMissing")}
         </p>
       )}
     </div>
