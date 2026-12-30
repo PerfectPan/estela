@@ -46,8 +46,8 @@ export function sessionSummary(trace: Trace, traceId: string, ids: TraceIds, r: 
       agentVersion: b.clip(trace.agentVersion, b.FIELD_CHARS, ["agentVersion"], cut, r),
       title: b.clip(title, b.TITLE_CHARS, ["title"], cut, r),
       cwd: b.clip(cwd, b.PATH_CHARS, ["cwd"], cut, r),
-      startedAt: startedAt === undefined ? undefined : b.iso(startedAt),
-      endedAt: endedAt === undefined ? undefined : b.iso(endedAt)
+      startedAt: b.optIso(startedAt),
+      endedAt: b.optIso(endedAt)
     });
     if (lanes.length > keep) {
       cut.push(["lanes"]);

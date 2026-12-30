@@ -1,6 +1,7 @@
 import type { SessionContentHit, SessionListRow } from "@rivus/estela-core";
 import type { JSX } from "solid-js";
 import { createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js";
+import { Btn } from "@/components/btn.tsx";
 import { Icon } from "@/components/icon.tsx";
 import { comparisonText as c } from "@/i18n/comparison.ts";
 import { translate as t } from "@/i18n/locale.ts";
@@ -9,13 +10,18 @@ import { createSessionStore, type PickerCatalog } from "@/shell/session-store.ts
 import { TopBar } from "@/shell/top-bar.tsx";
 import { BrowserHeader } from "./browser-header.tsx";
 import { BrowserRail, type BrowserFlags } from "./browser-rail.tsx";
+import { MobileSessionBar } from "./mobile-session-bar.tsx";
 import { SessionList } from "./session-list.tsx";
 import { SessionPreview } from "./session-preview.tsx";
 
 const [SEARCH_DEBOUNCE_MS, VISIBLE_FIRST, PENDING_POLL_MS, PROJECT_LIMIT] = [160, 40, 3_000, 8];
 const S = {
-  preview: "flex w-[340px] shrink-0 flex-col gap-5 overflow-y-auto border-l border-border bg-secondary p-[22px]",
-  footer: "flex h-10 shrink-0 items-center gap-2.5 border-t border-border px-[18px] text-[12px] text-subtle"
+  preview:
+    "hidden w-[340px] shrink-0 flex-col gap-5 overflow-y-auto border-l border-border bg-secondary p-[22px] xl:flex",
+  footer:
+    "flex h-10 shrink-0 items-center gap-2.5 overflow-hidden border-t border-border px-3 text-[12px] text-subtle sm:px-[18px]",
+  filterBtn:
+    "flex h-10 shrink-0 items-center gap-1.5 rounded-[9px] border border-input bg-background px-2.5 text-[13px] text-muted-foreground hover:bg-accent hover:text-foreground md:hidden"
 } as const;
 
 function topProjects(
@@ -56,19 +62,37 @@ function filterSessionRows(
   );
 }
 
+const pendingOnScreen = (rows: readonly SessionListRow[]) =>
+  rows
+    .slice(0, VISIBLE_FIRST)
+    .filter((r) => r.state === "pending")
+    .map((r) => r.traceId);
+
+const filterToggleBtn = (open: () => boolean, onToggle: () => void) => (
+  <Btn class={S.filterBtn} aria-expanded={open()} aria-controls="browser-rail" onClick={onToggle}>
+    <Icon name="bars" size={14} />
+    <span>{t("browser.filters")}</span>
+  </Btn>
+);
+
 export function SessionBrowser(props: {
   onOpen: (traceId: string, hit: SessionContentHit | undefined) => void;
   problem?: "invalid" | "same";
   previewAction?: (row: SessionListRow, catalog: PickerCatalog) => JSX.Element;
 }) {
   const store = createSessionStore();
-  const [input, setInput] = createSignal("");
-  const [agent, setAgent] = createSignal<string>();
-  const [project, setProject] = createSignal<string>();
+  const [input, setInput, agent, setAgent, project, setProject] = [
+    ...createSignal(""),
+    ...createSignal<string>(),
+    ...createSignal<string>()
+  ];
   const [flags, setFlags] = createSignal<BrowserFlags>({ compaction: false, subagents: false, failed: false });
   const [preferredId, setPreferredId] = createSignal<string>();
-  const [now, setNow] = createSignal(Date.now());
-  const [submitted, setSubmitted] = createSignal(false);
+  const [now, setNow, submitted, setSubmitted, railOpen, setRailOpen] = [
+    ...createSignal(Date.now()),
+    ...createSignal(false),
+    ...createSignal(false)
+  ];
   const [searchBox, listEl] = [elRef<HTMLInputElement>(), elRef<HTMLDivElement>()];
   const searchLabel = () => t(store.contentEnabled() ? "browser.searchContent" : "browser.search");
 
@@ -84,24 +108,14 @@ export function SessionBrowser(props: {
       props.onOpen(row.traceId, store.hits().get(row.traceId));
     }
   }
-  const pendingOnScreen = () =>
-    visible()
-      .slice(0, VISIBLE_FIRST)
-      .filter((r) => r.state === "pending")
-      .map((r) => r.traceId);
+  const prioritize = () => {
+    const first = pendingOnScreen(visible());
+    if (first.length) {
+      store.prioritize(first);
+    }
+  };
 
-  createEffect(
-    on(
-      () => [agent(), project(), flags(), store.matches(), store.loaded()],
-      () => {
-        const first = pendingOnScreen();
-        if (first.length) {
-          store.prioritize(first);
-        }
-      },
-      { defer: true }
-    )
-  );
+  createEffect(on(() => [agent(), project(), flags(), store.matches(), store.loaded()], prioritize, { defer: true }));
 
   function onListKey(e: KeyboardEvent): void {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -157,7 +171,7 @@ export function SessionBrowser(props: {
     const clock = setInterval(() => setNow(Date.now()), 60_000);
     const poll = setInterval(() => {
       if (store.pending() > 0) {
-        store.prioritize(pendingOnScreen());
+        prioritize();
       }
     }, PENDING_POLL_MS);
     onCleanup(() => {
@@ -183,7 +197,14 @@ export function SessionBrowser(props: {
           </a>
         </div>
       )}
-      <div class="flex min-h-0 flex-1">
+      <div class="relative flex min-h-0 flex-1 overflow-x-hidden">
+        {railOpen() && (
+          <div
+            class="absolute inset-0 z-10 bg-background/60 md:hidden"
+            aria-hidden="true"
+            onClick={() => setRailOpen(false)}
+          />
+        )}
         <BrowserRail
           agents={store.agents()}
           agent={agent()}
@@ -193,6 +214,7 @@ export function SessionBrowser(props: {
           onProject={setProject}
           flags={flags()}
           onToggleFlag={(key, checked) => setFlags((prev) => ({ ...prev, [key]: checked }))}
+          open={railOpen()}
         />
         <main class="flex min-w-0 flex-1 flex-col">
           <BrowserHeader
@@ -212,6 +234,7 @@ export function SessionBrowser(props: {
             }}
             onBlur={() => setSubmitted(false)}
             onKeyDown={onSearchKey}
+            filterToggle={filterToggleBtn(railOpen, () => setRailOpen((v) => !v))}
           />
           <SessionList
             ref={listEl.set}
@@ -225,6 +248,14 @@ export function SessionBrowser(props: {
             onOpen={openRow}
             onKeyDown={onListKey}
           />
+          {selectedRow() && (
+            <MobileSessionBar
+              row={selectedRow()!}
+              hasHit={store.hits().has(selectedRow()!.traceId)}
+              onOpen={openRow}
+              action={props.previewAction?.(selectedRow()!, store)}
+            />
+          )}
           <footer class={S.footer}>
             <Icon name="terminal" size={14} />
             <span class="font-mono">npx @rivus/estela</span>

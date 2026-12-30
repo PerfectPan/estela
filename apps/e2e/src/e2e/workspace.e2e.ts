@@ -51,7 +51,7 @@ test.describe("S14, S5, S7: locale, compaction bars, and Model saw", () => {
     await openWorkspace(page, launch, sessions.claudeRising);
     const [root, header] = [page.locator("html"), page.locator("section").first()];
     const promptText = async (kind: string) => {
-      await page.locator("[role=option]").filter({ hasText: kind }).first().click();
+      await page.locator("[role=listitem]").filter({ hasText: kind }).first().click();
       return activePanel(page).getByTestId("inspector-body").innerText();
     };
     await expect(root).toHaveAttribute("lang", "zh-CN");
@@ -150,10 +150,10 @@ test("S6 brush, lane folding, find-in-session, and list-price cost", async ({ pa
     );
     await openWorkspace(page, launch, file);
     const ledger = page.getByTestId("ledger");
-    const sel = ledger.locator("[aria-selected=true]");
+    const sel = ledger.locator("[data-selected=true]");
     await ledger.locator("[data-row-type=subagent]").first().click();
     await page.getByTestId("layout-lanes").click();
-    await expect(page.locator("#ledger-row-e_spawn")).toHaveAttribute("aria-selected", "true");
+    await expect(page.locator('[id="ledger-row-e%3Aspawn"]')).toHaveAttribute("data-selected", "true");
     const main = ledger.locator("[data-row-type=lane]").first();
     await main.click();
     await ledger.focus();
@@ -162,7 +162,7 @@ test("S6 brush, lane folding, find-in-session, and list-price cost", async ({ pa
       ["Space", "false"]
     ] as const) {
       await page.keyboard.press(key);
-      await expect(main).toHaveAttribute("aria-expanded", exp);
+      await expect(main.locator("button").first()).toHaveAttribute("aria-expanded", exp);
     }
     await page.getByTestId("layout-turns").click();
 
@@ -175,12 +175,12 @@ test("S6 brush, lane folding, find-in-session, and list-price cost", async ({ pa
     await search.fill(term.toUpperCase());
     await expect(status).toHaveText("4 matches");
     await search.press("Enter");
-    await expect(sel).toHaveId("ledger-row-e_sub");
+    await expect(sel).toHaveId("ledger-row-e%3Asub");
     await expect(activePanel(page)).toContainText(`<b>${term}</b><U+202E>`);
     await expect(activePanel(page).locator("b")).toHaveCount(0);
     await search.press("Enter");
     await search.press("Enter");
-    await expect(sel).toHaveId("ledger-row-e_call");
+    await expect(sel).toHaveId("ledger-row-e%3Acall");
     await expect(activePanel(page)).toContainText("beyond-cap");
     await search.press("Escape");
     await expect(ledger).toBeFocused();
@@ -193,10 +193,10 @@ test("S6 brush, lane folding, find-in-session, and list-price cost", async ({ pa
     await expect(page.getByTestId("turn-totals").nth(0)).toContainText("$0.05");
     await expect(page.getByTestId("turn-totals").nth(2)).toContainText("cost unavailable");
     for (const [id, text] of [
-      ["e_r1", "cache read $0.006"],
-      ["e_r3", "Cost unavailable: no price for claude-test"]
+      ["e:r1", "cache read $0.006"],
+      ["e:r3", "Cost unavailable: no price for claude-test"]
     ] as const) {
-      await page.locator(`#ledger-row-${id}`).click();
+      await page.locator(`[id="ledger-row-${encodeURIComponent(id)}"]`).click();
       await expect(page.getByTestId("request-cost")).toContainText(text);
     }
     await page.getByTestId("layout-lanes").click();

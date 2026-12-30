@@ -85,7 +85,7 @@ html[data-theme="dark"],
   --input: #2b333b;
   --foreground: #e6e9ec;
   --muted-foreground: #a3acb5;
-  --subtle-foreground: #6d7780;
+  --subtle-foreground: #828c96;
   --destructive: #e5534b;
   --primary: var(--foreground);
   --primary-foreground: var(--background);
@@ -141,7 +141,7 @@ html[data-theme="light"],
   --input: #d9d7d1;
   --foreground: #17191c;
   --muted-foreground: #555b62;
-  --subtle-foreground: #858b92;
+  --subtle-foreground: #636970;
   --destructive: #c93a32;
   /* L 0.58, C 0.13, same hues. */
   --kind-request: #347ec4;
@@ -152,6 +152,7 @@ html[data-theme="light"],
   /* 8% fill with a 50% ring. */
   --selection: color-mix(in srgb, var(--kind-request) 8%, transparent);
   --selection-ring: color-mix(in srgb, var(--kind-request) 50%, transparent);
+  --link: #2568ad;
   /* Brand color, as in the light design. */
   --agent-claude-code: #c15f3c;
   --agent-cline: #2b6fd6;
@@ -189,7 +190,7 @@ html[data-theme="light"],
   --input: var(--estela-host-input, #2b333b);
   --foreground: var(--estela-host-fg, #e6e9ec);
   --muted-foreground: var(--estela-host-muted-fg, #a3acb5);
-  --subtle-foreground: var(--estela-host-subtle-fg, #6d7780);
+  --subtle-foreground: var(--estela-host-subtle-fg, #828c96);
   --destructive: var(--estela-host-destructive, #e5534b);
   --link: var(--estela-host-link, var(--kind-request));
   --selection: var(--estela-host-selection, color-mix(in srgb, var(--kind-request) 10%, transparent));
@@ -206,9 +207,9 @@ html[data-theme="light"],
   --input: var(--estela-host-input, #d9d7d1);
   --foreground: var(--estela-host-fg, #17191c);
   --muted-foreground: var(--estela-host-muted-fg, #555b62);
-  --subtle-foreground: var(--estela-host-subtle-fg, #858b92);
+  --subtle-foreground: var(--estela-host-subtle-fg, #636970);
   --destructive: var(--estela-host-destructive, #c93a32);
-  --link: var(--estela-host-link, var(--kind-request));
+  --link: var(--estela-host-link, #2568ad);
   --selection: var(--estela-host-selection, color-mix(in srgb, var(--kind-request) 8%, transparent));
   --selection-ring: var(--estela-host-selection-ring, color-mix(in srgb, var(--kind-request) 50%, transparent));
   --ring: var(--estela-host-ring, var(--selection-ring));
@@ -287,17 +288,14 @@ body {
 
 /* Timeline brush handles are sliders: a visible focus state for keyboard users. With no range
    selected they are invisible (they would cover the first prompt and the axis) until focused. */
-.brush-handle rect:focus-visible {
+.brush-handle:has(:focus-visible) rect[data-thumb="true"] {
   stroke: var(--foreground);
   stroke-width: 2;
-}
-
-.brush-handle[data-idle="true"] rect {
-  opacity: 0;
-}
-
-.brush-handle[data-idle="true"] rect:focus-visible {
   opacity: 1;
+}
+
+.brush-handle[data-idle="true"] rect[data-thumb="true"] {
+  opacity: 0;
 }
 
 /* Indeterminate loading bar while total file size is unknown (e.g. before load-trace returns or in embedded hosts). */

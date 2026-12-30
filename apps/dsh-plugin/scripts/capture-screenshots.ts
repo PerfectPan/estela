@@ -59,7 +59,7 @@ async function openModelSawAfterCompaction(page: Page): Promise<void> {
       return;
     }
     const top = ledger.getBoundingClientRect().top;
-    const clipped = Array.from(ledger.querySelectorAll("[role=option], [data-row-type]")).find((row) => {
+    const clipped = Array.from(ledger.querySelectorAll("[role=listitem], [data-row-type]")).find((row) => {
       const r = row.getBoundingClientRect();
       return r.top < top - 0.5 && r.bottom > top + 0.5;
     });
@@ -160,7 +160,7 @@ async function main(): Promise<void> {
           .first()
           .click();
         await page.waitForTimeout(250);
-        const failRow = ws('[data-testid="ledger"] [role=option]').filter({
+        const failRow = ws('[data-testid="ledger"] [role=listitem]').filter({
           has: page.locator('[data-testid="failed-tool"]')
         });
         await failRow.first().click();

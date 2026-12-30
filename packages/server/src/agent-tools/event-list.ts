@@ -1,7 +1,7 @@
 import type { TranscriptEventKind } from "@rivus/agent-kit/transcript";
 import type { TraceIds } from "@rivus/estela-core";
 import type { Trace, TraceEvent } from "@rivus/estela-kernel";
-import { compact, mainAgentId, projectRequests, projectTurns, toolCallNames } from "@rivus/estela-kernel";
+import { compact, mainAgentId, pairedToolNames, projectRequests, projectTurns } from "@rivus/estela-kernel";
 import * as b from "./bounds.ts";
 import { requestEventPositions, resolveLane, turnIndexByPosition } from "./trace-reads.ts";
 
@@ -28,17 +28,18 @@ export function listEvents(
   const [mainLane, turnOf, toolNames] = [
     mainAgentId(trace),
     turnIndexByPosition(projectTurns(trace)),
-    toolCallNames(trace)
+    pairedToolNames(trace)
   ];
   const render = ({ ev, pos }: { ev: TraceEvent; pos: number }) => {
     const cut: b.CutPath[] = [];
     const c = (v: string | undefined, key: string, max = b.FIELD_CHARS) => b.clip(v, max, [key], cut, r);
+    const laneId = ev.agentId ?? mainLane;
     const head = {
       id: ids.event(ev.id),
       seq: ev.seq,
       ts: b.iso(ev.ts),
       kind: ev.kind,
-      lane: ids.lane(ev.agentId ?? mainLane)
+      lane: ids.lane(laneId)
     };
     const meta = {
       turn: turnOf[pos],
@@ -57,7 +58,7 @@ export function listEvents(
         case "tool_result":
           return {
             callId: c(ev.payload.callId, "callId"),
-            name: c(toolNames.get(ev.payload.callId), "name"),
+            name: c(toolNames.get(ev), "name"),
             isError: ev.payload.isError || undefined,
             exitCode: ev.payload.exitCode
           };

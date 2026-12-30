@@ -38,7 +38,7 @@ export function createComparisonLoads(ids: () => [string, string], connect: () =
 }
 
 const S = {
-  root: "flex h-full min-h-0 flex-col bg-background text-foreground max-[680px]:[&>header]:gap-1 max-[680px]:[&>header]:px-3 max-[680px]:[&>header_nav]:hidden max-[680px]:[&>header_kbd]:hidden max-[680px]:[&>header_button[aria-keyshortcuts]]:px-2 max-[680px]:[&>header_button[aria-keyshortcuts]_span]:sr-only",
+  root: "flex h-full min-h-0 flex-col bg-background text-foreground",
   grid: "mb-6 grid grid-cols-2 gap-[clamp(22px,3vw,48px)] max-[980px]:grid-cols-1"
 } as const;
 

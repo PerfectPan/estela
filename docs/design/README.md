@@ -44,7 +44,8 @@ Both themes share one layout. Only these values change. The right column maps ea
 | line2 | `#2b333b` | `#d9d7d1` | `--input` |
 | text 1 | `#e6e9ec` | `#17191c` | `--foreground` |
 | text 2 | `#a3acb5` | `#555b62` | `--muted-foreground` |
-| text 3 | `#6d7780` | `#858b92` | new: `--subtle-foreground` |
+| text 3 | `#828c96` | `#636970` | new: `--subtle-foreground` |
+| link | `#4d97de` | `#2568ad` | `--link` |
 | error | `#e5534b` | `#c93a32` | `--destructive` |
 
 Selection is the request hue at 10% (dark) or 8% (light) fill with a 55% / 50% ring.

@@ -1,6 +1,6 @@
 import type { Trace, TraceEvent } from "../schema/index.ts";
 import { mainAgentId, promptStarts, recordUserStart, requestUsage, shadowedIn } from "../trace/lanes.ts";
-import { compact, durationSum, sumDefined } from "../utils.ts";
+import { compact, durationSum, recordedTsBounds, sumDefined } from "../utils.ts";
 import { pairedTokensPerSecond } from "./tokens-per-second.ts";
 
 export type TurnRow = { type: "event"; eventId: string } | { type: "hooks"; eventIds: string[]; count: number };
@@ -41,11 +41,12 @@ export function foldHookRuns(events: readonly TraceEvent[]): TurnRow[] {
 
 function turnOf(index: number, events: TraceEvent[], prompt?: TraceEvent): Turn {
   const reqs = events.filter((e) => e.kind === "request");
+  const { start: startTs, end: endTs } = recordedTsBounds(events);
   return compact({
     index,
     promptEventId: prompt?.id,
-    startTs: events[0]!.ts,
-    endTs: events.at(-1)!.ts,
+    startTs,
+    endTs,
     eventIds: events.map((e) => e.id),
     rows: foldHookRuns(events),
     totals: compact({
@@ -91,6 +92,6 @@ export function hiddenAfterCompaction(trace: Trace, atEventId?: string): Set<str
   if (atEventId === undefined) {
     return shadowedIn(trace.events);
   }
-  const at = trace.events.findIndex((e) => e.id === atEventId);
+  const at = trace.events.findLastIndex((e) => e.id === atEventId);
   return at < 0 ? new Set() : shadowedIn(trace.events.slice(0, at + 1));
 }

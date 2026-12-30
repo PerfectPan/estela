@@ -15,6 +15,7 @@ export function JumpButton(props: {
   state: WorkspaceState;
   event: () => TraceEvent;
   title: () => string;
+  label?: () => string;
   body: () => JSX.Element;
   cls?: string;
 }) {
@@ -23,6 +24,7 @@ export function JumpButton(props: {
     <Btn
       class={fmt.cx(JUMP_CLS, props.cls)}
       title={ok() ? props.title() : t("bottlenecks.noTarget")}
+      aria-label={props.label ? (ok() ? props.label() : t("bottlenecks.noTarget")) : undefined}
       disabled={!ok()}
       onClick={() => props.state.revealEvent(props.event())}
     >

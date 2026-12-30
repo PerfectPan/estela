@@ -295,4 +295,35 @@ describe("SummaryQueue and SessionCatalog", () => {
     expect(cl3.calls.slice(b3)).toEqual([]);
     expect(cl3.loads).toEqual([]);
   });
+
+  it("backfills missing firstPrompt and title from summarized prompts and persists them across rediscovery", async () => {
+    const home = await bag.dir();
+    const root = join(home, "s");
+    await mkdir(root);
+    const file = join(root, "s1.jsonl");
+    await writeFile(file, "x");
+    const longPrompt = `First line\n  second line ${"x".repeat(150)}`;
+    const plat = createNodePlatform({ home, env: {} });
+    const fake = ad(
+      "fake",
+      [root],
+      async function* () {
+        yield { ref: { agent: "fake", path: file }, lastActiveAt: 1000, sizeBytes: 1 };
+      },
+      async (_p, ref) => ok(tx("fake", ref.path, longPrompt))
+    );
+    const first = bag.own(new SessionCatalog({ adapters: { fake }, platform: plat }));
+    await first.whenIdle();
+    const row = (await first.listSessions()).rows[0]!;
+    expect(row.firstPrompt).toBe(longPrompt);
+    expect(row.title).toBe(`First line second line ${"x".repeat(97)}`);
+    expect(row.title?.length).toBe(120);
+    first.close();
+
+    const second = bag.own(new SessionCatalog({ adapters: { fake }, platform: plat }));
+    await second.discovered();
+    const reloaded = (await second.listSessions()).rows[0]!;
+    expect(reloaded.firstPrompt).toBe(longPrompt);
+    expect(reloaded.title).toBe(row.title);
+  });
 });

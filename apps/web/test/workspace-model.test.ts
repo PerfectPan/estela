@@ -291,5 +291,76 @@ describe("workspace model", () => {
       0,
       undefined
     ]);
+
+    // E10: hit-testing selects the bucketed high-token representative instead of lane.bars[0].
+    expect(tm.hitTestBar(bars, 148, true)).toBe("b");
+    expect(tm.hitTestBar(bars, 776, true)).toBe("c");
+    expect(tm.hitTestBar(bars, 500, true)).toBeUndefined();
+
+    // E2: untimed traces (all ts <= 0 or all sentinel ts === 1) mark timed=false and space by order.
+    const untimedEvs = [
+      f.event({ id: "u0", seq: 0, ts: 0, kind: "user", payload: { text: "a" } }),
+      f.event({ id: "u1", seq: 1, ts: 0, kind: "request", payload: { usage: { inputTokens: 10 } } }),
+      f.event({ id: "u2", seq: 2, ts: 0, kind: "tool_call", payload: { callId: "c1", name: "Run" } })
+    ];
+    const untimedTrace: Trace = { ...f.baseTrace, session: { id: "u", startedAt: 0 }, events: untimedEvs };
+    const um = lm.buildLedgerModel(untimedTrace);
+    const ut = tm.timelineData(untimedTrace, um.lanes, um.byId);
+    expect([ut.timed, ut.start, ut.end, ut.main.bars[0]?.ts, ut.main.tools[0]?.ts]).toEqual([false, 0, 2, 1, 2]);
+
+    const sentinelEvs = untimedEvs.map((e) => ({ ...e, ts: 1 }));
+    const smTrace: Trace = { ...f.baseTrace, session: { id: "s" }, events: sentinelEvs };
+    const smModel = lm.buildLedgerModel(smTrace);
+    const st = tm.timelineData(smTrace, smModel.lanes, smModel.byId);
+    expect([st.timed, st.start, st.end, st.main.bars[0]?.ts, st.main.tools[0]?.ts]).toEqual([false, 0, 2, 1, 2]);
+
+    // E15: aggregate turn/session requests are excluded when request-granularity bars exist.
+    const mixedEvs = [
+      f.event({
+        id: "req1",
+        ts: 1000,
+        kind: "request",
+        payload: { granularity: "request", usage: { inputTokens: 205_000 } }
+      }),
+      f.event({
+        id: "agg1",
+        ts: 2000,
+        kind: "request",
+        payload: { granularity: "turn", usage: { inputTokens: 25_000_000 } }
+      })
+    ];
+    const mixedTrace: Trace = { ...f.baseTrace, events: mixedEvs };
+    const mm = lm.buildLedgerModel(mixedTrace);
+    const mt = tm.timelineData(mixedTrace, mm.lanes, mm.byId);
+    expect([mt.timed, mt.top, mt.main.bars.map((b) => b.id)]).toEqual([true, 205_000, ["req1"]]);
+
+    const onlyAggEvs = [
+      f.event({
+        id: "aggOnly",
+        ts: 2000,
+        kind: "request",
+        payload: { granularity: "turn", usage: { inputTokens: 25_000_000 } }
+      })
+    ];
+    const onlyAggTrace: Trace = { ...f.baseTrace, events: onlyAggEvs };
+    const am = lm.buildLedgerModel(onlyAggTrace);
+    const at = tm.timelineData(onlyAggTrace, am.lanes, am.byId);
+    expect([at.top, at.main.bars.map((b) => b.id)]).toEqual([25_000_000, ["aggOnly"]]);
+
+    // Mixed [0, realTs] keeps the timeline timed while dropping unrecorded ts <= 0 bars and markers.
+    const partialTimedEvs = [
+      f.event({ id: "u0", ts: 0, kind: "user", payload: { text: "early" } }),
+      f.event({ id: "r0", ts: 0, kind: "request", payload: { usage: { inputTokens: 100 } } }),
+      f.event({ id: "r1", ts: 1_798_546_797_000, kind: "request", payload: { usage: { inputTokens: 200 } } })
+    ];
+    const ptTrace: Trace = { ...f.baseTrace, session: { id: "s" }, events: partialTimedEvs };
+    const ptm = lm.buildLedgerModel(ptTrace);
+    const pt = tm.timelineData(ptTrace, ptm.lanes, ptm.byId);
+    expect([pt.timed, pt.start, pt.main.bars.map((b) => b.id), pt.main.prompts.map((p) => p.id)]).toEqual([
+      true,
+      1_798_546_797_000,
+      ["r1"],
+      []
+    ]);
   });
 });

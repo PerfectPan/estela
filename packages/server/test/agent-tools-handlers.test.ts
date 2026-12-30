@@ -303,4 +303,74 @@ describe("agent-tools unit suite", () => {
     expect("turns" in mt && mt.nextOffset === mt.turns.length && mt.nextOffset! < 180).toBe(true);
     expect(jsonChars(mt)).toBeLessThanOrEqual(RESULT_CHARS);
   });
+
+  it("scopes tool_result names by lane in listEvents and omits non-positive optional session bounds", async () => {
+    const trace = traceOf(
+      [
+        ev("tool_call", "c1", 0, { callId: "shared", name: "MainTool" }, { agentId: "main" }),
+        ev("tool_call", "c2", 1, { callId: "shared", name: "SubTool" }, { agentId: "sub" }),
+        ev("tool_result", "r1", 2, { callId: "shared", output: "ok" }, { agentId: "main" }),
+        ev("tool_result", "r2", 3, { callId: "shared", output: "ok" }, { agentId: "sub" })
+      ],
+      {
+        agents: [{ id: "main" }, { id: "sub", parentId: "main" }],
+        session: { id: "s1", startedAt: 0, endedAt: Number.NaN }
+      }
+    );
+    const ids = openIds(trace);
+    const listed = listEvents(trace, "t1", ids, { kind: "tool_result" }, plain);
+    expect(listed.events.map((e) => ("name" in e ? e.name : undefined))).toEqual(["MainTool", "SubTool"]);
+
+    const summary = sessionSummary(trace, "t1", ids, plain);
+    expect(summary.startedAt).toBeUndefined();
+    expect(summary.endedAt).toBeUndefined();
+
+    const ts = Date.UTC(2026, 10, 5);
+    const src: SessionSource = {
+      listSessions: async () => ({
+        agents: [{ id: "claude-code", displayName: "Claude", count: 1 }],
+        rows: [
+          {
+            traceId: "tr1",
+            agent: "claude-code",
+            state: "ready",
+            startedAt: 0,
+            lastActiveAt: ts,
+            sizeBytes: 10
+          }
+        ],
+        complete: true,
+        content: { status: "disabled" },
+        pricesVersion: "p1",
+        pending: 0,
+        revision: 1
+      })
+    };
+    const page = await listSessionPage(src, { until: "2026-11-04T00:00:00Z" }, plain);
+    expect(page.sessions).toHaveLength(0);
+    const all = await listSessionPage(src, {}, plain);
+    expect(all.sessions[0]?.startedAt).toBeUndefined();
+
+    // E7: same-lane sequential callId reuse keeps each tool_result paired with its own call name.
+    const reused = traceOf([
+      ev("tool_call", "tc1", 0, { callId: "x", name: "read" }),
+      ev("tool_result", "tr1", 1, { callId: "x", output: "err", isError: true }),
+      ev("tool_call", "tc2", 2, { callId: "x", name: "write" }),
+      ev("tool_result", "tr2", 3, { callId: "x", output: "ok" })
+    ]);
+    const resNames = listEvents(reused, "t1", openIds(reused), { kind: "tool_result" }, plain).events.map(
+      (e) => "name" in e && e.name
+    );
+    expect(resNames).toEqual(["read", "write"]);
+    const overlap = traceOf([
+      ev("tool_call", "tc1", 0, { callId: "x", name: "read" }),
+      ev("tool_call", "tc2", 1, { callId: "x", name: "write" }),
+      ev("tool_result", "tr1", 2, { callId: "x", output: "err", isError: true }),
+      ev("tool_result", "tr2", 3, { callId: "x", output: "ok" })
+    ]);
+    const overlapNames = listEvents(overlap, "t1", openIds(overlap), { kind: "tool_result" }, plain).events.map((e) =>
+      "name" in e ? e.name : undefined
+    );
+    expect(overlapNames).toEqual([undefined, undefined]);
+  });
 });

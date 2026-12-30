@@ -60,10 +60,10 @@ describe("translateDimTimeline", () => {
       endedAt: 1798284810748
     });
     expect(trace.capabilities).toEqual(["requests", "usage", "durations", "reasoning", "systemPrompt", "toolSchemas"]);
-    expect(trace.events.map((e) => e.kind)).toEqual(["user", "system", "reasoning", "assistant", "request"]);
+    expect(trace.events.map((e) => e.kind)).toEqual(["user", "system", "request", "reasoning", "assistant"]);
     expect(trace.events.map((e) => e.seq)).toEqual([1, 2, 3, 4, 5]);
 
-    const [user, snap, reasoning, assistant, request] = trace.events;
+    const [user, snap, request, reasoning, assistant] = trace.events;
     expect(user?.kind === "user" && user.payload.text).toBe("Say hello");
     expect(snap?.kind === "system" && snap.payload.systemPrompt).toBe("You are DimAgent.");
     expect(reasoning?.kind === "reasoning" && reasoning.payload.text).toBe("Thinking about greeting...");
@@ -97,6 +97,12 @@ describe("translateDimTimeline", () => {
         name: "tools",
         status: "present",
         recordedBy: snap!.id
+      });
+      const currentTurn = seen.slots.find((s) => s.name === "currentTurn");
+      expect(currentTurn).toEqual({
+        name: "currentTurn",
+        status: "present",
+        eventIds: [user!.id]
       });
     }
     expect(rawById.get(user!.id)).toMatchObject({ sequence: 18, create_at: 1798284810700 });
@@ -189,11 +195,11 @@ describe("translateDimTimeline", () => {
     expect(trace.events.map((e) => e.kind)).toEqual([
       "user",
       "system",
-      "tool_call",
-      "tool_call",
-      "tool_result",
-      "tool_result",
       "request",
+      "tool_call",
+      "tool_call",
+      "tool_result",
+      "tool_result",
       "compaction",
       "request"
     ]);
@@ -352,5 +358,23 @@ describe("toJsonSafe", () => {
     expect(() => toParsedJson(new Map([["a", 1]]))).toThrow(TypeError);
     expect(() => toParsedJson([1, Symbol("x")])).toThrow(TypeError);
     expect(() => toParsedJson(() => 1)).toThrow(TypeError);
+  });
+
+  it("reorders 150k+ events without call stack overflow", () => {
+    const events: DimBranchEvent[] = [];
+    for (let i = 0; i < 150_000; i++) {
+      events.push(ev(`u${i}`, i + 1, "input/message", { user: { content: "hi" } }, 100 + i));
+    }
+    events.push(
+      ev("out", 150_001, "step/text", { request_id: "big", delta: "reply" }, 200_000),
+      ev("call", 150_002, "model/call", { request_id: "big", request: { modelId: "m1" } }, 200_001),
+      ev("end", 150_003, "step/model-output-end", { request_id: "big", finish_reason: "end_turn" }, 200_002)
+    );
+    const { trace } = translateDimTimeline(events, { sessionId: "s-big" });
+    const reqIdx = trace.events.findIndex((e) => e.kind === "request");
+    const outIdx = trace.events.findIndex((e) => e.kind === "assistant");
+    expect(reqIdx).toBeGreaterThan(-1);
+    expect(outIdx).toBe(reqIdx + 1);
+    expect(trace.events.at(-1)?.seq).toBe(trace.events.length);
   });
 });

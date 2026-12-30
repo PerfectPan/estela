@@ -1,7 +1,7 @@
 import type { EventOf, Trace } from "../schema/index.ts";
 import type { TraceCost } from "../cost/price-trace.ts";
 import * as z from "zod/mini";
-import { utf8Bytes } from "../utils.ts";
+import { isRecordedTs, utf8Bytes } from "../utils.ts";
 import { isWholeRequest, usableDurationMs } from "./tokens-per-second.ts";
 import { pairToolResults } from "./tool-results.ts";
 
@@ -48,7 +48,7 @@ function recordPair(tool: ToolAcc, call: Call, result: Result): void {
   }
   // Why: a kit reader can carry the previous timestamp forward; equal times do not prove a 0 ms run.
   const ms = result.ts - call.ts;
-  if (call.ts > 0 && ms > 0 && Number.isFinite(new Date(result.ts).getTime())) {
+  if (isRecordedTs(call.ts) && isRecordedTs(result.ts) && ms > 0) {
     const t = (tool.timing ??= { count: 0, totalMs: 0, averageMs: 0, maxMs: ms, slowest: call });
     t.count += 1;
     t.totalMs += ms;

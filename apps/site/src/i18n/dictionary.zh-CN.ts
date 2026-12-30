@@ -23,11 +23,12 @@ export const zhCN = {
   },
   hero: {
     eyebrow: "本地会话检查器",
-    titleLead: "每次请求的上下文，",
+    titleLead: "每次请求的模型所见，",
     titleTail: "从本机日志重建。",
     lead: "覆盖 18 种代理的请求时间线、事件列表、Token 用量、目录价费用与单次请求上下文重建。",
     copy: "复制命令",
     copied: "已复制",
+    copyFailed: "复制失败，请手动复制。",
     demo: "在线演示",
     source: "GitHub",
     facts: ["Node.js 24+", "仅绑定 localhost", "只读日志", "GPL-3.0-only"],
@@ -47,12 +48,12 @@ export const zhCN = {
       {
         id: "saw",
         title: "上下文重建",
-        body: "任意请求的系统提示词、工具定义、可见消息与被压缩隐藏的事件。日志未记录的槽位保持 unavailable，不做估算。"
+        body: "任意请求的系统提示词、工具定义、可见消息与被压缩隐藏的事件。日志未记录的槽位保持不可用，不做估算。"
       },
       {
         id: "search",
         title: "会话浏览器与检索",
-        body: "按最近活跃排序的本机会话列表，支持按代理、项目与标记筛选，以及跨标题、提示词、回复、推理与工具结果的全文搜索。"
+        body: "按最近活动排序的本机会话列表，支持按代理、项目与标记筛选，以及跨标题、提示词、回复、推理与工具结果的全文搜索。"
       },
       {
         id: "find",
@@ -91,7 +92,7 @@ export const zhCN = {
       tools: "工具定义",
       messages: "可见消息",
       removed: "压缩隐藏",
-      unavailable: "unavailable",
+      unavailable: "不可用",
       toolCount: "24 个工具",
       eventCount: "18 条事件",
       hiddenCount: "34 条事件",
@@ -100,8 +101,8 @@ export const zhCN = {
       failed: "失败的工具调用",
       main: "主代理",
       subagent: "子代理",
-      searchQuery: "page size",
-      searchHits: ["Set the page size to 50", "Read page size from the request"],
+      searchQuery: "分页大小",
+      searchHits: ["把分页大小改为 50", "从请求中读取分页大小"],
       openEvent: "打开事件",
       findProgress: "3 / 42",
       toolCalls: "工具调用",
@@ -127,14 +128,14 @@ export const zhCN = {
     title: "32 秒工作区演示",
     lead: "基于示例会话展示会话检索、压缩边界、模型所见、目录价费用、工具瓶颈与会话对比。",
     label: "Estela 演示视频：会话检索、压缩边界、模型所见、目录价费用、工具瓶颈与会话对比",
-    meta: "1920 × 1080 · 60 fps · 含音频"
+    meta: "1920 × 1080 · 60 fps · 含音频 · 英文深色界面演示"
   },
   demo: {
     eyebrow: "在线演示",
     title: "静态报告预览",
-    lead: "由内置示例 trace 生成的单文件脱敏 index.html，无需服务端即可离线打开。",
+    lead: "由内置示例会话生成的单文件脱敏 index.html，无需服务端即可离线打开。",
     open: "新标签页打开",
-    frame: "内置示例 trace 的 Estela 报告",
+    frame: "内置示例会话的 Estela 报告",
     small: "桌面端工作区预览。请在更宽的屏幕上查看或在新标签页打开。"
   },
   commands: {
@@ -142,11 +143,11 @@ export const zhCN = {
     title: "常用命令",
     lead: "在 localhost:7392 启动本地服务并自动索引会话，同时提供终端选择、静态报告导出与 stdio MCP。",
     rows: [
-      { command: "npx @rivus/estela", what: "本地会话浏览器。" },
+      { command: "npx @rivus/estela", what: "打开本地会话浏览器。" },
       { command: "npx @rivus/estela <path>", what: "打开指定路径的会话工作区。" },
-      { command: "npx @rivus/estela --pick", what: "终端会话选择器。" },
+      { command: "npx @rivus/estela --pick", what: "打开终端会话选择器。" },
       { command: "npx @rivus/estela build <path>", what: "生成单文件脱敏 index.html 报告。" },
-      { command: "npx @rivus/estela mcp", what: "提供十个只读工具的 stdio MCP 服务。" }
+      { command: "npx @rivus/estela mcp", what: "启动提供十个只读工具的 stdio MCP 服务。" }
     ]
   },
   elsewhere: {
@@ -186,10 +187,10 @@ export const zhCN = {
     title: "本地处理与明确边界",
     items: [
       { title: "仅限本地", body: "解析与渲染全部在本机完成。开发服务默认绑定 localhost，不发送任何遥测数据。" },
-      { title: "只读访问", body: "从不修改会话日志文件。浏览器 URL 仅携带不透明 trace id，不暴露文件系统路径。" },
+      { title: "只读访问", body: "从不修改会话日志文件。浏览器 URL 仅携带不透明会话 ID，不暴露文件系统路径。" },
       {
         title: "规则脱敏",
-        body: "主目录替换为 ~，固定格式的 Token 与 PASSWORD= 等带名凭据替换为占位符；未识别密钥保持原样。"
+        body: "主目录显示为 ~，已知格式的 API 密钥和令牌、私钥块以及 PASSWORD= 这类带名称凭据的值会被替换；未识别的机密仍会保留。"
       },
       {
         title: "报告始终脱敏",
@@ -197,7 +198,7 @@ export const zhCN = {
       },
       {
         title: "可清除索引",
-        body: "权限 0600 的索引按原样缓存标题、路径、指标与提示词，并为每个会话缓存最多 32 KiB 脱敏正文。可用 --no-content-index 或 --no-index 跳过。"
+        body: "仅当前用户可读写的本地索引（权限 0600）按原样缓存标题、路径、指标与提示词，并为每个会话缓存最多 32 KiB 脱敏正文。可用 --no-content-index 或 --no-index 跳过。"
       }
     ]
   },

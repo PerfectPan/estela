@@ -24,7 +24,12 @@ export function SiteFooter({ t }: { t: Dictionary }) {
         </div>
         <nav aria-label={t.nav.footer} className="flex flex-wrap gap-x-5 gap-y-2 text-[14px] text-muted-foreground">
           {links.map(([href, label]) => (
-            <a key={label} href={href} rel="noopener" className="transition-colors hover:text-foreground">
+            <a
+              key={label}
+              href={href}
+              rel="noopener"
+              className="inline-flex min-h-6 items-center py-1 transition-colors hover:text-foreground"
+            >
               {label}
             </a>
           ))}

@@ -48,7 +48,7 @@ test("live follow: append deltas, compaction reset, Pause/Resume, auto-tail, fin
   const [toggle, ledger] = [page.getByTestId("follow-toggle"), page.getByTestId("ledger")];
   await expect(toggle).toHaveAttribute("data-state", "live");
   await expect.poll(() => readTurns(page)).toBe("16");
-  await page.locator("#ledger-row-e_live-u-1").click();
+  await page.locator('[id="ledger-row-e%3Alive-u-1"]').click();
   const modelTab = page.getByRole("tab", { name: "Model saw" });
   await modelTab.click();
   const scrollTo = (bottom: boolean) =>
@@ -119,7 +119,7 @@ test("live follow: append deltas, compaction reset, Pause/Resume, auto-tail, fin
   await expect(row).toBeVisible({ timeout: 10_000 });
   const header = panel.getByRole("columnheader", { name: "Failed" });
   await header.getByRole("button").click();
-  const first = row.getByRole("button", { name: "Check" });
+  const first = row.getByRole("button", { name: "Check", exact: true });
   await first.focus();
   const resBlock = [{ type: "tool_result", tool_use_id: "check", is_error: true, content: "broke" }];
   await append(claudeUser("tool-result", resBlock, { ...base, timestamp: "2026-01-01T00:02:00.125Z" }));

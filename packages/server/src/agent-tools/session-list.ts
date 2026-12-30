@@ -1,6 +1,6 @@
 import type { ListSessionsResult, SessionListRow } from "@rivus/estela-core";
 import type * as z from "zod/mini";
-import { compact } from "@rivus/estela-kernel";
+import { compact, isRecordedTs } from "@rivus/estela-kernel";
 import { pick } from "es-toolkit/object";
 import type { SessionQuery } from "../catalog/rows.ts";
 import type { listSessionsInput } from "./inputs.ts";
@@ -32,7 +32,7 @@ function verdict(row: SessionListRow, f: SessionFilters): Verdict {
     (f.agent !== undefined && row.agent !== f.agent) ||
     (f.project !== undefined && !(row.project ?? "").toLowerCase().includes(f.project.toLowerCase())) ||
     (f.since !== undefined && row.lastActiveAt < Date.parse(f.since)) ||
-    (f.until !== undefined && (row.startedAt ?? row.lastActiveAt) > Date.parse(f.until))
+    (f.until !== undefined && (isRecordedTs(row.startedAt) ? row.startedAt : row.lastActiveAt) > Date.parse(f.until))
   ) {
     return "no";
   }
@@ -89,7 +89,7 @@ export async function listSessionPage(
       title: c(row.title, b.TITLE_CHARS, ["title"]),
       project: c(row.project, b.TITLE_CHARS, ["project"]),
       cwd: c(row.cwd, b.PATH_CHARS, ["cwd"]),
-      startedAt: row.startedAt === undefined ? undefined : b.iso(row.startedAt),
+      startedAt: b.optIso(row.startedAt),
       lastActiveAt: b.iso(row.lastActiveAt),
       sizeBytes: row.sizeBytes,
       firstPrompt: c(row.firstPrompt, b.PROMPT_CHARS, ["firstPrompt"]),

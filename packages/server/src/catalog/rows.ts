@@ -12,11 +12,11 @@ import type { IndexCost, IndexHead, IndexRow, StoredSummary } from "../index/ind
 import type { ShellPlatform } from "../sessions/load.ts";
 import type { Redactor } from "../sessions/redaction.ts";
 import { summarizeSession } from "@rivus/agent-kit/transcript";
-import { compact, priceRequestUsage, snapshotPricing, summaryOf } from "@rivus/estela-kernel";
+import { compact, cutUtf16, priceRequestUsage, snapshotPricing, summaryOf } from "@rivus/estela-kernel";
 import { PROMPT_CHARS, PROMPT_LIMIT } from "../index/index.ts";
 import { adapterDisplayName, keepsSessionsInDatabase, sessionProviders } from "../sessions/adapters.ts";
 import { errnoCode, errorMessage, listError, loadFailure } from "../sessions/read-failure.ts";
-import { projectName, sessionTargetLabel, toKitPath, traceIdOf } from "../sessions/target.ts";
+import { oneLine, projectName, sessionTargetLabel, toKitPath, traceIdOf } from "../sessions/target.ts";
 
 type LiveRowBase = {
   traceId: string;
@@ -59,6 +59,7 @@ export type AgentProgress =
   | { done: true; name: string; read: number; total?: number; checked?: string; unreadable?: string };
 
 const LIST_PROMPT_CHARS = 400;
+const FALLBACK_TITLE_CHARS = 120;
 const STAT_BATCH = 64;
 const pad = (v: number): string => String(v).padStart(2, "0");
 const same = (t: string): string => t;
@@ -239,6 +240,34 @@ export const indexHeadOf = (row: LiveRow): IndexHead =>
 
 export const sameRow = (a: LiveRow, b: LiveRow): boolean =>
   JSON.stringify(publicRow(a, same)) === JSON.stringify(publicRow(b, same));
+
+export function withPromptFallback(row: LiveRow, prompts: readonly string[]): LiveRow {
+  const hasPrompt = Boolean(row.firstPrompt?.trim());
+  const hasTitle = Boolean(row.title?.trim());
+  if (hasPrompt && hasTitle) {
+    return row;
+  }
+  const prompt = prompts.find((p) => p.trim().length > 0) ?? (hasPrompt ? row.firstPrompt : undefined);
+  if (!prompt) {
+    return row;
+  }
+  const firstPrompt = hasPrompt ? row.firstPrompt : prompt;
+  const title = hasTitle ? row.title : cutUtf16(oneLine(prompt), FALLBACK_TITLE_CHARS) || undefined;
+  return { ...row, ...compact({ firstPrompt, title }) };
+}
+
+export function carryRowFallback(row: LiveRow, old: LiveRow | undefined): LiveRow {
+  if (!old || old.size !== row.size || old.mtimeMs !== row.mtimeMs) {
+    return row;
+  }
+  return {
+    ...row,
+    ...compact({
+      title: row.title?.trim() ? row.title : old.title,
+      firstPrompt: row.firstPrompt?.trim() ? row.firstPrompt : old.firstPrompt
+    })
+  };
+}
 
 export const agentState = (adapter: SessionAdapter): AgentState => ({
   adapter,

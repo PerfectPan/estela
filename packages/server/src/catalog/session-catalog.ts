@@ -34,7 +34,7 @@ const HOST_ERA_OFFSET = 1;
  * Bump this whenever what the index stores for a session changes without a change to the kit's
  * SESSION_SUMMARY_VERSION, so cached rows are recomputed.
  */
-const INDEX_CONTENT_REVISION = 3;
+const INDEX_CONTENT_REVISION = 4;
 const INDEX_SUMMARY_VERSION = SESSION_SUMMARY_VERSION + HOST_ERA_OFFSET + INDEX_CONTENT_REVISION;
 
 export type CatalogOptions = {
@@ -253,7 +253,7 @@ export class SessionCatalog {
           : old?.state === "ready" && old.size === row.size && old.mtimeMs === row.mtimeMs
             ? old.summary
             : r.currentSummary(this.readIndex((index) => index.get(row.traceId, row.size, row.mtimeMs), undefined));
-      const current: r.LiveRow = summary ? { ...row, state: "ready", summary } : row;
+      const current: r.LiveRow = summary ? { ...r.carryRowFallback(row, old), state: "ready", summary } : row;
       if (current.state === "pending") {
         pending.push(current);
       }
@@ -284,7 +284,12 @@ export class SessionCatalog {
       return;
     }
     const updated: r.LiveRow = result.ok
-      ? { ...row, state: "ready", summary: result.summary, revision: ++this.revision }
+      ? {
+          ...r.withPromptFallback(row, result.prompts),
+          state: "ready",
+          summary: result.summary,
+          revision: ++this.revision
+        }
       : { ...row, state: "failed", error: result.error, revision: ++this.revision };
     if (result.ok) {
       this.finished.push({ ...r.indexHeadOf(updated), summary: result.summary, prompts: result.prompts });

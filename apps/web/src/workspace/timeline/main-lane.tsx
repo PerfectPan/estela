@@ -4,7 +4,7 @@ import { formatTokens } from "@/lib/format.ts";
 import * as tm from "../model/timeline-model.ts";
 import { failedMarks, L, MONO, ringEntries, ringProps, SANS } from "./mark-shared.tsx";
 
-const MAIN_GAP = 3.5;
+const MAIN_GAP = tm.MAIN_GAP;
 const mainBarH = (tokens: number, top: number) => (top > 0 ? Math.max(1, (tokens / top) * L.barMax) : 0);
 
 export function MainLane(p: { draw: tm.LaneDraw; scale: tm.TimeScale; top: number; sel?: string; cmp?: string }) {

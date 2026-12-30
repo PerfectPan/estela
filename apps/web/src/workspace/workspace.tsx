@@ -3,7 +3,7 @@ import type { JSX } from "solid-js";
 import { Match, onCleanup, onMount, Switch } from "solid-js";
 import { ConnectionLost } from "@/components/connection-lost.tsx";
 import { locale } from "@/i18n/locale.ts";
-import { escapeBidi } from "@/lib/event-text.ts";
+import { escapeBidi, unwrapDisplayPrompt } from "@/lib/event-text.ts";
 import * as fmt from "@/lib/format.ts";
 import { ErrorPanel } from "./error-panel.tsx";
 import { LoadingPanel } from "./loading-panel.tsx";
@@ -110,7 +110,9 @@ export function Workspace(props: WorkspaceProps) {
   };
   const crumbs = () => {
     const s = ready()?.trace.session;
-    return [s?.cwd?.split("/").filter(Boolean).pop(), s?.title].filter((x): x is string => Boolean(x)).map(escapeBidi);
+    return [s?.cwd?.split("/").filter(Boolean).pop(), s?.title && unwrapDisplayPrompt(s.title)]
+      .filter((x): x is string => Boolean(x))
+      .map(escapeBidi);
   };
   const cls = fmt.cx(
     "flex h-full min-h-0 flex-col bg-background text-foreground",

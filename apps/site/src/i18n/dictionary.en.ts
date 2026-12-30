@@ -28,6 +28,7 @@ export const en = {
     lead: "Request timeline, event ledger, token counts, list cost, and per-request context reconstruction across 18 coding agents.",
     copy: "Copy command",
     copied: "Copied",
+    copyFailed: "Could not copy command. Copy it manually.",
     demo: "Live demo",
     source: "GitHub",
     facts: ["Node.js 24+", "localhost only", "Read-only logs", "GPL-3.0-only"],
@@ -129,14 +130,14 @@ export const en = {
     lead: "Session search, compaction boundaries, Model saw, list cost, tool bottlenecks, and run comparison on sample sessions.",
     label:
       "Estela walkthrough video: search, compaction, Model saw, list cost, tool bottlenecks, and session comparison",
-    meta: "1920 × 1080 · 60 fps · audio"
+    meta: "1920 × 1080 · 60 fps · audio · dark UI"
   },
   demo: {
     eyebrow: "Live demo",
     title: "Static report preview",
-    lead: "Redacted single-file index.html generated from the bundled demo trace. Opens offline with no server.",
+    lead: "Redacted single-file index.html generated from the bundled demo session. Opens offline with no server.",
     open: "Open in new tab",
-    frame: "Estela report of the bundled demo trace",
+    frame: "Estela report of the bundled demo session",
     small: "Desktop workspace preview. Open on a wider screen or in a new tab."
   },
   commands: {
@@ -144,11 +145,11 @@ export const en = {
     title: "Commands",
     lead: "Local server on localhost:7392 with automatic session indexing, terminal picker, static report export, and stdio MCP.",
     rows: [
-      { command: "npx @rivus/estela", what: "Local session browser." },
-      { command: "npx @rivus/estela <path>", what: "Workspace for one session path." },
-      { command: "npx @rivus/estela --pick", what: "Terminal session picker." },
-      { command: "npx @rivus/estela build <path>", what: "Self-contained redacted index.html report." },
-      { command: "npx @rivus/estela mcp", what: "Stdio MCP server with ten read-only tools." }
+      { command: "npx @rivus/estela", what: "Browse local sessions." },
+      { command: "npx @rivus/estela <path>", what: "Open one session path." },
+      { command: "npx @rivus/estela --pick", what: "Pick a session in the terminal." },
+      { command: "npx @rivus/estela build <path>", what: "Build a single-file redacted index.html report." },
+      { command: "npx @rivus/estela mcp", what: "Start the stdio MCP server with ten read-only tools." }
     ]
   },
   elsewhere: {
@@ -193,11 +194,11 @@ export const en = {
       },
       {
         title: "Read-only access",
-        body: "Session logs are never modified. Browser URLs use opaque trace ids instead of filesystem paths."
+        body: "Session logs are never modified. Browser URLs use opaque session ids instead of filesystem paths."
       },
       {
         title: "Pattern redaction",
-        body: "Home directories become ~, and known token formats plus labelled credentials (such as PASSWORD=) become placeholders. Unrecognized secrets remain."
+        body: "Home directory becomes ~, and known API key/token formats, private-key blocks, and labelled credential values such as PASSWORD= are replaced; unrecognized secrets remain."
       },
       {
         title: "Redacted reports",
@@ -205,7 +206,7 @@ export const en = {
       },
       {
         title: "Disposable cache",
-        body: "The 0600 index stores titles, paths, metrics, and prompts unredacted, plus up to 32 KiB of redacted event text per session. Skip with --no-content-index or --no-index."
+        body: "The owner-only local index (mode 0600) stores titles, paths, metrics, and prompts unredacted, plus up to 32 KiB of redacted event text per session. Skip with --no-content-index or --no-index."
       }
     ]
   },

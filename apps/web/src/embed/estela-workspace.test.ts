@@ -69,7 +69,7 @@ describe("embed stylesheet and <estela-workspace>", () => {
     );
     expect([document.documentElement.dataset.theme, document.documentElement.lang]).toEqual(["host", "fr"]);
 
-    const ledger = s1.querySelector<HTMLElement>("[role=listbox]")!;
+    const ledger = s1.querySelector<HTMLElement>("[role=list]")!;
     ledger.focus();
     expect(press(ledger, "/", { ctrlKey: true })).toBe(false);
     expect([press(ledger, "/", { isComposing: true }), press(ledger, "f", { metaKey: true })]).toEqual([false, false]);

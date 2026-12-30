@@ -19,7 +19,14 @@ export interface LaneDraw {
   to?: number;
   spawn?: Mark;
 }
-export type TimelineData = { main: LaneDraw; subs: LaneDraw[]; start: number; end: number; top: number };
+export type TimelineData = {
+  main: LaneDraw;
+  subs: LaneDraw[];
+  start: number;
+  end: number;
+  top: number;
+  timed: boolean;
+};
 export type LabelBox = { x: number; width: number; flipped: boolean };
 export type LabelSlot =
   | { kind: "boxed"; box: LabelBox; more: number }
@@ -32,6 +39,9 @@ export const LAYOUT = {
   toolY: 77, promptY: 90, failedY: 83, firstLane: 104, laneStep: 26, maxSubLanes: 6, handleY: 90,
 } as const;
 export const COMPACTION_PAD = 8;
+export const MAIN_GAP = 3.5;
+export const SUB_GAP = 5;
+export const subBarW = (bar: Bar) => Math.min(7, 3 + bar.count);
 /** @internal */
 export const LABEL_ROW = { y: 4, height: 18 } as const;
 
@@ -148,24 +158,55 @@ export function barHolding(
   return undefined;
 }
 
-function initLaneDraw(lane: TimelineLane, byId: ReadonlyMap<string, TraceEvent>): LaneDraw {
+export function hitTestBar(bars: readonly Bar[], x: number, isMain: boolean, maxGap = 4): string | undefined {
+  let best: { id: string; edge: number; center: number } | undefined;
+  for (const bar of bars) {
+    const [left, right] = isMain ? [bar.x - 1.5, bar.x + 1.5] : [bar.x, bar.x + subBarW(bar)];
+    const edge = x < left ? left - x : x > right ? x - right : 0;
+    const center = Math.abs((left + right) / 2 - x);
+    if (edge <= maxGap && (!best || edge < best.edge || (edge === best.edge && center < best.center))) {
+      best = { id: bar.id, edge, center };
+    }
+  }
+  return best?.id;
+}
+
+function initLaneDraw(
+  lane: TimelineLane,
+  byId: ReadonlyMap<string, TraceEvent>,
+  posOf: (ts: number, id: string) => number,
+  timed: boolean
+): LaneDraw {
   const ok = lane.status === "available";
-  const bars = ok ? lane.requests.map((r) => ({ ts: r.ts, id: r.id, tokens: r.inputTokens })) : [];
+  const isAggregate = (r: { granularity?: string }) => r.granularity === "turn" || r.granularity === "session";
+  const reqs =
+    ok && lane.requests.some((r) => !isAggregate(r))
+      ? lane.requests.filter((r) => !isAggregate(r))
+      : ok
+        ? lane.requests
+        : [];
+  const bars = reqs
+    .filter((r) => !timed || r.ts > 0)
+    .map((r) => ({ ts: posOf(r.ts, r.id), id: r.id, tokens: r.inputTokens }));
   const draw: LaneDraw = { lane, bars, tools: [], prompts: [], failed: [], compactions: [] };
   if (ok) {
     for (const m of lane.markers) {
+      if (timed && m.ts <= 0) {
+        continue;
+      }
+      const at = posOf(m.ts, m.eventId);
       if (m.kind === "prompt") {
-        draw.prompts.push({ ts: m.ts, id: m.eventId });
+        draw.prompts.push({ ts: at, id: m.eventId });
       } else if (m.kind === "failed-tool") {
-        draw.failed.push({ ts: m.ts, id: m.eventId });
+        draw.failed.push({ ts: at, id: m.eventId });
       } else {
-        draw.compactions.push({ ts: m.ts, id: m.eventId, preTokens: m.preTokens, postTokens: m.postTokens });
+        draw.compactions.push({ ts: at, id: m.eventId, preTokens: m.preTokens, postTokens: m.postTokens });
       }
     }
   }
   const spawnTs = lane.spawnEventId ? byId.get(lane.spawnEventId)?.ts : undefined;
-  if (lane.spawnEventId && spawnTs !== undefined) {
-    draw.spawn = { ts: spawnTs, id: lane.spawnEventId };
+  if (lane.spawnEventId && (!timed || (spawnTs !== undefined && spawnTs > 0))) {
+    draw.spawn = { ts: posOf(spawnTs ?? 0, lane.spawnEventId), id: lane.spawnEventId };
   }
   return draw;
 }
@@ -176,26 +217,37 @@ export function timelineData(
   byId: ReadonlyMap<string, TraceEvent>
 ): TimelineData {
   const mainId = mainAgentId(trace);
+  const positive = trace.events.filter((e) => Number.isFinite(e.ts) && e.ts > 0);
+  const allSentinel = positive.length > 0 && positive.every((e) => e.ts === 1);
+  const timed = positive.length > 0 && !allSentinel;
+  const orderById = new Map<string, number>();
+  trace.events.forEach((e, idx) => {
+    if (!orderById.has(e.id)) {
+      orderById.set(e.id, idx);
+    }
+  });
+  const posOf = (ts: number, id: string) => (timed ? ts : (orderById.get(id) ?? 0));
   const draws = new Map<string, LaneDraw>();
   for (const lane of lanes) {
-    draws.set(lane.id, initLaneDraw(lane, byId));
+    draws.set(lane.id, initLaneDraw(lane, byId, posOf, timed));
   }
   let [start, end] = [Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY];
-  for (const e of trace.events) {
-    if (!Number.isFinite(e.ts) || e.ts <= 0) {
-      continue;
+  trace.events.forEach((e, idx) => {
+    if (timed && (!Number.isFinite(e.ts) || e.ts <= 0)) {
+      return;
     }
-    [start, end] = [Math.min(start, e.ts), Math.max(end, e.ts)];
+    const at = timed ? e.ts : idx;
+    [start, end] = [Math.min(start, at), Math.max(end, at)];
     const draw = draws.get(e.agentId ?? mainId);
     if (draw) {
-      [draw.from, draw.to] = [Math.min(draw.from ?? e.ts, e.ts), Math.max(draw.to ?? e.ts, e.ts)];
+      [draw.from, draw.to] = [Math.min(draw.from ?? at, at), Math.max(draw.to ?? at, at)];
       if (e.kind === "tool_call") {
-        draw.tools.push({ ts: e.ts, id: e.id });
+        draw.tools.push({ ts: at, id: e.id });
       }
     }
-  }
-  if (!Number.isFinite(start)) {
-    start = end = trace.session.startedAt ?? 0;
+  });
+  if (!timed) {
+    [start, end] = [0, Math.max(1, trace.events.length - 1)];
   }
   const main = draws.get(mainId) ?? draws.values().next().value!;
   return {
@@ -203,7 +255,8 @@ export function timelineData(
     subs: lanes.filter((l) => l.id !== main.lane.id).map((l) => draws.get(l.id)!),
     start,
     end,
-    top: main.bars.reduce((max, b) => Math.max(max, b.tokens ?? 0), 0)
+    top: main.bars.reduce((max, b) => Math.max(max, b.tokens ?? 0), 0),
+    timed
   };
 }
 

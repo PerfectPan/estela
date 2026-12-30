@@ -121,7 +121,6 @@ export function LedgerToolbar(props: {
         <Btn
           aria-pressed={s.dim()}
           title={t("ledger.dimHidden")}
-          aria-label={t("ledger.dimHidden")}
           class={dimCls()}
           data-testid="dim-hidden"
           onClick={() => s.setDim(!s.dim())}
@@ -132,6 +131,11 @@ export function LedgerToolbar(props: {
         </Btn>
         {followBtn()}
       </div>
+      {follow()?.error() && (
+        <p role="alert" class="m-0 basis-full text-[12px] text-destructive" data-testid="follow-error">
+          {t("ledger.followError", { reason: follow()!.error()! })}
+        </p>
+      )}
     </div>
   );
 }

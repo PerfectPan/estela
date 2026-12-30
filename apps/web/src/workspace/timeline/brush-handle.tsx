@@ -7,7 +7,17 @@ export type BrushEdge = "from" | "to";
 // prettier-ignore
 const HANDLE = {
   y: tm.LAYOUT.handleY, width: '6', height: '18', rx: '3', fill: 'var(--muted)', stroke: 'var(--kind-request)',
-  'stroke-width': '1.2', class: 'cursor-ew-resize outline-none', tabindex: 0, role: 'slider', 'aria-orientation': 'horizontal',
+  'stroke-width': '1.2', 'pointer-events': 'none'
+} as const;
+const HIT = {
+  y: tm.LAYOUT.handleY - 5,
+  width: "24",
+  height: "28",
+  fill: "transparent",
+  class: "cursor-ew-resize touch-none outline-none",
+  tabindex: 0,
+  role: "slider",
+  "aria-orientation": "horizontal"
 } as const;
 
 export function BrushHandle(props: {
@@ -34,9 +44,10 @@ export function BrushHandle(props: {
           stroke-opacity="0.7"
         />
       )}
+      <rect {...HANDLE} data-thumb="true" x={x() - 3} />
       <rect
-        {...HANDLE}
-        x={x() - 3}
+        {...HIT}
+        x={x() - 12}
         aria-label={t(props.edge === "from" ? "timeline.rangeStart" : "timeline.rangeEnd")}
         aria-valuemin={0}
         aria-valuemax={Math.round(props.scale.end - props.scale.start)}

@@ -7,7 +7,15 @@ import { KindMark } from "@/components/kind-mark.tsx";
 import { countText, dash, dur, num, tps } from "@/i18n/locale-format.ts";
 import { translate as t } from "@/i18n/locale.ts";
 import { costBasisText, costShort } from "@/lib/cost-text.ts";
-import { escapeBidi, exitCode, isShortened, previewText, rowText, toolTarget } from "@/lib/event-text.ts";
+import {
+  escapeBidi,
+  exitCode,
+  isShortened,
+  previewText,
+  rowText,
+  toolTarget,
+  unwrapDisplayPrompt
+} from "@/lib/event-text.ts";
 import * as fmt from "@/lib/format.ts";
 import { isFailedResult, type LedgerModel, type RowKind } from "../model/ledger-model.ts";
 import type { VirtualRow } from "../model/ledger-view.ts";
@@ -23,23 +31,30 @@ export interface RowContext {
 }
 
 const S = {
-  hdr: "flex h-full items-center gap-2.5 border-b border-border bg-secondary pr-4 pl-[18px]",
-  chev: "grid size-[15px] shrink-0 place-items-center text-muted-foreground",
-  frame: "flex h-full items-center gap-3.5 border-b border-border pr-4",
+  hdr: "flex h-full items-center gap-2 border-b border-border bg-secondary pr-3 pl-3 @[560px]:gap-2.5 @[560px]:pr-4 @[560px]:pl-[18px]",
+  chev: "grid size-6 -ml-1 shrink-0 place-items-center rounded text-muted-foreground hover:bg-accent hover:text-foreground",
+  frame: "flex h-full items-center gap-2.5 border-b border-border pr-3 @[560px]:gap-3.5 @[560px]:pr-4",
   body: "min-w-0 flex-1 truncate text-[13px] text-foreground [unicode-bidi:isolate]",
-  metric: "w-[164px] shrink-0 truncate text-right font-mono text-[11.5px] text-muted-foreground",
-  time: "w-[52px] shrink-0 text-right font-mono text-[11.5px] text-subtle",
+  metric: "hidden w-[164px] shrink-0 truncate text-right font-mono text-[11.5px] text-muted-foreground @[560px]:block",
+  time: "w-[46px] shrink-0 text-right font-mono text-[11.5px] text-subtle @[560px]:w-[52px]",
   badge:
-    "flex shrink-0 items-center gap-1.5 rounded-full border border-input px-[9px] py-0.5 text-[11.5px] text-muted-foreground",
+    "hidden shrink-0 items-center gap-1.5 rounded-full border border-input px-[9px] py-0.5 text-[11.5px] text-muted-foreground @[560px]:flex",
   short:
     "inline-flex shrink-0 rounded border border-input px-1.5 align-[1px] text-[10.5px] leading-[15px] text-muted-foreground",
   lane: "min-w-0 flex-1 truncate text-[13px] font-semibold whitespace-nowrap text-foreground [unicode-bidi:isolate]",
-  compact: "compaction-stripes flex h-full items-center gap-3 border-b border-border pr-4 pl-5",
-  hooks: "flex h-full items-center gap-2.5 border-b border-border pr-4 text-subtle"
+  compact:
+    "compaction-stripes flex h-full items-center gap-2.5 border-b border-border pr-3 pl-3 @[560px]:gap-3 @[560px]:pr-4 @[560px]:pl-5",
+  hooks: "flex h-full items-center gap-2.5 border-b border-border pr-3 text-subtle @[560px]:pr-4"
 } as const;
 
-const chev = (collapsed: boolean, onToggle: () => void) => (
-  <Btn tabindex="-1" class={S.chev} aria-hidden="true" onClick={(e) => (e.stopPropagation(), onToggle())}>
+const chev = (collapsed: boolean, label: string, onToggle: () => void) => (
+  <Btn
+    tabindex="-1"
+    class={S.chev}
+    aria-expanded={!collapsed}
+    aria-label={t(collapsed ? "ledger.expandRow" : "ledger.collapseRow", { label })}
+    onClick={(e) => (e.stopPropagation(), onToggle())}
+  >
     <Icon name={collapsed ? "chevronRight" : "chevronDown"} size={15} />
   </Btn>
 );
@@ -56,7 +71,7 @@ const frame = (
   marker?: JSX.Element,
   status?: JSX.Element
 ) => (
-  <div class={fmt.cx(S.frame, depth === 1 ? "pl-11" : "pl-5", dimmed && "opacity-45")}>
+  <div class={fmt.cx(S.frame, depth === 1 ? "pl-8 @[560px]:pl-11" : "pl-3 @[560px]:pl-5", dimmed && "opacity-45")}>
     {depth === 1 && (
       <span
         class={fmt.cx("-ml-6 h-full w-0.5 shrink-0", lane ? "bg-kind-subagent/60" : "bg-input")}
@@ -79,7 +94,11 @@ const frame = (
 
 /** A group header's figures on the right; `title` carries the basis notes a pointer can read. */
 const totals = (testId: string, title: string | undefined, text: string) => (
-  <span class="shrink-0 font-mono text-[11.5px] text-subtle" title={title || undefined} data-testid={testId}>
+  <span
+    class="hidden shrink-0 font-mono text-[11.5px] text-subtle @[480px]:inline"
+    title={title || undefined}
+    data-testid={testId}
+  >
     {text}
   </span>
 );
@@ -92,7 +111,9 @@ function renderTurnRow(r: TurnRow, ctx: RowContext, st: WorkspaceState): JSX.Ele
   const g = r.group;
   const turnNo = ctx.turnNumber(g.turn.index, g.turn.promptEventId !== undefined);
   const pe = g.turn.promptEventId ? ctx.model.byId.get(g.turn.promptEventId) : undefined;
-  const prompt = pe?.kind === "user" && pe.payload.text?.trim() ? `“${previewText(pe.payload.text)}”` : "";
+  const turnLabel = turnNo === undefined ? t("ledger.beforePrompt") : t("ledger.turn", { index: turnNo });
+  const prompt =
+    pe?.kind === "user" && pe.payload.text?.trim() ? `“${previewText(unwrapDisplayPrompt(pe.payload.text))}”` : "";
   const cost = ctx.turnCosts.get(g.id);
   const tr = g.turn.totals;
   const sum = [
@@ -111,9 +132,9 @@ function renderTurnRow(r: TurnRow, ctx: RowContext, st: WorkspaceState): JSX.Ele
     .join("\n");
   return (
     <div class={S.hdr}>
-      {chev(r.collapsed, () => st.toggleTurn(g.id))}
+      {chev(r.collapsed, turnLabel, () => st.toggleTurn(g.id))}
       <span class="min-w-[52px] shrink-0 text-[12.5px] font-semibold whitespace-nowrap text-foreground">
-        {turnNo === undefined ? t("ledger.beforePrompt") : t("ledger.turn", { index: turnNo })}
+        {turnLabel}
       </span>
       <span class="min-w-0 flex-1 truncate text-[13px] text-muted-foreground [unicode-bidi:isolate]" dir="auto">
         {prompt}
@@ -142,7 +163,7 @@ function renderLaneRow(r: LaneRow, ctx: RowContext, st: WorkspaceState): JSX.Ele
     .join(" · ");
   return (
     <div class={S.hdr}>
-      {chev(r.collapsed, () => st.toggleLane(r.laneId))}
+      {chev(r.collapsed, title, () => st.toggleLane(r.laneId))}
       <span class={S.lane} dir="auto" title={r.unavailable ? t("timeline.laneUnavailableNote") : undefined}>
         {title}
       </span>
@@ -192,7 +213,11 @@ function renderEventEntry(
 ): JSX.Element {
   const ev = ctx.model.byId.get(e.eventId)!;
   const res = e.resultId ? ctx.model.byId.get(e.resultId) : undefined;
-  const txt = rowText(ev);
+  const baseTxt = rowText(ev);
+  const txt =
+    ev.kind === "user" && ev.payload.text
+      ? { ...baseTxt, text: previewText(unwrapDisplayPrompt(ev.payload.text)) }
+      : baseTxt;
   const metric = eventMetric(ev, ctx);
   const dimmed =
     ctx.dim && (ctx.model.hidden.has(e.eventId) || (e.resultId !== undefined && ctx.model.hidden.has(e.resultId)));
@@ -260,7 +285,8 @@ function renderSubagentEntry(
       </span>
       <Btn
         tabindex="-1"
-        class="ml-2 text-[12px] text-lane-link hover:underline"
+        aria-expanded={r.expanded}
+        class="ml-2 inline-flex min-h-6 items-center py-1 text-[12px] text-lane-link hover:underline"
         onClick={(ev) => (ev.stopPropagation(), st.toggleEntry(e.id))}
       >
         {t(r.expanded ? "ledger.closeLane" : "ledger.openLane")}

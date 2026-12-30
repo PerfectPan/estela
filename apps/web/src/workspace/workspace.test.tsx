@@ -127,12 +127,42 @@ describe("Workspace, Inspector, and Bottlenecks", () => {
     q.push({ kind: "error", revision: 1, updatedAt: 2, reason: "busy" });
     await f.tick();
     expect([toggle().dataset.state, byId(liveEl, "ledger") === liveLedger]).toEqual(["error", true]);
+    expect(byId(liveEl, "follow-error")?.getAttribute("role")).toBe("alert");
+    expect(byId(liveEl, "follow-error")?.textContent).toContain("busy");
     toggle().click();
     expect([toggle().dataset.state, toggle().getAttribute("aria-pressed"), q.cancels()]).toEqual([
       "paused",
       "false",
       1
     ]);
+    unmount();
+
+    // E1 & E2: unrecorded timestamps (startedAt: 0, event ts: 0) never show 1970, hide brush/axis, and set aria-label fallback.
+    const untimed: Trace = {
+      ...f.baseTrace,
+      session: { id: "untimed", startedAt: 0 },
+      events: [
+        f.event({ id: "u0", seq: 0, ts: 0, kind: "user", payload: { text: "Hi" } }),
+        f.event({ id: "u1", seq: 1, ts: 0, kind: "request", payload: { usage: { inputTokens: 100 } } })
+      ]
+    };
+    const uEl = mount(() => <Workspace mode="standalone" traceId="u1" connect={conn(untimed, { requests: 1 })} />);
+    await f.tick();
+    expect(uEl.textContent).not.toContain("1970");
+    expect(uEl.querySelector("section")?.getAttribute("aria-label")).toBe(en.common.session);
+    expect(byId(uEl, "timeline-range")?.textContent).toBe("2 events");
+    expect(byId(uEl, "brush-from")).toBeNull();
+    expect(byId(uEl, "brush-to")).toBeNull();
+    unmount();
+
+    const wrappedTitle: Trace = {
+      ...untimed,
+      session: { id: "wrapped", title: "<USER_REQUEST>\nFix layout\n</USER_REQUEST>", startedAt: 0 }
+    };
+    const wEl = mount(() => <Workspace mode="standalone" traceId="w1" connect={conn(wrappedTitle, { requests: 1 })} />);
+    await f.tick();
+    expect(wEl.querySelector("h1")?.textContent).toBe("Fix layout");
+    expect(wEl.querySelector("section")?.getAttribute("aria-label")).toBe("Fix layout");
   });
 
   it("handles LRU cache, text chunking, Inspector Raw invalidation, and Bottlenecks", async () => {

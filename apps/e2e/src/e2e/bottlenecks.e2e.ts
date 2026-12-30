@@ -38,7 +38,7 @@ test("bottlenecks: rank whole-session tools, jump through filters/lanes, and ret
     events
   );
   await openWorkspace(page, launch, file);
-  const selected = page.getByTestId("ledger").locator("[aria-selected=true]");
+  const selected = page.getByTestId("ledger").locator("[data-selected=true]");
   const toggle = page.getByRole("button", { name: "Bottlenecks" });
   const panel = page.getByRole("region", { name: "Bottlenecks" });
 
@@ -72,7 +72,7 @@ test("bottlenecks: rank whole-session tools, jump through filters/lanes, and ret
   await expect(table.getByRole("rowheader")).toHaveText(["Read", "Task", "Run", "Wait"]);
 
   await run.getByTitle("First failed result for Run").click();
-  await expect(selected).toHaveId("ledger-row-e_slow");
+  await expect(selected).toHaveId("ledger-row-e%3Aslow");
   await expect(activePanel(page)).toContainText("sync failed");
   await run.getByTitle("Largest visible output from Run").click();
   await expect(activePanel(page)).toContainText("end of full output");
@@ -82,7 +82,7 @@ test("bottlenecks: rank whole-session tools, jump through filters/lanes, and ret
   await expect(activePanel(page)).toContainText("no-such-price");
   const cost = panel.getByRole("button", { name: /\$0\.06/ });
   await cost.click();
-  await expect(selected).toHaveId("ledger-row-e_r");
+  await expect(selected).toHaveId("ledger-row-e%3Ar");
   await cost.press("Escape");
   await expect(toggle).toBeFocused();
   await expect(panel).toHaveCount(0);

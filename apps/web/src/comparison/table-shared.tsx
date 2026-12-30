@@ -1,6 +1,6 @@
 import type { ComparedReading, SessionComparison } from "@rivus/estela-kernel";
 import { comparisonText as c } from "@/i18n/comparison.ts";
-import { byteCount, dash, failureRate, interval, num, points, tps, usd } from "@/i18n/locale-format.ts";
+import { byteCount, dash, failureRate, fmtSpan, num, points, tps, usd } from "@/i18n/locale-format.ts";
 
 export type FieldKey = keyof SessionComparison["totals"] | Exclude<keyof SessionComparison["tools"][number], "name">;
 
@@ -38,7 +38,7 @@ const amount = (key: FieldKey, v: number, delta: boolean): string =>
           ? c("points", { value: points(v) })
           : failureRate(v)
         : key === "duration" || key === "elapsed"
-          ? interval(v)
+          ? fmtSpan(v)
           : key === "speed"
             ? tps(v)
             : num(v);

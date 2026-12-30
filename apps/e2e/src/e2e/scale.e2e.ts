@@ -35,7 +35,8 @@ test("S8 & find scale: 10k scroll (<100 rows) and dense search stay bounded (<= 
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     const state = () =>
       ledger.evaluate(
-        (el) => [el.scrollTop, el.scrollHeight - el.clientHeight, el.querySelectorAll("[role=option]").length] as const
+        (el) =>
+          [el.scrollTop, el.scrollHeight - el.clientHeight, el.querySelectorAll("[role=listitem]").length] as const
       );
     let [maxRows, steps] = [0, 0];
     for (let cur = await state(); cur[0] < cur[1] - 1 && steps < 2000; steps++) {
@@ -62,7 +63,7 @@ test("S8 & find scale: 10k scroll (<100 rows) and dense search stay bounded (<= 
     expect(ticks).toBeGreaterThan(100);
     expect(ticks).toBeLessThanOrEqual(plotBox.width + 1);
     await search.press("Shift+Enter");
-    await expect(ledger.locator("[aria-selected=true]")).toBeInViewport();
+    await expect(ledger.locator("[data-selected=true]")).toBeInViewport();
     expect(await page.locator("svg:has([data-testid=timeline-plot]) *").count()).toBeLessThan(svgNodes + 10);
     const longest = Math.max(0, ...(await page.evaluate(() => window.longTasks)));
     note("Find", `${hits} hits, ${ticks} ticks, longest ${longest} ms`);

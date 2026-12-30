@@ -277,4 +277,34 @@ describe("diffContext", () => {
     );
     expect(okDiff(diffContext(cut, "r1", "r2")).system).toEqual({ change: "changed" });
   });
+
+  it("keeps only the latest compaction summary across consecutive unshadowed compactions", () => {
+    const t = mk(
+      [
+        u("p1", "one", { shadowedBy: "c1" }),
+        ev("c1", { kind: "compaction", payload: { trigger: "auto", summary: "sum1" } }),
+        ev("c2", { kind: "compaction", payload: { trigger: "auto", summary: "sum2" } }),
+        req("r2", 20),
+        ev("c3", { kind: "compaction", payload: { trigger: "auto", summary: "sum3" } }),
+        req("r3", 30)
+      ],
+      { capabilities: CAPS }
+    );
+    const after3 = okRec(reconstruct(t, "r3"));
+    expect(slotEventIds(slot(after3, "summary"))).toEqual(["c3"]);
+    expect(after3.visibleIds).toEqual(["r2", "c3", "r3"]);
+    expect(after3.removedIds).toEqual(["p1", "c1", "c2"]);
+    expect(okDiff(diffContext(t, "r2", "r3")).slots.find((s) => s.name === "summary")).toMatchObject({
+      added: ["c3"],
+      removed: ["c2"]
+    });
+  });
+
+  it("resolves duplicate event ids to the last occurrence in reconstruct and diffContext", () => {
+    const t = mk([u("dup", "first"), req("r1", 10), u("mid", "middle"), u("dup", "second"), req("r2", 20)]);
+    const rec = okRec(reconstruct(t, "dup"));
+    expect(rec.visibleIds).toEqual(["dup", "r1", "mid", "dup"]);
+    const d = okDiff(diffContext(t, "r1", "dup"));
+    expect([d.beforeId, d.afterId, d.entered]).toEqual(["r1", "dup", ["mid"]]);
+  });
 });

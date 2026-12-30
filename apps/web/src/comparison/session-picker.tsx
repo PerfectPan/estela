@@ -6,7 +6,7 @@ import { Icon } from "@/components/icon.tsx";
 import { comparisonText as c } from "@/i18n/comparison.ts";
 import { dash, num, when } from "@/i18n/locale-format.ts";
 import { translate as t } from "@/i18n/locale.ts";
-import { escapeBidi } from "@/lib/event-text.ts";
+import { escapeBidi, unwrapDisplayPrompt } from "@/lib/event-text.ts";
 import { elRef } from "@/lib/format.ts";
 import { connectionLost } from "@/shell/client.ts";
 import { comparisonHash, isCatalogId } from "@/shell/router.ts";
@@ -17,7 +17,7 @@ export const ACTION_BUTTON =
   "inline-flex h-8 shrink-0 items-center justify-center whitespace-nowrap rounded-lg border border-input bg-background px-3 text-[13px] font-medium text-foreground hover:enabled:bg-accent disabled:cursor-not-allowed disabled:opacity-55 focus-visible:outline-2 focus-visible:outline-kind-request focus-visible:-outline-offset-2";
 const S = {
   dialog:
-    "m-auto max-h-[78vh] w-[min(580px,94vw)] rounded-xl border border-input bg-background p-[18px] text-foreground open:flex open:flex-col open:gap-3.5 backdrop:bg-black/45",
+    "m-auto max-h-[78vh] w-[min(580px,94vw)] rounded-xl border border-input bg-background p-[18px] text-foreground open:flex open:flex-col open:gap-3.5 backdrop:bg-background/80",
   search:
     "flex h-10 shrink-0 items-center gap-2.5 rounded-lg border border-input bg-muted px-3 focus-within:border-ring",
   item: "flex w-full items-center justify-between gap-[15px] border-t border-border p-2.5 text-left hover:enabled:bg-accent disabled:cursor-not-allowed disabled:opacity-55 focus-visible:outline-2 focus-visible:outline-kind-request focus-visible:-outline-offset-2"
@@ -99,7 +99,11 @@ export function SessionPicker(props: {
               <Btn disabled={disabled(r)} class={S.item} onClick={() => choose(r)}>
                 <span class="flex min-w-0 flex-col gap-1">
                   <bdi class="truncate font-medium" dir="auto">
-                    {escapeBidi(r.title || r.firstPrompt || r.traceId)}
+                    {escapeBidi(
+                      (r.title && unwrapDisplayPrompt(r.title)) ||
+                        (r.firstPrompt && unwrapDisplayPrompt(r.firstPrompt)) ||
+                        t("common.untitledSession")
+                    )}
                   </bdi>
                   <span class="truncate text-[12px] text-muted-foreground">
                     <bdi dir="auto">{escapeBidi(agentName(r.agent))}</bdi>
@@ -142,7 +146,7 @@ export function SessionPicker(props: {
       <div class="flex items-center justify-between gap-3">
         <h2 class="m-0 text-[19px] font-semibold">{label()}</h2>
         <Btn class={ACTION_BUTTON} onClick={() => dialog.el?.close()}>
-          {t("report.cancel")}
+          {t("report.close")}
         </Btn>
       </div>
       <label class={S.search}>

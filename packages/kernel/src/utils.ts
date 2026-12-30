@@ -54,5 +54,20 @@ export function durationSum(events: readonly TraceEvent[]): number | undefined {
   return sumDefined(turns) ?? sumDefined(requests);
 }
 
+export const isRecordedTs = (ts: number | undefined): ts is number =>
+  ts !== undefined && ts > 0 && Number.isFinite(ts) && Number.isFinite(new Date(ts).getTime());
+
+export function recordedTsBounds(events: readonly TraceEvent[]): { start: number; end: number } {
+  let start = Number.POSITIVE_INFINITY;
+  let end = Number.NEGATIVE_INFINITY;
+  for (const e of events) {
+    if (isRecordedTs(e.ts)) {
+      start = Math.min(start, e.ts);
+      end = Math.max(end, e.ts);
+    }
+  }
+  return Number.isFinite(start) ? { start, end } : { start: 0, end: 0 };
+}
+
 export const slotEventIds = (slot: ContextSlot): readonly string[] =>
   slot.status === "present" && "eventIds" in slot ? slot.eventIds : [];

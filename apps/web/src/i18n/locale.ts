@@ -11,6 +11,7 @@ export type MessageKey = {
 }[keyof FlatDictionary];
 
 const STORAGE_KEY = "estela-locale";
+const SITE_LANG_KEY = "estela-lang";
 const dictionaries: Record<Locale, FlatDictionary> = { en: flatten(en), "zh-CN": flatten(zhCN) };
 const [locale, setLocale] = createSignal<Locale>("en");
 export { locale };
@@ -18,8 +19,13 @@ const t = translator(() => dictionaries[locale()], resolveTemplate);
 
 function stored(): Locale | undefined {
   try {
-    const value = localStorage.getItem(STORAGE_KEY);
-    return LOCALES.find((known) => known === value);
+    const primary = localStorage.getItem(STORAGE_KEY);
+    const known = LOCALES.find((k) => k === primary);
+    if (known) {
+      return known;
+    }
+    const fallback = localStorage.getItem(SITE_LANG_KEY);
+    return LOCALES.find((k) => k === fallback);
   } catch {
     return undefined;
   }
