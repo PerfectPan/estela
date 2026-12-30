@@ -15,10 +15,10 @@ export function ShowcaseVideo({ t, sectionId, headingId, active }: SectionProps)
     playsInline: true,
     preload: "none"
   } as const;
-  const capCls = "border-t border-border bg-secondary px-4 py-2.5 font-mono text-[12px] text-muted-foreground";
+  const capCls = "border-t border-border bg-secondary px-4 py-2.5 text-[13px] text-muted-foreground";
   return (
     <section aria-labelledby={headingId} id={sectionId} className={WRAP}>
-      <SectionHeading id={headingId} eyebrow={s.eyebrow} title={s.title} lead={s.lead} />
+      <SectionHeading id={headingId} title={s.title} lead={s.lead} />
       <figure className={`mt-12 overflow-hidden rounded-xl border border-input bg-secondary ${SHADOW}`}>
         <div className="relative ring-1 ring-black/10 ring-inset dark:ring-white/10">
           {active ? (

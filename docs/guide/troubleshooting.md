@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Every failure Estela expects prints the cause and one line on how to fix it, and exits with status 1. `estela --help` lists the options.
+Fatal startup and command failures print the cause and one line on how to fix it, and exit with status 1. Per-session read errors stay as row warnings so other sessions still list, and an unreadable index folder falls back to running without the cache after one warning. `estela --help` lists the options.
 
 ## "estela requires Node.js 24 or later."
 
@@ -33,13 +33,11 @@ Estela could not read one of an agent's session folders, for example a `~/.claud
 
 The [session index](privacy.md#the-session-index) is only a cache. If it cannot be opened (for example a read-only cache folder), Estela prints one warning and runs without it. If indexing fails at startup it exits with `Could not index sessions: <reason>` and suggests `--no-index`.
 
-When the list looks wrong or stale, delete the cache and start again:
+Run with `--no-index` first to bypass the cache for one start. If the list still looks wrong or stale and you want to rebuild the cache, stop Estela and delete its cache directory:
 
 ```sh
 rm -rf "${XDG_CACHE_HOME:-$HOME/.cache}/rivus-estela"
 ```
-
-`--no-index` runs without it for one start.
 
 ## "Lost the connection to the Estela server"
 

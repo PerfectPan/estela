@@ -10,6 +10,7 @@ import { useHashScroll } from "@/hooks/use-hash-scroll.ts";
 import { DOCS_PENDING_CLASS } from "@/i18n/lang-preference.ts";
 import { dictionaryOf } from "@/i18n/locale.ts";
 import { cx } from "@/lib/cva.ts";
+import { docDescription, syncDocumentMeta } from "./doc-descriptions.ts";
 import { loadDoc } from "./doc-loader.ts";
 import { formatDocsTitle } from "./docs-head.ts";
 import { docs } from "./source.ts";
@@ -42,13 +43,17 @@ export function DocsArticle({ path, fallback, lang, targetLang, loadError, onRet
     const items = getBreadcrumbItemsFromPath(root, treePath, {});
     return items.length === 1 && typeof items[0]?.name === "string" && items[0].name.trim() === page.title.trim();
   }, [root, treePath, page.title]);
+  const slugKey = path.replace(/(?:\.zh-CN)?\.md$/, "").replace(/\/README$/, "");
   useLayoutEffect(() => {
     if (lang === "zh-CN") {
       document.documentElement.classList.remove(DOCS_PENDING_CLASS);
     }
-    document.title = formatDocsTitle(page.title);
-  }, [path, lang, page.title]);
-  useHashScroll(path, lang);
+    syncDocumentMeta({
+      title: formatDocsTitle(page.title),
+      description: docDescription(slugKey, lang) ?? t.meta.description
+    });
+  }, [path, slugKey, lang, page.title, t.meta.description]);
+  useHashScroll(path, lang, loaded.toc);
   const tocOpts = { single: true, list: TOC_LIST };
   return (
     <DocsPage
@@ -62,9 +67,9 @@ export function DocsArticle({ path, fallback, lang, targetLang, loadError, onRet
       <DocsBody className={cx(BODY_CLS, lang === "zh-CN" && "[line-break:strict]")}>
         {loadError ? (
           <Callout>
-            <span>{errDict.docsSidebar.loadErrorNotice}</span>{" "}
+            <span>{targetLang === "en" ? errDict.docsSidebar.loadErrorEn : errDict.docsSidebar.loadErrorZh}</span>{" "}
             <button type="button" onClick={onRetry} className={RETRY_CLS}>
-              {errDict.docsSidebar.retry}
+              {targetLang === "en" ? errDict.docsSidebar.retryEn : errDict.docsSidebar.retryZh}
             </button>
           </Callout>
         ) : null}

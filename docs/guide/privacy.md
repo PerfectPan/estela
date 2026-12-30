@@ -1,6 +1,6 @@
 # Privacy and redaction
 
-Estela runs on your machine and sends nothing anywhere. It reads session logs and never writes to them. This page lists what it stores, what redaction removes, and what it does not remove.
+Estela runs on your machine, binds `localhost` by default, and sends no telemetry. External access happens only if you deliberately pass `--host` or connect an authorized MCP client. It reads session logs and never writes to them. This page lists what it stores, what redaction removes, and what it does not remove.
 
 ## What stays local
 
@@ -27,9 +27,7 @@ By default, a nonempty search in the session browser also caches text from agent
 
 The cache keeps the first 256 eligible nonempty events in log order, up to 8 KiB per event and 32 KiB total per session, measured in UTF-8 after redaction. These limits cover text. SQLite metadata and the full-text index take additional space. Content indexing skips files larger than 32 MiB and stops a read when the reader reports more than 32 MiB. The shared database size does not measure one session, so database sessions use the reader's progress.
 
-Use `estela --no-content-index` to skip indexing and searching this text while keeping title and prompt search. `--no-index` skips the entire index, even with `--content-index`. Neither option erases an existing cache.
-
-To remove the cache, stop Estela and delete its cache directory. The next indexed start rebuilds the summaries. A search in the session browser rebuilds the event text.
+`--no-content-index` skips reply, reasoning, and tool-result indexing. Titles and prompts are still stored. `--no-index` skips reading and writing the index, even with `--content-index`. Neither option erases an existing cache. To erase an existing index, stop Estela and remove its cache directory. The next indexed start rebuilds the summaries. A search in the session browser rebuilds the event text.
 
 ```sh
 rm -rf "${XDG_CACHE_HOME:-$HOME/.cache}/rivus-estela"
@@ -56,8 +54,9 @@ Everything else passes through: **redaction replaces only your home directory, t
 | Local workspace, session titles and prompts, `--pick` labels | on, unless `ESTELA_REDACT=0` |
 | Indexed event text and its search excerpts | always on, whatever `ESTELA_REDACT` says |
 | DeepSeek Harness plugin (`@rivus/dsh-estela`; [dsh plugin redaction](dsh-plugin.md#redaction)) | on, unless `ESTELA_REDACT=0` |
+| Dim plugin (`@rivus/dim-estela`; [Dim plugin redaction](dim-plugin.md#branch-ancestry-and-redaction)) | on, unless `ESTELA_REDACT=0` |
 | `export-atif`, `export-otlp` | on, unless `ESTELA_REDACT=0` |
-| Report (`build`, "Export report") | always on, whatever `ESTELA_REDACT` says |
+| Report (`build`, "Export report", and dsh/Dim plugin reports) | always on, whatever `ESTELA_REDACT` says |
 | MCP tool results and errors | always on, whatever `ESTELA_REDACT` says |
 
 `ESTELA_REDACT=0` is meant for debugging on your own machine or for an export a dataset needs unredacted.

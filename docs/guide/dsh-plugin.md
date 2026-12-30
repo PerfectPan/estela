@@ -4,10 +4,11 @@
 
 ## Install
 
-Install the plugin into the `web` profile and start `dsh web`:
+Install the plugin into the `web` profile, start `dsh web`, and open a conversation that has already started (a blank conversation shows no View tabs yet, which is separate from an existing owner session waiting for its first flushed log):
 
 ```sh
 dsh plugin --profile web add @rivus/dsh-estela
+dsh web
 ```
 
 The plugin has no configuration of its own. It runs inside `dsh`'s own process, starts no extra process, listens on no extra port, and registers no HTTP route of its own. It reads the session log from disk and serves session content over `dsh`'s existing connection, only to `dsh`'s admitted owner.

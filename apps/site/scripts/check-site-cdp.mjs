@@ -7,7 +7,7 @@ import process from "node:process";
 import { pipeline } from "node:stream";
 
 const MIME = new Map(
-  "html:text/html; charset=utf-8|js:application/javascript; charset=utf-8|mjs:application/javascript; charset=utf-8|css:text/css; charset=utf-8|json:application/json; charset=utf-8|svg:image/svg+xml|png:image/png|webp:image/webp|woff2:font/woff2|mp4:video/mp4"
+  "html:text/html; charset=utf-8|js:application/javascript; charset=utf-8|mjs:application/javascript; charset=utf-8|css:text/css; charset=utf-8|json:application/json; charset=utf-8|txt:text/plain; charset=utf-8|xml:application/xml; charset=utf-8|svg:image/svg+xml|png:image/png|webp:image/webp|woff2:font/woff2|mp4:video/mp4"
     .split("|")
     .map((p) => [`.${p.slice(0, p.indexOf(":"))}`, p.slice(p.indexOf(":") + 1)])
 );

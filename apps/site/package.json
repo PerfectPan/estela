@@ -6,7 +6,7 @@
   "license": "GPL-3.0-only",
   "scripts": {
     "dev": "vp dev",
-    "build": "vp build 2>&1 && node scripts/publish-search-index.mjs && node scripts/build-demo.mjs",
+    "build": "vp build 2>&1 && node scripts/publish-search-index.mjs && node scripts/build-demo.mjs && node scripts/write-seo-files.mjs",
     "check": "node scripts/check-site.mjs",
     "lint": "vp lint src scripts vite.config.ts source.config.ts 2>&1",
     "test": "vp test 2>&1",

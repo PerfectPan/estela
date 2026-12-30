@@ -83,13 +83,13 @@ Keep unknown owners, dates, and interfaces marked "unconfirmed". A plan may make
 These documents have a Chinese reading copy beside them, named with `.zh-CN.md` in place of `.md`: the root `README.md`, and every document in `docs/guide/`, `docs/reference/`, `docs/architecture/`, and `docs/development/`. The English file is the source of truth for review and implementation. The Chinese copy lets Chinese-speaking users and reviewers read the same content. Every other document is English only, such as `AGENTS.md`, `docs/AGENTS.md`, this file, `SECURITY.md`, `docs/README.md`, `docs/design/`, `docs/plans/`, the other READMEs (such as `apps/cli/README.md`), and every template.
 
 - The English file changes first; the Chinese copy follows in the same PR.
-- The Chinese copy starts with `> 中文阅读版。以英文原文 <English path> 为准。`, followed by a `<!-- source-blob: <hash> -->` line: the Git blob hash of the English file the copy was last checked against.
+- The Chinese copy opens directly with `<!-- source-blob: <hash> -->`: the Git blob hash of the English file the copy was last checked against (no visible `> 中文阅读版` header line).
 - It keeps the English structure: the same headings at every level in the same order, the same scenario and decision IDs, the same table rows and columns, the same list items and links, and every code block and diagram copied unchanged.
 - A link to a document that has a Chinese copy points to the copy, and its anchor names the copy's Chinese heading; every other link stays as in English.
 - It states the same content. It does not summarize, add, or settle an ambiguity the English leaves open.
 - Chinese prose uses plain statements and noun-phrase headings, full-width punctuation, and the terms of the UI glossary at the top of `apps/web/src/i18n/dictionary.zh-CN.ts`; a UI label is quoted as the Chinese UI shows it. Identifiers, paths, commands, field names, and product names stay as written in English.
 
-`node scripts/check-doc-translations.mjs` checks the pairing, the first line, headings, code blocks, tables, list items, links and anchors, and that no English file changed after its copy was recorded. CI and the pre-commit hook run it. When an English file changes, `git show <hash>` prints the text its copy last matched; carry the difference into the copy, then record it with `node scripts/check-doc-translations.mjs --write <English or Chinese path>...`. The check cannot tell whether the prose says the same thing; reviewers check that.
+`node scripts/check-doc-translations.mjs` checks the pairing, the source-blob stamp, headings, code blocks, tables, list items, links and anchors, and that no English file changed after its copy was recorded. CI and the pre-commit hook run it. When an English file changes, `git show <hash>` prints the text its copy last matched; carry the difference into the copy, then record it with `node scripts/check-doc-translations.mjs --write <English or Chinese path>...`. The check cannot tell whether the prose says the same thing; reviewers check that.
 
 ## Release Intent
 

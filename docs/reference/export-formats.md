@@ -1,6 +1,6 @@
 # Export formats
 
-Audience: someone who reads an Estela export with another tool, or changes the export code. This document lists how `estela export-atif` and `estela export-otlp` map a session onto each format. The code is `packages/kernel/src/export/atif.ts`, `atif-steps.ts`, and `otlp.ts`; how to run the commands is in [Reports and exports](../guide/exports.md).
+Audience: someone who reads an Estela export with another tool. This document lists how `estela export-atif` and `estela export-otlp` map a session onto each format. How to run the commands is in [Reports and exports](../guide/exports.md).
 
 Two rules hold for both formats:
 
@@ -9,12 +9,12 @@ Two rules hold for both formats:
 
 ## Pinned versions
 
-| Format | Version | Where it is pinned | Stability |
-|---|---|---|---|
-| ATIF | `ATIF-v1.8` ([Harbor RFC 0001](https://github.com/harbor-framework/harbor/blob/main/rfcs/0001-trajectory-format.md)) | `ATIF_SCHEMA_VERSION` in `export/atif.ts` | covered by semver from 1.0 ([public interface](public-interface.md)) |
-| OTLP | OTLP/JSON `ExportTraceServiceRequest` with the OpenTelemetry GenAI attributes of `gen-ai-dev/1.42.0-dev` | `OTLP_SEMCONV_VERSION` in `export/otlp.ts` | experimental: the GenAI conventions have no release, so attribute names can change when the pin moves |
+| Format | Version | Stability |
+|---|---|---|
+| ATIF | `ATIF-v1.8` ([Harbor RFC 0001](https://github.com/harbor-framework/harbor/blob/main/rfcs/0001-trajectory-format.md)) | covered by semver from 1.0 ([public interface](public-interface.md)) |
+| OTLP | OTLP/JSON `ExportTraceServiceRequest` with the OpenTelemetry GenAI attributes of `gen-ai-dev/1.42.0-dev` | experimental: the GenAI conventions have no release, so attribute names can change when the pin moves |
 
-A new ATIF or semconv version is adopted on purpose, in its own change that updates the pin, this document, and the tests.
+Estela updates these version pins deliberately rather than tracking upstream automatically.
 
 ## ATIF
 
@@ -94,7 +94,6 @@ The OTLP export carries no cost: the pinned semantic conventions define no cost 
 
 ## Checks
 
-- `packages/kernel/test/export.test.ts` tests both mappings and the ATIF cost fields on synthetic traces.
-- `apps/cli/src/export/write-export.test.ts` exports the demo trace and fixture sessions through a structural ATIF check, in CI. `apps/cli/src/export/write-export.test.ts` and `write-json.test.ts` hold both the ATIF and OTLP files to the bytes of one `JSON.stringify(redact(projection), null, 2)` across the demo trace and every registered agent's conformance fixtures (redacted and as recorded), verify staged failure semantics, and keep both writes piece by piece so an aggregate document past V8's one-string limit still exports as long as individual serialized leaves stay within it.
-- `node scripts/validate-exports.mjs` exports the same fixtures and runs Harbor's validator (`python -m harbor.utils.trajectory_validator`, Python 3.12 through uv). It needs the network and runs by hand, not in CI.
+- Validate an exported ATIF file against Harbor's schema with `uv run --python 3.12 --with harbor python -m harbor.utils.trajectory_validator <file>`.
+- Large exports are written incrementally so an aggregate document past a single-string size limit can still export as long as individual serialized values stay within it. Failed writes leave an existing `--out` file intact and try to remove the temporary staging file.
 - Live OTLP ingestion was verified by hand against LangSmith (`https://api.smith.langchain.com/otel/v1/traces`, both OTLP/JSON and OTLP/protobuf) on a synthetic trace covering a main `invoke_agent`, a subagent `invoke_agent` parented under its spawn tool call, `chat` spans across compaction, and succeeding and errored `execute_tool` spans: all 8/8 spans ingested as `chain`, `llm`, and `tool` runs (`execute_tool <name>` renamed to `<name>`; error status mapped to `status: "error"` with its message), with messages (`gen_ai.system_instructions`, `gen_ai.input.messages`, `gen_ai.output.messages` including reasoning parts and tool calls, post-compaction visible surface), `gen_ai.tool.definitions` (`invocation_params.tools`), `gen_ai.request.model` (`ls_model_name`), `gen_ai.agent.name`, `gen_ai.conversation.id`, and all five token counters (`input_tokens`, `output_tokens`, `cache_read.input_tokens`, `cache_write.input_tokens`, `reasoning.output_tokens`) mapped and rolled up to the root run. Observed backend differences: LangSmith rejects spans with `startTimeUnixNano` outside ±24 hours of current time (`HTTP 422`), keeps string `gen_ai.tool.call.result` and `tool_call_response.response` values JSON-quoted, and does not surface `gen_ai.agent.version`, `gen_ai.response.id`, `gen_ai.response.finish_reasons`, or `gen_ai.conversation.compacted` in run metadata.

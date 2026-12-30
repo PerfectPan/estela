@@ -1,6 +1,4 @@
-> 中文阅读版。以英文原文 docs/guide/mcp.md 为准。
-
-<!-- source-blob: ef1bbf4322aadddac3cfc02447d782ee9832cc92 -->
+<!-- source-blob: 0b308358e1f48b9073b122831352497b39af4e6b -->
 
 # MCP 工具
 
@@ -16,7 +14,7 @@ estela mcp <session>   # one session
 
 - 不带会话参数（且未设置 `ESTELA_PATH`）时，服务器通过相同的[会话索引](privacy.zh-CN.md#会话索引)读取会话浏览器会列出的全部会话，并提供全部十个工具。`--no-index` 在不读写索引的情况下运行会话目录（启动时重新计算摘要，且 `estela_search_sessions` 仅搜索标题和首条提示词）。
 - 传入会话参数（或设置了 `ESTELA_PATH`）时，服务器仅将该会话作为 `current` 提供服务，并只提供八个会话内工具；列表和搜索工具不会出现。在此模式下 `--index` / `--no-index` 无效。
-- stdout 仅传输 MCP 协议消息；就绪行、警告和错误输出到 stderr。无法加载会话或索引启动失败时，服务会在提供服务前以状态码 1 退出。
+- stdout 仅传输 MCP 协议消息；就绪行、警告和错误输出到 stderr。通过 stdio 运行时，服务器会静默等待 MCP 客户端连接，启动后终端保持安静属于正常现象。无法加载会话或索引启动失败时，服务会在提供服务前以状态码 1 退出。
 
 ## 接入代理
 
@@ -79,7 +77,7 @@ pnpm approve -g
 | `estela_list_turns` | 按顺序列出轮次，含各自的请求、Token、失败的工具结果和上下文压缩 |
 | `estela_list_requests` | 列出模型请求，可限定为单条泳道或单个轮次，含模型、Token、时长和结束原因 |
 | `estela_list_events` | 按 trace 顺序列出事件，可按轮次、请求、泳道或事件类型筛选，附带紧凑摘要 |
-| `estela_get_event` | 完整获取单个事件，可选附带其来源的日志记录 |
+| `estela_get_event` | 读取一条事件（在 40,000 字符的返回上限内，字符串默认截断至 2,000 字符，最高可设为 20,000 字符）。如需原始记录，请在请求中指定 `original: true`，并检查 `truncated`、`omitted` 和 `originalUnavailable`，确认返回内容是否完整 |
 | `estela_reconstruct` | 模型在某个事件时看到的内容：上下文槽位、已记录的 Token 数以及被上下文压缩移除的事件 |
 | `estela_diff_context` | 对比同一泳道上两个事件之间模型上下文的变化：进入、离开、被压缩的事件、各槽位变化、提示词/工具变化及输入 Token 差值 |
 | `estela_session_cost` | 已记录 Token 的目录价费用（美元）：会话总计、按泳道汇总，以及可选的按轮次或按请求明细，附带未计价原因和价格快照版本 |

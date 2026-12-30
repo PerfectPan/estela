@@ -18,7 +18,7 @@ estela build <session> --out-dir report
 
 This writes `report/index.html` (the default directory is `dist-static`). **`build` replaces the output directory after checking that it is safe to overwrite**: `--out-dir` must be a new path, an empty directory, or a directory containing only an earlier Estela `index.html` report. `/`, your working directory, your home directory, symbolic links, non-directories, and directories with other files are refused.
 
-In the workspace, "Export report" writes the same file into a new directory `estela-report-<traceId>-<time>/` in the directory the server was started from, and shows the path. It never replaces an existing directory.
+In the local viewer, "Export report" writes the same file to disk into a new directory `estela-report-<traceId>-<time>/` in the directory the server was started from, and shows the path. It never replaces an existing directory. In the DeepSeek Harness and Dim plugins, "Export report" delivers the HTML over the host connection for your browser to download instead of writing to disk.
 
 The report is the session's workspace as one static page. It opens from disk (`file://`) in a browser with no server and no network: the data, script, styles, and fonts are inside the file. It has the timeline, ledger, Model saw, Compare, and cost, in the language that was active when it was exported (the browser's language for `build`), with the language and theme switches.
 
@@ -27,7 +27,7 @@ The report is the session's workspace as one static page. It opens from disk (`f
 What the report holds:
 
 - every event, with long texts shortened as in the workspace view;
-- the full event and the original log record of the first 2,000 events or 20 MB, whichever is smaller; the header says when the report holds fewer than all events, and Raw says "not included in this report" for the others.
+- the full event and the original log record of the first 2,000 events or 20 MB, whichever is smaller; the header says when the report holds fewer than all events, and Raw says "not included in this report" for the others. To view one of those records, open the original session locally and select Raw.
 
 A report is always redacted, whatever `ESTELA_REDACT` says, but redaction removes only your home directory and some token shapes. **Session text and file contents remain in the report. Read it before you share it.** See [Privacy and redaction](privacy.md).
 
@@ -37,7 +37,7 @@ A report is always redacted, whatever `ESTELA_REDACT` says, but redaction remove
 estela export-atif <session> --out trajectory.json
 ```
 
-Writes one [ATIF v1.8](https://github.com/harbor-framework/harbor/blob/main/rfcs/0001-trajectory-format.md) trajectory and prints `Wrote <path>`. Without `--out` the file is `estela-<id>.atif.json` in the working directory, where `<id>` is the first 8 characters of the session id once everything but ASCII letters, digits, `_`, and `-` is removed (`session` when nothing is left), with `-2`, `-3`, … added if that file or symlink already exists. With `--out`, Estela creates missing parent folders, overwrites an existing regular file, and refuses to write through a symbolic link or to a directory or other non-regular file (the same rules apply to `export-otlp`). For either format, Estela stages the export in a private temporary file in the destination folder and publishes it only after the write and close succeed: on failure, an existing `--out` file stays intact, no file is created at a new `--out` or default name (so the default name stays free), and the temporary file is removed on a best-effort basis.
+Writes one [ATIF v1.8](https://github.com/harbor-framework/harbor/blob/main/rfcs/0001-trajectory-format.md) trajectory and prints `Wrote <path>`. Without `--out` the file is `estela-<id>.atif.json` in the working directory, where `<id>` is the first 8 characters of the session id once everything but ASCII letters, digits, `_`, and `-` is removed (`session` when nothing is left), with `-2`, `-3`, … added if that file or symlink already exists. With `--out`, Estela creates missing parent folders, overwrites an existing regular file, and refuses to write through a symbolic link or to a directory or other non-regular file (the same rules apply to `export-otlp`). For either format, Estela stages the export in a private temporary file in the destination folder and publishes it only after the write and close succeed: on failure, an existing `--out` file stays intact, and no file is created at a new `--out` or default name (so the default name stays free). Estela tries to delete the temporary file; if deletion fails, the temporary file may remain in the destination folder.
 
 - One step per prompt, per model request with its reply and tool calls, and per compaction. Each step lists the Estela event ids it came from in `extra.estela.eventIds`.
 - Events a compaction removed produce no step; steps kept from before a compaction carry `is_copied_context: true`, and the compaction is a system step, with `extra.context_management` when the compaction records its trigger or token counts.

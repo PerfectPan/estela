@@ -20,7 +20,7 @@ export function SiteFooter({ t }: { t: Dictionary }) {
             Estela
             <span className="font-mono text-[12px] font-normal text-muted-foreground">· {t.footer.license}</span>
           </span>
-          <span className="text-[13px] text-muted-foreground italic">{t.footer.wake}</span>
+          <span className="text-[13px] text-muted-foreground">{t.footer.wake}</span>
         </div>
         <nav aria-label={t.nav.footer} className="flex flex-wrap gap-x-5 gap-y-2 text-[14px] text-muted-foreground">
           {links.map(([href, label]) => (

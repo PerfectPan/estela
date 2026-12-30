@@ -1,10 +1,8 @@
-> 中文阅读版。以英文原文 docs/guide/troubleshooting.md 为准。
-
-<!-- source-blob: b8c1df96aa659b7a302ec3aa5ef56e7da7d99288 -->
+<!-- source-blob: 89f8dd3925178ab7e23515b5eae3a8c982c8ce0a -->
 
 # 故障排查
 
-对于每一种可预期的失败情况，Estela 都会打印原因以及一行修复建议，并以状态码 1 退出。`estela --help` 可查看所有选项。
+致命的启动和命令失败会打印原因以及一行修复建议，并以状态码 1 退出。单个会话的读取错误仅作为列表行警告显示，不会阻止其他会话列出；索引目录无法打开时，会打印一条警告并在不使用缓存的情况下继续运行。`estela --help` 可查看所有选项。
 
 ## 「estela requires Node.js 24 or later.」
 
@@ -29,7 +27,7 @@ CLI 在加载其他任何模块前会先检查 Node.js 版本。运行 `node --v
 
 侧栏会显示 Estela 检查过的目录。如果你的会话位于其他路径，请在 Estela 的运行环境中设置对应代理的主目录覆盖变量（`ANTIGRAVITY_GEMINI_DIR`、`AUGGIE_CODING_AGENT_DIR`、`AUGMENT_CACHE_DIR`、`CLAUDE_CONFIG_DIR`、`CLINE_SESSION_DATA_DIR`、`CLINE_DATA_DIR`、`CLINE_DIR`、`CODEX_HOME`、`COPILOT_HOME`、`DSH_HOME`、`DIMCODE_HOME`、`GEMINI_CLI_HOME`、`GOOSE_PATH_ROOT`、`GROK_HOME`、`KIMI_CODE_HOME`、`XDG_DATA_HOME`、`PI_CODING_AGENT_DIR`、`QODER_CONFIG_DIR`、`QWEN_HOME`、`ZCODE_STORAGE_DIR`；见[支持的代理](supported-agents.zh-CN.md)），或通过路径直接打开该会话。
 
-## “会话目录不可读”
+## 出现「Session folder unreadable」（无法读取会话目录）时怎么办？
 
 Estela 无法读取某个代理的会话目录，例如当前用户进不去的 `~/.claude`。Estela 会启动并列出其他代理的会话。该代理的列表中会显示一条「无法读取」的记录及其原因，终端会说明是哪个目录、原因是什么（目录显示为 `~`）。上级目录进不去时，每个代理都会报告。出问题的是会话目录本身时，你会看到什么取决于该代理的读取器。Claude Code、Codex、DSH、Gemini CLI、Grok Build、Pi 和 Qoder CLI 每个会话一个文件，目录进不去或列不了时都会报告，有记录也有终端提示。OpenCode、ZCode、DimCode、Goose 和 Kilo CLI 读取的是目录里的一个数据库文件：目录进不去时，它们显示「无法读取」的记录，但不出终端提示；目录进得去、只是不能列出内容时，它们的会话照常列出，因为那个文件仍然读得到。Kimi Code 和 Antigravity CLI 在这两种情况下都不报告，因此显示 0 个会话和 Estela 检查过的目录，不出提示。这些代理显示 0 个会话时，请自行检查目录权限。请确认当前用户对这个目录有读权限（r），对它和上级目录有进入权限（x），或将该代理的主目录覆盖变量（见上文）指向你能读取的目录，然后重新启动。`--no-index` 对此没有帮助：无论是否使用索引，Estela 都要读取这些目录来列出会话。
 
@@ -37,13 +35,11 @@ Estela 无法读取某个代理的会话目录，例如当前用户进不去的 
 
 [会话索引](privacy.zh-CN.md#会话索引)只是缓存。如果无法打开它（例如缓存目录只读），Estela 会打印一条警告并在不使用索引的情况下继续运行。如果在启动期间建索引失败，它会以 `Could not index sessions: <reason>` 退出并建议使用 `--no-index`。
 
-当列表看起来有误或过时，可以删除缓存后重新启动：
+先使用 `--no-index` 启动一次以绕过缓存。如果列表仍有误或过时且希望重建缓存，请先退出 Estela，再删除缓存目录：
 
 ```sh
 rm -rf "${XDG_CACHE_HOME:-$HOME/.cache}/rivus-estela"
 ```
-
-使用 `--no-index` 可以在该次启动中不读写索引。
 
 ## 「与 Estela 服务的连接已断开。」
 

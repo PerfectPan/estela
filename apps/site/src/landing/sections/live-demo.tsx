@@ -7,13 +7,14 @@ const DEMO_URL = `${import.meta.env.BASE_URL}demo/`;
 
 export function LiveDemo({ t, sectionId, headingId, active }: SectionProps) {
   const d = t.demo;
-  const capCls = "flex h-10 items-center gap-3 border-b border-border px-4 font-mono text-[12px] text-muted-foreground";
+  const capCls =
+    "flex min-h-11 flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2 font-mono text-[12px] text-muted-foreground";
   const btnCls = buttonVariants({ size: "lg", variant: "outline" });
   return (
     <section aria-labelledby={headingId} id={sectionId} className="border-y border-border bg-secondary">
       <div className={WRAP}>
         <div className="flex flex-col gap-8 lg:flex-row lg:items-end lg:justify-between">
-          <SectionHeading id={headingId} eyebrow={d.eyebrow} title={d.title} lead={d.lead} />
+          <SectionHeading id={headingId} title={d.title} lead={d.lead} />
           <a href={DEMO_URL} target="_blank" rel="noopener" className={btnCls}>
             {d.open}
             <ExternalIcon />
@@ -21,8 +22,11 @@ export function LiveDemo({ t, sectionId, headingId, active }: SectionProps) {
         </div>
         <figure className={`mt-12 overflow-hidden rounded-xl border border-input bg-background ${SHADOW}`}>
           <figcaption className={capCls}>
-            <span className="size-2 rounded-full bg-kind-user" aria-hidden="true" />
-            <span className="truncate">npx @rivus/estela build --out-dir demo → demo/index.html</span>
+            <code className="text-foreground select-all">npx @rivus/estela build --out-dir demo</code>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-secondary px-2.5 py-0.5 text-[11px] text-muted-foreground">
+              <span>{d.outputLabel}</span>
+              <code className="text-foreground">demo/index.html</code>
+            </span>
           </figcaption>
           {active ? (
             <iframe

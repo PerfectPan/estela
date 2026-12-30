@@ -1,17 +1,15 @@
-> 中文阅读版。以英文原文 docs/reference/mcp-tools.md 为准。
-
-<!-- source-blob: 09a6741ac18f0a454b27d1055eac10cedf27548c -->
+<!-- source-blob: a887362d4b3975b7400ea1e427148ec81c15e91a -->
 
 # MCP 工具参考
 
-读者对象：针对 `estela mcp` 编写 MCP 客户端的人，或修改工具的人。本页按照 `packages/server/src/agent-tools/` 中的代码定义（`inputs.ts`、`session-list.ts`、`trace-reads.ts`、`event-list.ts`、`event-read.ts`、`context-diff.ts`、`session-cost.ts`、`bounds.ts`、`register.ts`），列出每个工具的输入 schema 和结果字段。服务器搭建方式见 [MCP 指南](../guide/mcp.zh-CN.md)；semver 覆盖范围见[公共接口](public-interface.zh-CN.md#mcp-工具)。
+读者对象：针对 `estela mcp` 编写 MCP 客户端的人。本页列出每个工具的输入 schema、结果字段、大小上限和错误格式。服务器搭建方式见 [MCP 指南](../guide/mcp.zh-CN.md)；semver 覆盖范围见[公共接口](public-interface.zh-CN.md#mcp-工具)。
 
 ## 约定
 
 - 每个工具都是只读的。每个输入都是 JSON 对象；传入未知属性会报错。
-- 每个结果都是不超过 40,000 个字符的紧凑 JSON 文本。
+- 调用成功时返回一段不超过 40,000 个字符的紧凑 JSON 文本；调用失败时返回一条带脱敏文本消息的 MCP 错误（`isError: true`）。
 - 时间均为 ISO 8601 UTC 字符串。路径中的主目录显示为 `~`。
-- 缺失的字段表示日志未记录。在 `summary: "pending"` 的会话条目中，缺失的计数表示尚未计算完成。计数从不默认设为 0。
+- 缺失的字段可能表示日志未记录、未请求可选明细、会话摘要仍在计算（`summary: "pending"`），或为满足大小上限而省略了详情（见 `omitted` / `truncated`）。计数从不默认设为 0。
 - 会话工具中的 `traceId` 为可选项；省略时指向 `current`，即启动服务器时指定的会话（只有 `estela mcp <session>` 和带会话启动的开发服务器才有该会话）。
 - 事件和泳道 id 仅当由 1 到 128 个字母、数字、`_`、`.`、`:`、`-` 组成且脱敏后保持不变时才按原样返回；其他任何 id 返回为 `@e<n>`（事件，按位置）或 `@l<n>`（泳道，按位置），且所有工具也接受该形式作为输入。重复 id 指向带有该 id 的最后一个事件。指向不存在的事件或泳道的引用（`parentId`、`shadowedBy`、`recordedBy`、泳道的 `parentId`）保留原文，除非它本身形似别名：这时返回 `@e?` 或 `@l?`，以免指向另一个事件。这两种形式作为输入传回时都不会被解析成事件或泳道。
 - `cwd` 与每个会话记录的工作目录比较，比较在脱敏之前进行，因此脱敏后文字相同的两个目录可以区分开。`~` 指代理运行时所在的主目录或服务器用户的主目录。按服务器读取会话所用的平台比较：POSIX 路径按书写形式比较，Windows 路径不区分大小写，`/` 和 `\` 等同。
