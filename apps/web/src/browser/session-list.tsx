@@ -2,18 +2,19 @@ import type { AgentListEntry, SessionContentHit, SessionListRow } from "@rivus/e
 import type { JSX } from "solid-js";
 import { createMemo, For } from "solid-js";
 import { AgentMark } from "@/components/agent-mark.tsx";
+import { browserText as b } from "@/i18n/browser.ts";
 import { dash, dur, num, numOpt } from "@/i18n/locale-format.ts";
-import { locale, translate as t } from "@/i18n/locale.ts";
+import { locale } from "@/i18n/locale.ts";
 import * as fmt from "@/lib/format.ts";
 import { RowBadges } from "./row-badges.tsx";
 import { RowSummary } from "./row-summary.tsx";
 
 const HEAD = [
-  ["hidden w-[60px] md:inline", "browser.turns"],
-  ["hidden w-[56px] sm:inline md:w-[70px]", "browser.requests"],
-  ["w-[54px] sm:w-[76px]", "browser.tokens"],
-  ["hidden w-[70px] md:inline", "browser.duration"],
-  ["w-[56px] sm:w-[70px]", "browser.active"]
+  ["hidden w-[60px] md:inline", "turns"],
+  ["hidden w-[56px] sm:inline md:w-[70px]", "requests"],
+  ["w-[54px] sm:w-[76px]", "tokens"],
+  ["hidden w-[70px] md:inline", "duration"],
+  ["w-[56px] sm:w-[70px]", "active"]
 ] as const;
 const optId = (id: string) => `session-${id}`;
 const isNarrowViewport = () =>
@@ -67,23 +68,23 @@ export function SessionList(props: {
   const dayKeys = createMemo(() => grouped().keys, undefined, {
     equals: (a, b) => a.length === b.length && a.every((k, i) => k === b[i])
   });
-  const heading = (b: fmt.DayBucket) =>
-    b.kind === "day"
-      ? fmt.formatDayHeading(b.day, locale(), props.now)
-      : b.kind === "today"
+  const heading = (bucket: fmt.DayBucket) =>
+    bucket.kind === "day"
+      ? fmt.formatDayHeading(bucket.day, locale(), props.now)
+      : bucket.kind === "today"
         ? fmt.relativeDay(0, locale())
-        : b.kind === "yesterday"
+        : bucket.kind === "yesterday"
           ? fmt.relativeDay(-1, locale())
-          : t("browser.earlierThisWeek");
+          : b("earlierThisWeek");
 
   return (
     <div class="flex min-h-0 flex-1 flex-col">
       <div class={S.head} aria-hidden="true">
         <span class="w-[22px] shrink-0" />
-        <span class="min-w-0 flex-1 whitespace-nowrap">{t("browser.session")}</span>
+        <span class="min-w-0 flex-1 whitespace-nowrap">{b("session")}</span>
         <span class="hidden w-16 shrink-0 sm:inline" />
         <For each={HEAD}>
-          {([cls, k]) => <span class={`${cls} shrink-0 text-right whitespace-nowrap`}>{t(k)}</span>}
+          {([cls, k]) => <span class={`${cls} shrink-0 text-right whitespace-nowrap`}>{b(k)}</span>}
         </For>
       </div>
       <div
@@ -91,7 +92,7 @@ export function SessionList(props: {
         class={S.list}
         role="listbox"
         tabIndex={0}
-        aria-label={t("browser.title")}
+        aria-label={b("title")}
         aria-activedescendant={props.selected ? optId(props.selected) : undefined}
         onKeyDown={props.onKeyDown}
       >

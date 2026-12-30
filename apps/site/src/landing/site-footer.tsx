@@ -1,5 +1,5 @@
 import type { Dictionary } from "@/i18n/dictionary.en.ts";
-import { CHANGELOG, NPM, REPOSITORY, SECURITY } from "@/content/links.ts";
+import { CHANGELOG, DEVFRAME, NPM, REPOSITORY, SECURITY } from "@/content/links.ts";
 import { SiteLogo } from "./site-logo.tsx";
 
 export function SiteFooter({ t }: { t: Dictionary }) {
@@ -21,6 +21,17 @@ export function SiteFooter({ t }: { t: Dictionary }) {
             <span className="font-mono text-[12px] font-normal text-muted-foreground">· {t.footer.license}</span>
           </span>
           <span className="text-[13px] text-muted-foreground">{t.footer.wake}</span>
+          <span className="text-[13px] text-muted-foreground">
+            {t.footer.builtWithPrefix}
+            <a
+              href={DEVFRAME}
+              rel="noopener"
+              className="underline decoration-border underline-offset-4 transition-colors hover:text-foreground hover:decoration-foreground"
+            >
+              DevFrame
+            </a>
+            {t.footer.builtWithSuffix}
+          </span>
         </div>
         <nav aria-label={t.nav.footer} className="flex flex-wrap gap-x-5 gap-y-2 text-[14px] text-muted-foreground">
           {links.map(([href, label]) => (

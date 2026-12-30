@@ -230,7 +230,9 @@ export function Inspector(props: { state: WorkspaceState; start: number; embedde
       </p>
     );
   const asideCls = () => {
-    const width = props.embedded ? "@[760px]:w-[clamp(340px,38%,470px)]" : "@[760px]:w-[470px]";
+    const width = props.embedded
+      ? "@[760px]:w-[var(--inspector-w,clamp(340px,38%,470px))] @[760px]:max-w-[70%]"
+      : "@[760px]:w-[var(--inspector-w,470px)] @[760px]:max-w-[70%]";
     return fmt.cx(S.aside, "w-full", width, entry() ? S.expanded : "@[760px]:h-auto");
   };
   const scrollCls = () => {

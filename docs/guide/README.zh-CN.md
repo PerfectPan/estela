@@ -1,8 +1,28 @@
-<!-- source-blob: 3ef98e4329f7a66a55758f3e938a2996a07e7f23 -->
+<!-- source-blob: ca84a0b435e847d62f48d4a6992f46dcd08ee4ba -->
 
 # 用户指南
 
 Estela 读取代理保存在你本机上的会话日志，并在本地网页中展示：在一个列表中汇总所有会话，并在单个会话中展示其请求、事件、Token 数、目录价费用以及模型在每个请求时收到的上下文。
+
+## 快速开始
+
+需要 Node.js 24 或更高版本，无需全局安装：
+
+```sh
+npx @rivus/estela
+npx @rivus/estela path/to/session.jsonl
+npx @rivus/estela build path/to/session.jsonl
+npx @rivus/estela mcp
+```
+
+- 第一条命令在 `http://localhost:7392` 浏览本机全部会话。
+- 第二条直接打开单个会话文件。
+- 第三条导出已脱敏的单文件 HTML 报告。
+- 第四条启动只读 stdio MCP 服务。
+
+全局安装、`--pick`、`--port` 和搜索选项见[入门](getting-started.zh-CN.md)。
+
+## 指南目录
 
 如果是初次使用，建议按以下顺序阅读：
 

@@ -4,6 +4,7 @@ import { Btn } from "@/components/btn.tsx";
 import { Icon } from "@/components/icon.tsx";
 import { Metric } from "@/components/metric.tsx";
 import { UnknownFormatHint } from "@/components/unknown-format-hint.tsx";
+import { browserText as b } from "@/i18n/browser.ts";
 import { dash, dur, numOpt, tps } from "@/i18n/locale-format.ts";
 import { locale, translate as t } from "@/i18n/locale.ts";
 import { costBasisText, listCostText } from "@/lib/cost-text.ts";
@@ -38,13 +39,11 @@ export function SessionPreview(props: {
   };
   const shape = () => ready()?.shape ?? [];
   const hitLabel = (k: SessionContentHit["kind"]) =>
-    t(
-      k === "assistant"
-        ? "inspector.titles.reply"
-        : k === "reasoning"
-          ? "inspector.titles.reasoning"
-          : "browser.toolResult"
-    );
+    k === "assistant"
+      ? t("inspector.titles.reply")
+      : k === "reasoning"
+        ? t("inspector.titles.reasoning")
+        : b("toolResult");
   const m = (v: string, l: string, tone?: "default" | "muted", title?: string, testId?: string) => (
     <Metric value={v} label={l} tone={tone} title={title} testId={testId} />
   );
@@ -81,11 +80,11 @@ export function SessionPreview(props: {
       )}
       <PreviewShape state={props.row.state} shape={shape()} />
       <div class="grid grid-cols-2 gap-x-3 gap-y-4">
-        {m(duration(), t("browser.durationLabel"))}
-        {m(numOpt(ready()?.requests), t("browser.requestsLabel"))}
-        {m(fmt.formatInOut(ready()?.inputTokens, ready()?.outputTokens, dash()), t("browser.tokensInOut"))}
+        {m(duration(), b("durationLabel"))}
+        {m(numOpt(ready()?.requests), b("requestsLabel"))}
+        {m(fmt.formatInOut(ready()?.inputTokens, ready()?.outputTokens, dash()), b("tokensInOut"))}
         {speed() && m(speed()!, t("speed.label"), undefined, t("speed.basis"), "list-speed")}
-        {m(pair(numOpt(ready()?.compactions), numOpt(ready()?.subagents)), t("browser.compactionsSubagents"))}
+        {m(pair(numOpt(ready()?.compactions), numOpt(ready()?.subagents)), b("compactionsSubagents"))}
         {m(listCostText(ready()?.requests, ready()?.cost), t("cost.label"), costTone(), costTip(), "list-cost")}
       </div>
       {props.hit ? (
@@ -96,13 +95,13 @@ export function SessionPreview(props: {
       ) : (
         props.row.firstPrompt && (
           <div class="flex min-h-0 flex-col gap-2">
-            <span class="section-label text-muted-foreground">{t("browser.firstPrompt")}</span>
+            <span class="section-label text-muted-foreground">{b("firstPrompt")}</span>
             <p class={`${S.body} line-clamp-[9] whitespace-pre-line`}>{unwrapDisplayPrompt(props.row.firstPrompt)}</p>
           </div>
         )
       )}
       <Btn disabled={props.row.state === "failed"} class={S.open} onClick={() => props.onOpen(props.row.traceId)}>
-        {t(props.hit ? "browser.openMatch" : "common.openSession")}
+        {props.hit ? b("openMatch") : t("common.openSession")}
         <Icon name="arrowRight" size={15} />
       </Btn>
     </>

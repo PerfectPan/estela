@@ -18,8 +18,13 @@ export function ShowcaseVideo({ t, sectionId, headingId, active }: SectionProps)
   const capCls = "border-t border-border bg-secondary px-4 py-2.5 text-[13px] text-muted-foreground";
   return (
     <section aria-labelledby={headingId} id={sectionId} className={WRAP}>
-      <SectionHeading id={headingId} title={s.title} lead={s.lead} />
-      <figure className={`mt-12 overflow-hidden rounded-xl border border-input bg-secondary ${SHADOW}`}>
+      <div data-reveal="">
+        <SectionHeading id={headingId} title={s.title} lead={s.lead} />
+      </div>
+      <figure
+        data-reveal=""
+        className={`mt-8 overflow-hidden rounded-xl border border-input bg-secondary md:mt-10 ${SHADOW}`}
+      >
         <div className="relative ring-1 ring-black/10 ring-inset dark:ring-white/10">
           {active ? (
             <video aria-label={s.label} {...videoProps} {...MEDIA_DIMS} />

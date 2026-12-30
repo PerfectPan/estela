@@ -104,4 +104,45 @@ describe("remarkDocsPre", () => {
     );
     expect(() => remarkDocsPre()({ type: "root", children: [] }, {})).toThrow("expected a file path");
   });
+
+  it("transforms npx and global npm install blocks into CodeBlockTabs and leaves other shell blocks untouched", () => {
+    const tree: Root = {
+      type: "root",
+      children: [
+        { type: "code", lang: "sh", value: "npx @rivus/estela\nnpx @rivus/estela mcp" },
+        { type: "code", lang: "sh", value: "npm install -g @rivus/estela\nestela" },
+        { type: "code", lang: "sh", value: "pnpm install\npnpm build" },
+        { type: "code", lang: "sh", value: "estela --pick" }
+      ]
+    };
+    remarkDocsPre()(tree, { path: "/repo/docs/guide/getting-started.md" });
+    expect(tree.children[0]?.type).toBe("mdxJsxFlowElement");
+    expect(tree.children[1]?.type).toBe("mdxJsxFlowElement");
+    expect(tree.children[2]).toEqual({ type: "code", lang: "sh", value: "pnpm install\npnpm build" });
+    expect(tree.children[3]).toEqual({ type: "code", lang: "sh", value: "estela --pick" });
+
+    const first = tree.children[0];
+    if (first?.type !== "mdxJsxFlowElement") {
+      throw new Error("expected CodeBlockTabs node");
+    }
+    expect(first.name).toBe("CodeBlockTabs");
+    expect(first.attributes).toContainEqual({ type: "mdxJsxAttribute", name: "groupId", value: "estela-pm" });
+    expect(first.children.slice(1).map((tab) => (tab.type === "mdxJsxFlowElement" ? tab.children[0] : null))).toEqual([
+      { type: "code", lang: "sh", value: "npx @rivus/estela\nnpx @rivus/estela mcp" },
+      { type: "code", lang: "sh", value: "pnpm dlx @rivus/estela\npnpm dlx @rivus/estela mcp" },
+      { type: "code", lang: "sh", value: "yarn dlx @rivus/estela\nyarn dlx @rivus/estela mcp" },
+      { type: "code", lang: "sh", value: "bunx @rivus/estela\nbunx @rivus/estela mcp" }
+    ]);
+
+    const second = tree.children[1];
+    if (second?.type !== "mdxJsxFlowElement") {
+      throw new Error("expected second CodeBlockTabs node");
+    }
+    expect(second.children.slice(1).map((tab) => (tab.type === "mdxJsxFlowElement" ? tab.children[0] : null))).toEqual([
+      { type: "code", lang: "sh", value: "npm install -g @rivus/estela\nestela" },
+      { type: "code", lang: "sh", value: "pnpm add -g @rivus/estela\nestela" },
+      { type: "code", lang: "sh", value: "yarn global add @rivus/estela\nestela" },
+      { type: "code", lang: "sh", value: "bun add -g @rivus/estela\nestela" }
+    ]);
+  });
 });

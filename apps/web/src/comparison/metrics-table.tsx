@@ -1,5 +1,6 @@
 import type { SessionComparison } from "@rivus/estela-kernel";
 import { For } from "solid-js";
+import { browserText as b } from "@/i18n/browser.ts";
 import { comparisonText as c } from "@/i18n/comparison.ts";
 import { translate as t } from "@/i18n/locale.ts";
 import { costBasisText, priceVersionText } from "@/lib/cost-text.ts";
@@ -24,7 +25,7 @@ const metricLabel = (f: keyof SessionComparison["totals"]) =>
   f === "input" || f === "output" || f === "duration" || f === "usd"
     ? t(`bottlenecks.${f}`)
     : f === "turns"
-      ? t("browser.turns")
+      ? b("turns")
       : f === "compactions"
         ? t("timeline.compactionsLabel")
         : f === "failedTools"

@@ -10,7 +10,7 @@ import * as f from "../../test/support/fixtures.ts";
 import { byId, useMount } from "../../test/support/mount.ts";
 import { Bottlenecks } from "./bottlenecks/panel.tsx";
 import { Inspector } from "./inspector/inspector.tsx";
-import { createEventCache, cutAt, rawFetchKey, textChunks } from "./inspector/text-view.tsx";
+import { createEventCache, cutAt, rawFetchKey, textChunks, TextView } from "./inspector/text-view.tsx";
 import type { LoadedSession } from "./model/load-session.ts";
 import { createWorkspaceState } from "./model/workspace-state.ts";
 import { ErrorPanel } from "./error-panel.tsx";
@@ -279,5 +279,41 @@ describe("Workspace, Inspector, and Bottlenecks", () => {
     ]);
     host.querySelector<HTMLButtonElement>("table + button")!.click();
     expect(host.querySelectorAll("tbody tr")).toHaveLength(26);
+    unmount();
+
+    const jsonText = '{\n  "Path": "~/a.md",\n  "count": 2,\n  "ok": true\n}';
+    const writeText = vi.fn<(v: string) => Promise<void>>(() => Promise.resolve());
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    const tv = mount(() => (
+      <TextView
+        text={jsonText}
+        match={{
+          event: f.event({ id: "j1", kind: "user", payload: { text: jsonText } }),
+          text: jsonText,
+          pattern: /"Path": "~\/a\.md"/i
+        }}
+      />
+    ));
+    expect(byId(tv, "inspector-body")?.textContent).toBe(jsonText);
+    expect(tv.querySelectorAll("mark")).toHaveLength(1);
+    expect(tv.querySelector("mark")?.textContent).toBe('"Path": "~/a.md"');
+    expect(byId(tv, "inspector-body")?.contains(byId(tv, "copy-text"))).toBe(false);
+    byId(tv, "copy-text")!.click();
+    await f.tick();
+    expect(writeText).toHaveBeenCalledWith(jsonText);
+    unmount();
+
+    const resEl = mount(() => <Workspace mode="standalone" traceId="t1" connect={conn()} />);
+    await f.tick();
+    const tResize = byId(resEl, "timeline-resizer")!;
+    tResize.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    expect(resEl.querySelector("[data-testid=timeline-plot]")?.closest("div")?.style.height).not.toBe("");
+    tResize.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(resEl.querySelector("[data-testid=timeline-plot]")?.closest("div")?.style.height).toBe("");
+    const iResize = byId(resEl, "inspector-resizer")!;
+    iResize.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+    expect(byId(resEl, "workspace-split")?.style.getPropertyValue("--inspector-w")).toBe("494px");
+    iResize.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(byId(resEl, "workspace-split")?.style.getPropertyValue("--inspector-w")).toBe("");
   });
 });

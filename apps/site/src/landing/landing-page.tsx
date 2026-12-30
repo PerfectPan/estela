@@ -1,5 +1,6 @@
-import { useLayoutEffect, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { Locale } from "@/i18n/locale.ts";
+import { useLandingReveal } from "@/hooks/use-landing-reveal.ts";
 import { useLanguage } from "@/hooks/use-language.ts";
 import { dictionaryOf } from "@/i18n/locale.ts";
 import { cx } from "@/lib/cva.ts";
@@ -29,9 +30,11 @@ function setMetaContent(selector: string, content: string) {
 }
 
 export function LandingPage({ locale }: { locale: Locale }) {
+  const rootRef = useRef<HTMLDivElement>(null);
   const [hydrated, setHydrated] = useState(false);
   const active = useLanguage().lang === locale;
   const t = dictionaryOf(locale);
+  useLandingReveal(rootRef, active);
   useLayoutEffect(() => {
     setHydrated(true);
     if (!active) {
@@ -49,7 +52,14 @@ export function LandingPage({ locale }: { locale: Locale }) {
   // Before hydration, display: none alone hides the inactive tree so <html lang="zh-CN"> never hits an inverted aria-hidden.
   const ariaHidden = hydrated ? !active : undefined;
   return (
-    <div lang={locale} data-lang={locale} aria-hidden={ariaHidden} inert={hydrated && !active} className={cls}>
+    <div
+      ref={rootRef}
+      lang={locale}
+      data-lang={locale}
+      aria-hidden={ariaHidden}
+      inert={hydrated && !active}
+      className={cls}
+    >
       <SiteHeader locale={locale} t={t} />
       <main id={id("main")}>
         <Hero locale={locale} t={t} topId={id("top")} />

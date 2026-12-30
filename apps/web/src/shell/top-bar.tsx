@@ -70,7 +70,7 @@ const S = {
 export function TopBar(props: {
   crumbs?: string[];
   onJump?: () => void;
-  jumpLabel?: MessageKey;
+  jumpText?: string;
   searchIcon?: boolean;
   actions?: JSX.Element;
   report?: boolean;
@@ -142,7 +142,7 @@ export function TopBar(props: {
           >
             <Icon name="search" />
           </Show>
-          <span class="sr-only sm:not-sr-only">{t(props.jumpLabel ?? "common.goToEvents")}</span>
+          <span class="sr-only sm:not-sr-only">{props.jumpText ?? t("common.goToEvents")}</span>
           <kbd aria-hidden="true" class={S.kbd}>
             {shortcutHint()}
           </kbd>

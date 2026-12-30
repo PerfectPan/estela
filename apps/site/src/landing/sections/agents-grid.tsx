@@ -13,7 +13,7 @@ export function AgentsGrid({ t, sectionId, headingId }: SectionProps) {
   return (
     <section aria-labelledby={headingId} id={sectionId} className="border-y border-border bg-secondary">
       <div className={WRAP}>
-        <div className="flex flex-col gap-5 md:flex-row md:items-end md:justify-between">
+        <div data-reveal="" className="flex flex-col gap-5 md:flex-row md:items-end md:justify-between">
           <SectionHeading id={headingId} title={t.agents.title} lead={t.agents.lead} />
           <Link
             to="/docs/$/"
@@ -24,7 +24,7 @@ export function AgentsGrid({ t, sectionId, headingId }: SectionProps) {
             <ArrowRightIcon size={14} />
           </Link>
         </div>
-        <ul className={gridCls}>
+        <ul data-reveal="" className={gridCls}>
           {AGENTS.map((a) => (
             <li key={a.id} className="flex min-h-[148px] flex-col bg-background p-5">
               <div className="flex items-center gap-2.5">

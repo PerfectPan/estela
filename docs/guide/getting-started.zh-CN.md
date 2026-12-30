@@ -1,16 +1,16 @@
-<!-- source-blob: 4692070f3781ea45284ae52d74438288da856aae -->
+<!-- source-blob: 7d0f11cc6372da6712b1c9a52c41ca9d267c16dd -->
 
 # 入门
 
 ## 运行方式
 
-Estela 需要 Node.js 24 或更高版本，可在 macOS、Linux 和 Windows 上运行。无需安装即可直接运行：
+Estela 需要 Node.js 24 或更高版本，可在 macOS、Linux 和 Windows 上运行。无需安装即可直接运行（也可使用 `pnpm dlx`、`yarn dlx` 或 `bunx`）：
 
 ```sh
 npx @rivus/estela
 ```
 
-或者一次性全局安装 `estela` 命令：
+或者一次性全局安装 `estela` 命令（也可使用 `pnpm add -g`、`yarn global add` 或 `bun add -g`）：
 
 ```sh
 npm install -g @rivus/estela

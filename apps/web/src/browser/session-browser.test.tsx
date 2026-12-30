@@ -2,6 +2,7 @@
 import type { SessionListRow } from "@rivus/estela-core";
 import { batch } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { browserEn } from "@/i18n/browser.en.ts";
 import { en } from "@/i18n/dictionary.en.ts";
 import { hitOf } from "../../test/support/fixtures.ts";
 import { byId, useMount } from "../../test/support/mount.ts";
@@ -133,7 +134,7 @@ describe("SessionBrowser and SessionPreview", () => {
       const onOpenNarrow = vi.fn<Parameters<typeof SessionBrowser>[0]["onOpen"]>();
       const narrow = mount(() => <SessionBrowser onOpen={onOpenNarrow} />);
       const bar = byId(narrow, "mobile-session-bar");
-      expect(bar?.querySelector("button")?.textContent).toContain(en.browser.openMatch);
+      expect(bar?.querySelector("button")?.textContent).toContain(browserEn.openMatch);
       bar?.querySelector("button")?.click();
       expect(onOpenNarrow).toHaveBeenCalledTimes(1);
       narrow.querySelector<HTMLElement>('[data-trace-id="b"]')?.click();

@@ -2,6 +2,7 @@ import type { SessionListRow } from "@rivus/estela-core";
 import type { JSX } from "solid-js";
 import { Btn } from "@/components/btn.tsx";
 import { Icon } from "@/components/icon.tsx";
+import { browserText as b } from "@/i18n/browser.ts";
 import { translate as t } from "@/i18n/locale.ts";
 import { escapeBidi, unwrapDisplayPrompt } from "@/lib/event-text.ts";
 
@@ -35,7 +36,7 @@ export function MobileSessionBar(props: {
           </span>
           <div class="flex shrink-0 items-center gap-2">
             <Btn class={S.open} onClick={() => props.onOpen(props.row.traceId)}>
-              {t(props.hasHit ? "browser.openMatch" : "common.openSession")}
+              {props.hasHit ? b("openMatch") : t("common.openSession")}
               <Icon name="arrowRight" size={14} />
             </Btn>
             {props.action}

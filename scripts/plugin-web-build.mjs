@@ -6,6 +6,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { REPORT_DATA_PLACEHOLDER, reportCspMeta, scriptSafe } from "../packages/core/src/report/html.ts";
 
 const FONTSOURCE_IMPORT = /^\s*@import\s+["']@fontsource\/[^"']+["']\s*;\s*$/gm;
+const EMBED_SOURCE_EXCLUSIONS = '@source not "./browser";\n@source not "./comparison";\n';
 const CSP_META = /<meta\b[^>]*http-equiv=["']Content-Security-Policy["'][^>]*>/i;
 const ENTRY_SCRIPT = /<script\s+type="module"\s+src="\.\/main\.tsx"><\/script>/;
 
@@ -30,7 +31,9 @@ export function stripEmbedFonts() {
     enforce: "pre",
     transform(code, id) {
       const file = id.split("?", 1)[0]?.replaceAll("\\", "/");
-      return file?.endsWith("/styles.css") ? code.replace(FONTSOURCE_IMPORT, "") : undefined;
+      return file?.endsWith("/styles.css")
+        ? `${EMBED_SOURCE_EXCLUSIONS}${code.replace(FONTSOURCE_IMPORT, "")}`
+        : undefined;
     }
   };
 }

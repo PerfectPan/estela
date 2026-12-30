@@ -5,9 +5,11 @@ import { elRef } from "@/lib/format.ts";
 import { Bottlenecks } from "../bottlenecks/panel.tsx";
 import * as tm from "../model/timeline-model.ts";
 import type { WorkspaceState } from "../model/workspace-state.ts";
+import { createTimelineResizer, fitSubLanes, trackPointerDrag } from "../pane-resizer.ts";
 import { BrushHandle, type BrushEdge } from "./brush-handle.tsx";
 import { CompactionLayer } from "./compaction-layer.tsx";
 import { MainLane } from "./main-lane.tsx";
+import { Resizer } from "./resizer.tsx";
 import { SearchMarks } from "./search-marks.tsx";
 import { SubLane } from "./sub-lane.tsx";
 import { TimelineAxis } from "./timeline-axis.tsx";
@@ -19,26 +21,6 @@ const labelFont = (el?: Element) =>
   typeof document === "undefined"
     ? "12px sans-serif"
     : `12px ${getComputedStyle(el?.isConnected ? el : document.body).fontFamily}`;
-
-function trackDrag(target: Element, event: PointerEvent, onMove: (move: Event) => void, onEnd: () => void): void {
-  target.setPointerCapture(event.pointerId);
-  let done = false;
-  const end = () => {
-    if (done) {
-      return;
-    }
-    done = true;
-    target.removeEventListener("pointermove", onMove);
-    target.removeEventListener("pointerup", end);
-    target.removeEventListener("pointercancel", end);
-    target.removeEventListener("lostpointercapture", end);
-    onEnd();
-  };
-  target.addEventListener("pointermove", onMove);
-  target.addEventListener("pointerup", end);
-  target.addEventListener("pointercancel", end);
-  target.addEventListener("lostpointercapture", end);
-}
 
 function nearestRequestBar(lane: tm.LaneDraw, isMain: boolean, scale: tm.TimeScale, x: number): string | undefined {
   const rendered = tm.bucketBars(lane.bars, scale, isMain ? tm.MAIN_GAP : tm.SUB_GAP);
@@ -84,7 +66,7 @@ function createTimelineInteraction(ctx: {
     const sc = ctx.scale();
     const [startX, lane, shift, anchor] = [localX(e), ctx.laneAt(localY(e)), e.shiftKey, tm.tsOf(sc, localX(e))];
     let moved = false;
-    trackDrag(
+    trackPointerDrag(
       e.currentTarget,
       e,
       (move) => {
@@ -125,7 +107,7 @@ function createTimelineInteraction(ctx: {
     e.stopPropagation();
     e.currentTarget.focus();
     ctx.setDragging(true);
-    trackDrag(
+    trackPointerDrag(
       e.currentTarget,
       e,
       (move) => {
@@ -157,9 +139,51 @@ function createTimelineInteraction(ctx: {
   return { onPlotDown, onHandleDown, onHandleKey };
 }
 
+function formatRangeText(timed: boolean, count: number, range: tm.TimeRange | undefined, scale: tm.TimeScale): string {
+  const formatted = num(count);
+  if (!timed) {
+    return t("timeline.rangeAllUntimed", { count: formatted });
+  }
+  return range
+    ? t("timeline.rangeSelected", {
+        from: dur(range.from - scale.start),
+        to: dur(range.to - scale.start),
+        count: formatted
+      })
+    : t("timeline.rangeAll", { duration: dur(scale.end - scale.start), count: formatted });
+}
+
+function handleTimelineEsc(e: KeyboardEvent, open: boolean, close: () => void): void {
+  if (open && e.key === "Escape" && !e.defaultPrevented && !e.isComposing) {
+    e.preventDefault();
+    e.stopPropagation();
+    close();
+    if (e.currentTarget instanceof HTMLElement) {
+      e.currentTarget.querySelector<HTMLButtonElement>('[aria-controls="bottlenecks"]')?.focus();
+    }
+  }
+}
+
+function timelineOverhead(hasSearch: boolean): number {
+  return L.firstLane + 36 - L.laneStep + (hasSearch ? 18 : 0);
+}
+
+function measurePlotStart(subs: readonly tm.LaneDraw[], measure: (text: string) => number): number {
+  const widest = Math.max(measure(t("timeline.mainAgent")), ...subs.map((d) => measure(d.lane.title ?? d.lane.id)));
+  return Math.min(L.maxX0, Math.max(L.x0, L.labelX + widest + 16));
+}
+
+function timelineCompactions(data: tm.TimelineData): tm.CompactionMark[] {
+  return [data.main, ...data.subs].flatMap((d) => d.compactions).toSorted((a, b) => a.ts - b.ts);
+}
+
+function timelineBrushRect(range: tm.TimeRange | undefined, scale: tm.TimeScale) {
+  return range && { x: tm.xOf(scale, range.from), w: Math.max(0, tm.xOf(scale, range.to) - tm.xOf(scale, range.from)) };
+}
+
 export function Timeline(props: { state: WorkspaceState; compareId?: string }) {
   const s = props.state;
-  const [host, svg] = [elRef<HTMLDivElement>(), elRef<SVGSVGElement>()];
+  const [section, host, svg] = [elRef<HTMLElement>(), elRef<HTMLDivElement>(), elRef<SVGSVGElement>()];
   const [panel, setPanel] = createSignal<"timeline" | "bottlenecks">("timeline");
   const [dragging, setDragging] = createSignal(false);
   const open = () => panel() === "bottlenecks";
@@ -176,14 +200,20 @@ export function Timeline(props: { state: WorkspaceState; compareId?: string }) {
 
   const data = () => s.timeline();
   const measureLabel = (text: string) => tm.measureText(text, labelFont(fontSource()));
-  const subs = createMemo(() => data().subs.slice(0, L.maxSubLanes));
-  const plotStart = createMemo(() => {
-    const widest = Math.max(
-      measureLabel(t("timeline.mainAgent")),
-      ...subs().map((d) => measureLabel(d.lane.title ?? d.lane.id))
-    );
-    return Math.min(L.maxX0, Math.max(L.x0, L.labelX + widest + 16));
+  const resizer = createTimelineResizer({
+    open,
+    section: () => section.el,
+    host: () => host.el,
+    fallbackHeight: () => Number(svg.el?.getAttribute("height") ?? 140),
+    contentMaxHeight: () => tm.axisTop(data().subs.length, false) + (s.search.pattern() ? 18 : 0) + 22,
+    laneStep: L.laneStep
   });
+  const { customHeight, bnHeight, resizing, maxDragH, onResizeDown, onResizeKey } = resizer;
+  const subs = createMemo(() => {
+    const overhead = timelineOverhead(Boolean(s.search.pattern()));
+    return fitSubLanes(data().subs, customHeight(), maxDragH(), L.maxSubLanes, overhead, L.laneStep);
+  });
+  const plotStart = createMemo(() => measurePlotStart(subs(), measureLabel));
   const scale = createMemo(() => tm.makeScale(data().start, data().end, plotStart(), width() - L.right));
   const extra = () => data().subs.length - subs().length;
   const bottom = createMemo(() => tm.axisTop(subs().length, extra() > 0));
@@ -191,11 +221,8 @@ export function Timeline(props: { state: WorkspaceState; compareId?: string }) {
   const height = () => axis() + 22;
   const range = () => (!data().timed || tm.isFullRange(s.range(), scale()) ? undefined : s.range());
   const edges = () => range() ?? { from: scale().start, to: scale().end };
-  const compactions = createMemo(() =>
-    [data().main, ...data().subs].flatMap((d) => d.compactions).toSorted((a, b) => a.ts - b.ts)
-  );
+  const compactions = createMemo(() => timelineCompactions(data()));
   const commit = (next: tm.TimeRange) => data().timed && s.setRange(tm.isFullRange(next, scale()) ? undefined : next);
-  const elapsed = (ts: number) => ts - scale().start;
   const laneAt = (y: number) =>
     subs().length === 0 || y < L.firstLane - L.laneStep / 2
       ? data().main
@@ -205,45 +232,34 @@ export function Timeline(props: { state: WorkspaceState; compareId?: string }) {
     svg: () => svg.el,
     scale,
     timed: () => data().timed,
-    isMain: (lane) => lane === data().main,
+    isMain: (l) => l === data().main,
     range,
     edges,
     laneAt,
     commit,
     setDragging
   });
-
-  const rangeText = () => {
-    const [count, r] = [num(s.eventCount()), range()];
-    if (!data().timed) {
-      return t("timeline.rangeAllUntimed", { count });
-    }
-    return r
-      ? t("timeline.rangeSelected", { from: dur(elapsed(r.from)), to: dur(elapsed(r.to)), count })
-      : t("timeline.rangeAll", { duration: dur(scale().end - scale().start), count });
-  };
-  const onEsc = (e: KeyboardEvent) => {
-    if (open() && e.key === "Escape" && !e.defaultPrevented && !e.isComposing) {
-      e.preventDefault();
-      e.stopPropagation();
-      setPanel("timeline");
-      if (e.currentTarget instanceof HTMLElement) {
-        e.currentTarget.querySelector<HTMLButtonElement>('[aria-controls="bottlenecks"]')?.focus();
-      }
-    }
-  };
-  const brushRect = () => {
-    const r = range();
-    return r && { x: tm.xOf(scale(), r.from), w: Math.max(0, tm.xOf(scale(), r.to) - tm.xOf(scale(), r.from)) };
-  };
+  const rangeText = () => formatRangeText(data().timed, s.eventCount(), range(), scale());
+  const onEsc = (e: KeyboardEvent) => handleTimelineEsc(e, open(), () => setPanel("timeline"));
+  const brushRect = () => timelineBrushRect(range(), scale());
   const fit = (text: string, room: number) => tm.fitMeasured(text, room, measureLabel);
   const moreY = () => L.firstLane + L.laneStep * subs().length + 4;
   const toggleBn = () => setPanel((p) => (p === "timeline" ? "bottlenecks" : "timeline"));
 
+  const sectionCls = () => ({
+    "max-h-[48%]": open() && bnHeight() === undefined,
+    "max-h-[72%]": !open() && customHeight() !== undefined
+  });
+  const hostStyle = () =>
+    customHeight() !== undefined ? { height: `${Math.min(customHeight()!, maxDragH())}px` } : undefined;
+  const resizerVal = () => (open() ? (bnHeight() ?? section.el?.clientHeight) : customHeight()) ?? height();
+
   return (
     <section
-      class="@container flex shrink-0 flex-col border-b border-border bg-background"
-      classList={{ "max-h-[48%]": open() }}
+      ref={section.set}
+      class="@container relative flex shrink-0 flex-col border-b border-border bg-background"
+      classList={sectionCls()}
+      style={open() && bnHeight() !== undefined ? { "max-height": `min(${bnHeight()}px, 72%)` } : undefined}
       aria-label={t("timeline.title")}
       on:keydown={onEsc}
     >
@@ -258,7 +274,7 @@ export function Timeline(props: { state: WorkspaceState; compareId?: string }) {
       <Show when={open()}>
         <Bottlenecks state={s} />
       </Show>
-      <div hidden={open()} ref={host.set} class="w-full overflow-x-auto">
+      <div hidden={open()} ref={host.set} class="min-h-0 w-full overflow-x-auto overflow-y-auto" style={hostStyle()}>
         <svg
           ref={svg.set}
           width={width()}
@@ -342,6 +358,14 @@ export function Timeline(props: { state: WorkspaceState; compareId?: string }) {
           </Show>
         </svg>
       </div>
+      <Resizer
+        resizing={resizing()}
+        valueNow={resizerVal()}
+        valueMax={maxDragH()}
+        onPointerDown={onResizeDown}
+        onDblClick={resizer.reset}
+        onKeyDown={onResizeKey}
+      />
     </section>
   );
 }

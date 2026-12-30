@@ -1,6 +1,7 @@
 import { compareSessions, snapshotPricing } from "@rivus/estela-kernel";
 import { createEffect, createMemo, createSignal, mapArray, on, onCleanup, Show } from "solid-js";
 import { ConnectionLost } from "@/components/connection-lost.tsx";
+import { browserText as b } from "@/i18n/browser.ts";
 import { comparisonText as c } from "@/i18n/comparison.ts";
 import { connectionLost, connectSession } from "@/shell/client.ts";
 import { comparisonHash } from "@/shell/router.ts";
@@ -77,7 +78,7 @@ export function Comparison(props: { ids: [string, string] }) {
       <TopBar
         crumbs={[c("title")]}
         searchIcon
-        jumpLabel="browser.searchSessions"
+        jumpText={b("searchSessions")}
         onJump={search}
         actions={
           <a class={ACTION_BUTTON} href={comparisonHash(props.ids[1], props.ids[0])}>

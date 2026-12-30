@@ -2,6 +2,26 @@
 
 Estela reads the session logs that agents keep on your machine and shows them in a local web page: every session in one list, and for one session its requests, events, token counts, list cost, and the context the model received at each request.
 
+## Quick start
+
+Requires Node.js 24 or later. No global install needed:
+
+```sh
+npx @rivus/estela
+npx @rivus/estela path/to/session.jsonl
+npx @rivus/estela build path/to/session.jsonl
+npx @rivus/estela mcp
+```
+
+- The first command browses every local session at `http://localhost:7392`.
+- The second opens one session file directly.
+- The third exports a redacted single-file HTML report.
+- The fourth starts the read-only stdio MCP server.
+
+See [Getting started](getting-started.md) for global installation, `--pick`, `--port`, and search options.
+
+## Guides
+
 Read in this order if you are new:
 
 1. [Getting started](getting-started.md): install, run, open a session.

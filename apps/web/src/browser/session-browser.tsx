@@ -3,6 +3,7 @@ import type { JSX } from "solid-js";
 import { createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js";
 import { Btn } from "@/components/btn.tsx";
 import { Icon } from "@/components/icon.tsx";
+import { browserText as b } from "@/i18n/browser.ts";
 import { comparisonText as c } from "@/i18n/comparison.ts";
 import { translate as t } from "@/i18n/locale.ts";
 import { elRef } from "@/lib/format.ts";
@@ -71,7 +72,7 @@ const pendingOnScreen = (rows: readonly SessionListRow[]) =>
 const filterToggleBtn = (open: () => boolean, onToggle: () => void) => (
   <Btn class={S.filterBtn} aria-expanded={open()} aria-controls="browser-rail" onClick={onToggle}>
     <Icon name="bars" size={14} />
-    <span>{t("browser.filters")}</span>
+    <span>{b("filters")}</span>
   </Btn>
 );
 
@@ -94,7 +95,7 @@ export function SessionBrowser(props: {
     ...createSignal(false)
   ];
   const [searchBox, listEl] = [elRef<HTMLInputElement>(), elRef<HTMLDivElement>()];
-  const searchLabel = () => t(store.contentEnabled() ? "browser.searchContent" : "browser.search");
+  const searchLabel = () => b(store.contentEnabled() ? "searchContent" : "search");
 
   const projects = createMemo(() => topProjects(store.rows(), agent(), project()));
   const visible = createMemo(() => filterSessionRows(store.rows(), store.matches(), agent(), project(), flags()));
@@ -183,12 +184,14 @@ export function SessionBrowser(props: {
 
   const empty = () =>
     store.searching()
-      ? t(store.contentEnabled() ? "browser.searching" : "common.loading")
-      : t(store.rows().length === 0 ? "browser.noSessions" : "browser.noMatches");
+      ? store.contentEnabled()
+        ? b("searching")
+        : t("common.loading")
+      : b(store.rows().length === 0 ? "noSessions" : "noMatches");
 
   return (
     <div class="flex h-full min-h-0 flex-col bg-background text-foreground">
-      <TopBar jumpLabel="browser.searchSessions" searchIcon onJump={() => searchBox.el?.focus()} />
+      <TopBar jumpText={b("searchSessions")} searchIcon onJump={() => searchBox.el?.focus()} />
       {props.problem && (
         <div role="alert" class="flex items-center gap-3 border-b border-border bg-secondary px-5 py-2">
           {c(props.problem)}
