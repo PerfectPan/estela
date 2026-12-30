@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 // Bundle kernel and core for the browser, keeping node:* and devframe out.
-import { readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -16,11 +15,8 @@ if (process.argv.includes("--help") || process.argv.includes("-h")) {
 }
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
-const vpDir = dirname(
-  createRequire(new URL("../apps/cli/package.json", import.meta.url)).resolve("vite-plus/package.json")
-);
-const vpExports = JSON.parse(readFileSync(join(vpDir, "package.json"), "utf8")).exports;
-const { build } = await import(pathToFileURL(join(vpDir, vpExports["./pack"].import)).href);
+const packEntry = createRequire(new URL("../apps/cli/package.json", import.meta.url)).resolve("vite-plus/pack");
+const { build } = await import(pathToFileURL(packEntry).href);
 
 const outDir = await mkdtemp(join(tmpdir(), "estela-browser-"));
 try {
