@@ -6,7 +6,7 @@ Contribution workflow and Change Design Gate: [`CONTRIBUTING.md`](../CONTRIBUTIN
 ## Index
 
 - [`guide/README.md`](guide/README.md) — user guide: install and run Estela, concepts, workspace, supported agents, reports and exports, MCP tools, DeepSeek Harness plugin, Dim plugin, privacy, and troubleshooting.
-- [`reference/public-interface.md`](reference/public-interface.md) — what SemVer covers from 1.0, and the current pre-1.0 policy.
+- [`reference/public-interface.md`](reference/public-interface.md) — what SemVer covers for `@rivus/estela` (1.0+) and `@rivus/dsh-estela` (0.x).
 - [`reference/export-formats.md`](reference/export-formats.md) — ATIF and OTLP mappings and their pinned versions.
 - [`reference/mcp-tools.md`](reference/mcp-tools.md) — every tool's inputs, result fields, bounds, and errors.
 - [`architecture/overview.md`](architecture/overview.md) — system boundaries, data flow, and bundle constraints.

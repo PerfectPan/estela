@@ -1,6 +1,6 @@
 > 中文阅读版。以英文原文 README.md 为准。
 
-<!-- source-blob: 1210f0ad0b1f07475e88934f09028193329452ff -->
+<!-- source-blob: 09eb64d26cd440c9dae7474bd2b58606c6bf5887 -->
 
 <p align="center">
   <a href="README.md">English</a> · <strong>简体中文</strong>
@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <a href="https://perfectpan.github.io/estela/">网站</a> · <a href="https://perfectpan.github.io/estela/docs/guide/">文档</a>
+  <a href="https://estela.run/">网站</a> · <a href="https://estela.run/docs/guide/">文档</a>
 </p>
 
 <p align="center">

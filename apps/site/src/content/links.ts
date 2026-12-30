@@ -1,6 +1,6 @@
 import type { Locale } from "@/i18n/locale.ts";
 
-export const SITE_ORIGIN = "https://perfectpan.github.io";
+export const SITE_ORIGIN = "https://estela.run";
 export const REPOSITORY = "https://github.com/PerfectPan/estela";
 export const NPM = "https://www.npmjs.com/package/@rivus/estela";
 export const INSTALL_COMMAND = "npx @rivus/estela";

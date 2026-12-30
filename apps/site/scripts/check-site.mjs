@@ -15,9 +15,10 @@ import { runColdChecks } from "./check-site-cold.mjs";
 import { checkShowcaseVideo, checkShowcaseVideoMobile } from "./check-site-video.mjs";
 
 const distDir = path.join(fileURLToPath(new URL("..", import.meta.url)), "dist/client");
-const trimmed = (process.env.ESTELA_SITE_BASE ?? "/estela/").replace(/^\/+|\/+$/g, "");
+const SITE_ORIGIN = "https://estela.run";
+const trimmed = (process.env.ESTELA_SITE_BASE ?? "/").replace(/^\/+|\/+$/g, "");
 const base = trimmed === "" ? "/" : `/${trimmed}/`;
-const canonicalRoot = `https://perfectpan.github.io${base}`;
+const canonicalRoot = `${SITE_ORIGIN}${base}`;
 const J = JSON.stringify;
 
 assert(existsSync(path.join(distDir, "index.html")), "dist/client/index.html missing; run build first");
@@ -117,7 +118,7 @@ try {
       typeof title === "string" && title.trim().length > 0 && title.endsWith(" · Estela"),
       `bad title at ${rel}: ${title}`
     );
-    assert((await canon()) === `https://perfectpan.github.io${exp}`, `bad canonical at ${rel}`);
+    assert((await canon()) === `${SITE_ORIGIN}${exp}`, `bad canonical at ${rel}`);
   }
 
   // Hash URLs and TOC anchors preserve scrollY across language switches and reloads.

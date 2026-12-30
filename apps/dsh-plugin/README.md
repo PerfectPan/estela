@@ -59,7 +59,7 @@ The View follows `dsh`'s appearance setting (light, dark, or system) and languag
 - Runs inside `dsh`'s own process: starts no extra process, listens on no extra port, and registers no HTTP route of its own.
 - Read-only: writes nothing to disk (not to session logs, not to `dsh` files, and not to Estela's session index).
 - Reads the session log from disk and serves session content over `dsh`'s existing connection, only to `dsh`'s admitted owner.
-- Redaction is on by default across the View and error messages, replacing home directory paths and the token patterns listed in [Privacy and redaction](https://perfectpan.github.io/estela/docs/guide/privacy/#what-redaction-covers). Start `dsh` with `ESTELA_REDACT=0` to view recorded session text unredacted; exported HTML reports are always redacted.
+- Redaction is on by default across the View and error messages, replacing home directory paths and the token patterns listed in [Privacy and redaction](https://estela.run/docs/guide/privacy/#what-redaction-covers). Start `dsh` with `ESTELA_REDACT=0` to view recorded session text unredacted; exported HTML reports are always redacted.
 
 ## Uninstall
 
@@ -71,12 +71,12 @@ While `dsh web` is running, the Estela tab disappears within a few seconds witho
 
 ## Incompatible `dsh` version
 
-By default, if your `dsh` version is outside `engines.dsh` (`>=0.2.2-rc.5 <0.3.0-0`), `dsh` refuses to install the plugin or disables an installed copy on startup; a specific version pair exempted with `dsh plugin allow-version` can still be installed. See [Troubleshooting: dsh says the plugin is incompatible](https://perfectpan.github.io/estela/docs/guide/troubleshooting/#dsh-says-the-plugin-is-incompatible).
+By default, if your `dsh` version is outside `engines.dsh` (`>=0.2.2-rc.5 <0.3.0-0`), `dsh` refuses to install the plugin or disables an installed copy on startup; a specific version pair exempted with `dsh plugin allow-version` can still be installed. See [Troubleshooting: dsh says the plugin is incompatible](https://estela.run/docs/guide/troubleshooting/#dsh-says-the-plugin-is-incompatible).
 
 ## Documentation
 
-- [DeepSeek Harness plugin guide](https://perfectpan.github.io/estela/docs/guide/dsh-plugin/)
-- [Estela documentation](https://perfectpan.github.io/estela/)
+- [DeepSeek Harness plugin guide](https://estela.run/docs/guide/dsh-plugin/)
+- [Estela documentation](https://estela.run/)
 - [Source and issues](https://github.com/PerfectPan/estela)
 
 ## License
