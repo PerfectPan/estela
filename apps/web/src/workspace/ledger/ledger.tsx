@@ -11,7 +11,7 @@ import { SearchBar } from "./search-bar.tsx";
 
 const [OVERSCAN, AT_BOTTOM_PX] = [10, 24];
 const DELTAS: Record<string, number> = { ArrowDown: 1, ArrowUp: -1, PageDown: 10, PageUp: -10 };
-const rowId = (key: string) => `ledger-row-${key.replace(/[^\w-]/g, "_")}`;
+const rowId = (key: string) => `ledger-row-${encodeURIComponent(key)}`;
 const isAtBottom = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHeight <= AT_BOTTOM_PX;
 const S = {
   scroll:
@@ -49,10 +49,6 @@ export function Ledger(props: { state: WorkspaceState; start: number; follow?: F
     return key ? rows().findIndex((r) => r.key === key) : -1;
   });
   const anchor = createMemo(() => anchorIndex(rows(), s.model(), s.selectedKey()));
-  const activeId = () => {
-    const i = selectedIndex();
-    return i >= 0 && virtualizer.getVirtualItems().some((item) => item.index === i) ? rowId(rows()[i]!.key) : undefined;
-  };
 
   let [pinned, prevLen, prevSize, prevSess] = [false, rows().length, virtualizer.getTotalSize(), s.session()];
   onMount(() => {
@@ -144,7 +140,7 @@ export function Ledger(props: { state: WorkspaceState; start: number; follow?: F
 
   return (
     <section
-      class="flex min-h-[140px] min-w-0 flex-1 flex-col overflow-hidden @[760px]:min-h-0"
+      class="@container flex min-h-[140px] min-w-0 flex-1 flex-col overflow-hidden @[760px]:min-h-0"
       aria-label={t("ledger.label")}
     >
       <LedgerToolbar state={s} finding={finding()} follow={props.follow} embedded={props.embedded} onFind={onFind} />
@@ -154,10 +150,9 @@ export function Ledger(props: { state: WorkspaceState; start: number; follow?: F
       <div
         ref={scroller.set}
         class={S.scroll}
-        role="listbox"
+        role="list"
         tabindex="0"
         aria-label={t("ledger.label")}
-        aria-activedescendant={activeId()}
         data-testid="ledger"
         onScroll={() => scroller.el && (pinned = isAtBottom(scroller.el))}
         onKeyDown={onKeyDown}
@@ -173,9 +168,9 @@ export function Ledger(props: { state: WorkspaceState; start: number; follow?: F
                   {(cur) => (
                     <div
                       id={rowId(cur.key)}
-                      role="option"
-                      aria-selected={s.selectedKey() === cur.key}
-                      aria-expanded={cur.type === "entry" ? undefined : !cur.collapsed}
+                      role="listitem"
+                      aria-current={s.selectedKey() === cur.key ? "true" : undefined}
+                      data-selected={s.selectedKey() === cur.key ? "true" : undefined}
                       data-row-type={cur.type === "entry" ? cur.entry.type : cur.type}
                       class={cx(
                         "absolute top-0 left-0 w-full cursor-default",

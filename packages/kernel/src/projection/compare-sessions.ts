@@ -3,6 +3,7 @@ import type { TracePricing } from "../cost/price-trace.ts";
 import type { ToolBreakdown } from "./bottlenecks.ts";
 import { priceTrace } from "../cost/price-trace.ts";
 import { laneOf, mainAgentId } from "../trace/lanes.ts";
+import { isRecordedTs } from "../utils.ts";
 import { projectBottlenecks } from "./bottlenecks.ts";
 import { fold } from "./fold.ts";
 import { isWholeRequest, requestTokensPerSecond } from "./tokens-per-second.ts";
@@ -124,8 +125,7 @@ function snapshot(trace: Trace, pricing: TracePricing) {
   const peak = (k: keyof typeof peaks, on: boolean) =>
     reading(on ? peaks[k]?.value : undefined, peaks[k]?.count ?? 0, requests);
   const { title, cwd, startedAt } = trace.session;
-  const start =
-    startedAt !== undefined && startedAt > 0 && Number.isFinite(new Date(startedAt).getTime()) ? startedAt : undefined;
+  const start = isRecordedTs(startedAt) ? startedAt : undefined;
   return {
     info: {
       agent: trace.agent,

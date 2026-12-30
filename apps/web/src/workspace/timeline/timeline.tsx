@@ -22,26 +22,27 @@ const labelFont = (el?: Element) =>
 
 function trackDrag(target: Element, event: PointerEvent, onMove: (move: Event) => void, onEnd: () => void): void {
   target.setPointerCapture(event.pointerId);
+  let done = false;
   const end = () => {
+    if (done) {
+      return;
+    }
+    done = true;
     target.removeEventListener("pointermove", onMove);
     target.removeEventListener("pointerup", end);
     target.removeEventListener("pointercancel", end);
+    target.removeEventListener("lostpointercapture", end);
     onEnd();
   };
   target.addEventListener("pointermove", onMove);
   target.addEventListener("pointerup", end);
   target.addEventListener("pointercancel", end);
+  target.addEventListener("lostpointercapture", end);
 }
 
-function nearestRequestBar(lane: tm.LaneDraw, scale: tm.TimeScale, x: number): string | undefined {
-  let best: { id: string; gap: number } | undefined;
-  for (const bar of lane.bars) {
-    const gap = Math.abs(tm.xOf(scale, bar.ts) - x);
-    if (gap <= 4 && (!best || gap < best.gap)) {
-      best = { id: bar.id, gap };
-    }
-  }
-  return best?.id;
+function nearestRequestBar(lane: tm.LaneDraw, isMain: boolean, scale: tm.TimeScale, x: number): string | undefined {
+  const rendered = tm.bucketBars(lane.bars, scale, isMain ? tm.MAIN_GAP : tm.SUB_GAP);
+  return tm.hitTestBar(rendered, x, isMain);
 }
 
 function nextHandleRange(
@@ -65,10 +66,13 @@ function createTimelineInteraction(ctx: {
   state: WorkspaceState;
   svg: () => SVGSVGElement | undefined;
   scale: () => tm.TimeScale;
+  timed: () => boolean;
+  isMain: (lane: tm.LaneDraw) => boolean;
   range: () => tm.TimeRange | undefined;
   edges: () => tm.TimeRange;
   laneAt: (y: number) => tm.LaneDraw | undefined;
   commit: (next: tm.TimeRange) => void;
+  setDragging: (dragging: boolean) => void;
 }) {
   const localX = (e: PointerEvent) => e.clientX - ctx.svg()!.getBoundingClientRect().left;
   const localY = (e: PointerEvent) => e.clientY - ctx.svg()!.getBoundingClientRect().top;
@@ -84,26 +88,30 @@ function createTimelineInteraction(ctx: {
       e.currentTarget,
       e,
       (move) => {
-        if (!(move instanceof PointerEvent) || (!moved && Math.abs(localX(move) - startX) < 3)) {
+        if (!ctx.timed() || !(move instanceof PointerEvent) || (!moved && Math.abs(localX(move) - startX) < 3)) {
           return;
         }
-        moved = true;
+        if (!moved) {
+          moved = true;
+          ctx.setDragging(true);
+        }
         const curScale = ctx.scale();
         ctx.commit(tm.normalizeRange(anchor, tm.tsOf(curScale, localX(move)), curScale.start, curScale.end));
       },
       () => {
+        ctx.setDragging(false);
         if (moved) {
           return;
         }
         const [id, selId] = [
-          lane ? nearestRequestBar(lane, ctx.scale(), startX) : undefined,
+          lane ? nearestRequestBar(lane, ctx.isMain(lane), ctx.scale(), startX) : undefined,
           ctx.state.selectedEventId()
         ];
         if (id && shift && lane?.bars.some((b) => b.id === selId) && selId !== id) {
           ctx.state.compareWith(id);
         } else if (id) {
           ctx.state.reveal(id);
-        } else if (!tm.inRange(anchor, ctx.range())) {
+        } else if (ctx.timed() && !tm.inRange(anchor, ctx.range())) {
           ctx.state.setRange(undefined);
         }
       }
@@ -111,11 +119,12 @@ function createTimelineInteraction(ctx: {
   }
 
   function onHandleDown(edge: BrushEdge, e: PointerEvent): void {
-    if (e.button !== 0 || !(e.currentTarget instanceof SVGRectElement)) {
+    if (!ctx.timed() || e.button !== 0 || !(e.currentTarget instanceof SVGRectElement)) {
       return;
     }
     e.stopPropagation();
     e.currentTarget.focus();
+    ctx.setDragging(true);
     trackDrag(
       e.currentTarget,
       e,
@@ -128,7 +137,7 @@ function createTimelineInteraction(ctx: {
           edge === "from" ? { from: Math.min(at, cur.to), to: cur.to } : { from: cur.from, to: Math.max(at, cur.from) }
         );
       },
-      () => {}
+      () => ctx.setDragging(false)
     );
   }
 
@@ -152,6 +161,7 @@ export function Timeline(props: { state: WorkspaceState; compareId?: string }) {
   const s = props.state;
   const [host, svg] = [elRef<HTMLDivElement>(), elRef<SVGSVGElement>()];
   const [panel, setPanel] = createSignal<"timeline" | "bottlenecks">("timeline");
+  const [dragging, setDragging] = createSignal(false);
   const open = () => panel() === "bottlenecks";
   const [width, setWidth] = createSignal(1440);
   const [fontSource, setFontSource] = createSignal<HTMLElement>();
@@ -179,12 +189,12 @@ export function Timeline(props: { state: WorkspaceState; compareId?: string }) {
   const bottom = createMemo(() => tm.axisTop(subs().length, extra() > 0));
   const axis = () => bottom() + (s.search.pattern() ? 18 : 0);
   const height = () => axis() + 22;
-  const range = () => (tm.isFullRange(s.range(), scale()) ? undefined : s.range());
+  const range = () => (!data().timed || tm.isFullRange(s.range(), scale()) ? undefined : s.range());
   const edges = () => range() ?? { from: scale().start, to: scale().end };
   const compactions = createMemo(() =>
     [data().main, ...data().subs].flatMap((d) => d.compactions).toSorted((a, b) => a.ts - b.ts)
   );
-  const commit = (next: tm.TimeRange) => s.setRange(tm.isFullRange(next, scale()) ? undefined : next);
+  const commit = (next: tm.TimeRange) => data().timed && s.setRange(tm.isFullRange(next, scale()) ? undefined : next);
   const elapsed = (ts: number) => ts - scale().start;
   const laneAt = (y: number) =>
     subs().length === 0 || y < L.firstLane - L.laneStep / 2
@@ -194,14 +204,20 @@ export function Timeline(props: { state: WorkspaceState; compareId?: string }) {
     state: s,
     svg: () => svg.el,
     scale,
+    timed: () => data().timed,
+    isMain: (lane) => lane === data().main,
     range,
     edges,
     laneAt,
-    commit
+    commit,
+    setDragging
   });
 
   const rangeText = () => {
     const [count, r] = [num(s.eventCount()), range()];
+    if (!data().timed) {
+      return t("timeline.rangeAllUntimed", { count });
+    }
     return r
       ? t("timeline.rangeSelected", { from: dur(elapsed(r.from)), to: dur(elapsed(r.to)), count })
       : t("timeline.rangeAll", { duration: dur(scale().end - scale().start), count });
@@ -234,6 +250,7 @@ export function Timeline(props: { state: WorkspaceState; compareId?: string }) {
       <TimelineHeader
         rangeText={rangeText()}
         hasRange={range() !== undefined}
+        dragging={dragging()}
         open={open()}
         onClearRange={() => s.setRange(undefined)}
         onToggleBottlenecks={toggleBn}
@@ -241,7 +258,7 @@ export function Timeline(props: { state: WorkspaceState; compareId?: string }) {
       <Show when={open()}>
         <Bottlenecks state={s} />
       </Show>
-      <div hidden={open()} ref={host.set} class="w-full">
+      <div hidden={open()} ref={host.set} class="w-full overflow-x-auto">
         <svg
           ref={svg.set}
           width={width()}
@@ -288,31 +305,41 @@ export function Timeline(props: { state: WorkspaceState; compareId?: string }) {
           <Show when={s.search.pattern()}>
             <SearchMarks search={s.search} scale={scale()} top={bottom()} />
           </Show>
-          <TimelineAxis scale={scale()} top={axis()} />
+          <Show when={data().timed}>
+            <TimelineAxis scale={scale()} top={axis()} />
+          </Show>
           <rect
             x={scale().x0}
             y="0"
             width={scale().x1 - scale().x0}
             height={bottom()}
             fill="transparent"
-            class="cursor-crosshair"
+            class={data().timed ? "cursor-crosshair touch-none" : "cursor-default touch-none"}
             data-testid="timeline-plot"
             onPointerDown={onPlotDown}
           />
-          <CompactionLayer marks={compactions()} scale={scale()} bottom={bottom() - 2} right={width() - 4} />
-          <For each={["from", "to"] as const}>
-            {(edge) => (
-              <BrushHandle
-                edge={edge}
-                scale={scale()}
-                edges={edges()}
-                active={range() !== undefined}
-                bottom={bottom()}
-                onDown={onHandleDown}
-                onKey={onHandleKey}
-              />
-            )}
-          </For>
+          <CompactionLayer
+            marks={compactions()}
+            scale={scale()}
+            bottom={bottom() - 2}
+            right={width() - 4}
+            timed={data().timed}
+          />
+          <Show when={data().timed}>
+            <For each={["from", "to"] as const}>
+              {(edge) => (
+                <BrushHandle
+                  edge={edge}
+                  scale={scale()}
+                  edges={edges()}
+                  active={range() !== undefined}
+                  bottom={bottom()}
+                  onDown={onHandleDown}
+                  onKey={onHandleKey}
+                />
+              )}
+            </For>
+          </Show>
         </svg>
       </div>
     </section>

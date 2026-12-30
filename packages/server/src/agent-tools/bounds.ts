@@ -1,5 +1,5 @@
 import type { TraceIds } from "@rivus/estela-core";
-import { compact, cutUtf16 } from "@rivus/estela-kernel";
+import { compact, cutUtf16, isRecordedTs } from "@rivus/estela-kernel";
 
 export const RESULT_CHARS = 40_000;
 export const TITLE_CHARS = 200;
@@ -33,6 +33,8 @@ export function shown(text: string, max: number, redaction: Redaction): { text: 
   return { text: cut, cut: cut.length < scrubbed.length };
 }
 export const iso = (ms: number): string => new Date(ms).toISOString();
+export const optIso = (ms: number | undefined): string | undefined =>
+  isRecordedTs(ms) ? new Date(ms).toISOString() : undefined;
 export const jsonChars = (value: unknown): number => JSON.stringify(value).length;
 export function clip(
   v: string | undefined,

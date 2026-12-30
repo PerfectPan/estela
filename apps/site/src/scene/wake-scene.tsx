@@ -8,7 +8,7 @@ import { compactTokens, sessionShape } from "./session-shape.ts";
 import { WakeFallback } from "./wake-fallback.tsx";
 
 const BADGE =
-  "block -translate-x-1/2 -translate-y-full rounded-md border border-border bg-background/80 px-2 py-1 font-mono text-[11px] whitespace-nowrap backdrop-blur-sm";
+  "block -translate-x-1/2 -translate-y-full rounded-md border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px] whitespace-nowrap shadow-xs sm:px-2 sm:py-1 sm:text-[11px]";
 const FALLBACK_CLS = "scene-fade absolute inset-x-[4%] top-[12%] bottom-[6%] h-auto w-[92%]";
 
 export function WakeScene({ locale, t, className }: { locale: Locale; t: Dictionary; className?: string }) {
@@ -24,7 +24,7 @@ export function WakeScene({ locale, t, className }: { locale: Locale; t: Diction
     ["context", s.context, "text-muted-foreground"],
     ["compaction", comp, "text-foreground"],
     ["lane", s.lane, "text-lane-link"],
-    ["selected", s.selected, "text-kind-request"]
+    ["selected", s.selected, "text-link"]
   ];
 
   useEffect(() => {
@@ -54,10 +54,18 @@ export function WakeScene({ locale, t, className }: { locale: Locale; t: Diction
           return;
         }
         const onAnchors = (points: Record<AnchorId, { x: number; y: number }>) => {
+          const [hostW, hostH, pad] = [host.clientWidth, host.clientHeight, 8];
           for (const id of ANCHOR_IDS) {
             const [el, pt] = [labels.current[id], points[id]];
             if (el) {
-              el.style.transform = `translate3d(${pt.x.toFixed(1)}px, ${pt.y.toFixed(1)}px, 0)`;
+              const halfW = el.offsetWidth / 2;
+              const h = el.offsetHeight;
+              const x =
+                halfW > 0 && hostW > halfW * 2 + pad * 2
+                  ? Math.min(Math.max(pt.x, halfW + pad), hostW - halfW - pad)
+                  : pt.x;
+              const y = h > 0 && hostH > h + pad * 2 ? Math.min(Math.max(pt.y, h + pad), hostH - pad) : pt.y;
+              el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
             }
           }
         };
@@ -90,7 +98,12 @@ export function WakeScene({ locale, t, className }: { locale: Locale; t: Diction
       />
       <div className={cx("scene-fade pointer-events-none absolute inset-0", vis(live))}>
         {notes.map(([id, text, tone]) => (
-          <span key={id} ref={setRef(id)} className="absolute top-0 left-0 will-change-transform" aria-hidden="true">
+          <span
+            key={id}
+            ref={setRef(id)}
+            className={cx("absolute top-0 left-0", live && "will-change-transform")}
+            aria-hidden="true"
+          >
             <span className={cx(BADGE, tone)}>{text}</span>
           </span>
         ))}

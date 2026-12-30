@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { en } from "@/i18n/dictionary.en.ts";
 import { hitOf } from "../../test/support/fixtures.ts";
 import { byId, useMount } from "../../test/support/mount.ts";
+import { BrowserRail } from "./browser-rail.tsx";
 import { SessionBrowser } from "./session-browser.tsx";
 import * as views from "./session-preview.tsx";
 
@@ -76,6 +77,69 @@ describe("SessionBrowser and SessionPreview", () => {
       const el = show(bad);
       expect([byId(el, "list-speed"), el.textContent.includes("tok/s")]).toEqual([null, false]);
       unmount();
+    }
+
+    const wrapped = mk({
+      title: "<USER_REQUEST>\nHello Estela\n</USER_REQUEST>",
+      firstPrompt: "<USER_REQUEST>Truncated prompt without closing tag"
+    });
+    const wEl = mount(() => <views.SessionPreview row={wrapped} agents={agents} now={2000} onOpen={no} />);
+    expect(wEl.querySelector("h2")?.textContent).toBe("Hello Estela");
+    expect(wEl.textContent).toContain("Truncated prompt without closing tag");
+    expect(wEl.textContent).not.toContain("<USER_REQUEST>");
+    unmount();
+
+    const flags = { compaction: false, subagents: false, failed: false };
+    const mountRail = (railAgents: Parameters<typeof BrowserRail>[0]["agents"]) =>
+      mount(() => (
+        <BrowserRail
+          agents={railAgents}
+          agent={undefined}
+          onAgent={no}
+          projects={[]}
+          project={undefined}
+          onProject={no}
+          flags={flags}
+          onToggleFlag={no}
+        />
+      ));
+    const railSome = mountRail([
+      { id: "claude-code", displayName: "Claude Code", count: 3 },
+      { id: "codex", displayName: "Codex", count: 0 }
+    ]);
+    expect(railSome.querySelector("details")?.hasAttribute("open")).toBe(false);
+    expect(railSome.querySelector("summary")?.textContent).toContain("1");
+    unmount();
+
+    const railNone = mountRail([{ id: "codex", displayName: "Codex", count: 0 }]);
+    expect(railNone.querySelector("details")?.hasAttribute("open")).toBe(true);
+    unmount();
+
+    const origMatch = window.matchMedia;
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      value: (q: string) => ({
+        matches: q.includes("max-width: 1279.98px"),
+        media: q,
+        onchange: null,
+        addListener: no,
+        removeListener: no,
+        addEventListener: no,
+        removeEventListener: no,
+        dispatchEvent: () => false
+      })
+    });
+    try {
+      const onOpenNarrow = vi.fn<Parameters<typeof SessionBrowser>[0]["onOpen"]>();
+      const narrow = mount(() => <SessionBrowser onOpen={onOpenNarrow} />);
+      const bar = byId(narrow, "mobile-session-bar");
+      expect(bar?.querySelector("button")?.textContent).toContain(en.browser.openMatch);
+      bar?.querySelector("button")?.click();
+      expect(onOpenNarrow).toHaveBeenCalledTimes(1);
+      narrow.querySelector<HTMLElement>('[data-trace-id="b"]')?.click();
+      expect(onOpenNarrow).toHaveBeenLastCalledWith("b", hits.get("b"));
+    } finally {
+      Object.defineProperty(window, "matchMedia", { configurable: true, value: origMatch });
     }
   });
 });

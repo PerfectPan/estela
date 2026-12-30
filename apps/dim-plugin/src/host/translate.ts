@@ -2,6 +2,7 @@ import type { Capability } from "@rivus/agent-kit/transcript";
 import { compact, TRACE_SCHEMA, type Trace, type TraceEvent } from "@rivus/estela-kernel";
 import { isPlainObject } from "es-toolkit/predicate";
 import * as z from "zod/mini";
+import { placeRequestsBeforeOutput } from "./request-order.ts";
 
 export type BridgeJsonValue = null | boolean | number | bigint | string | BridgeJsonValue[] | BridgeJsonObject;
 export type BridgeJsonObject = { [key: string]: BridgeJsonValue };
@@ -375,8 +376,7 @@ export function translateDimTimeline(
     seenRes: new Set(),
     pending: new Map()
   };
-  let startedAt: number | undefined;
-  let endedAt: number | undefined;
+  let [startedAt, endedAt]: [number | undefined, number | undefined] = [undefined, undefined];
   for (const item of rawEvents) {
     const p = parse(rawEvS, item);
     if (!p) {
@@ -395,7 +395,9 @@ export function translateDimTimeline(
       emitReq(s, p, p.lastEv, p.lastTs ?? 0, false);
     }
   }
+  placeRequestsBeforeOutput(s.events);
   const has = (fn: (e: TraceEvent) => boolean) => s.events.some(fn);
+  const compTok = (e: TraceEvent) => e.kind === "compaction" && (e.payload.preTokens ?? e.payload.postTokens) != null;
   const capabilities: Capability[] = (
     [
       [has((e) => e.kind === "request"), "requests"],
@@ -403,10 +405,7 @@ export function translateDimTimeline(
       [has((e) => e.kind === "request" && e.payload.durationMs !== undefined), "durations"],
       [has((e) => e.kind === "reasoning"), "reasoning"],
       [has((e) => e.kind === "compaction"), "compaction"],
-      [
-        has((e) => e.kind === "compaction" && (e.payload.preTokens ?? e.payload.postTokens) !== undefined),
-        "compactionTokens"
-      ],
+      [has(compTok), "compactionTokens"],
       [has((e) => e.kind === "system" && Boolean(e.payload.systemPrompt?.length)), "systemPrompt"],
       [has((e) => e.kind === "system" && e.payload.tools !== undefined), "toolSchemas"]
     ] as const

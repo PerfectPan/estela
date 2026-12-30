@@ -253,7 +253,7 @@ async function walkthrough(page: Page, stage: Stage, base: string): Promise<void
   await stage.click(page.locator("[data-row-type=lane]").first(), 800, { x: 0.12, y: 0.5 });
   await stage.hold(500);
   const subRequest = page
-    .locator("[role=option]")
+    .locator("[role=listitem]")
     .filter({ hasText: "REQUEST" })
     .filter({ hasText: "claude-haiku" })
     .first();

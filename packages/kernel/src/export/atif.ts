@@ -14,7 +14,7 @@ import type {
 import { isPlainObject } from "es-toolkit";
 import { priceTrace, type CostTotal, type TracePricing } from "../cost/price-trace.ts";
 import { laneIds, mainAgentId, shadowedIn } from "../trace/lanes.ts";
-import { compact, sumDefined } from "../utils.ts";
+import { compact, isRecordedTs, sumDefined } from "../utils.ts";
 import { buildLane, nonEmpty, sysDraft } from "./atif-lanes.ts";
 
 export const ATIF_SCHEMA_VERSION = "ATIF-v1.8" as const;
@@ -150,7 +150,7 @@ function toAtifStep(
   const fields = d.source === "agent" ? agentStepFields(d, agentModel, traceCost) : undefined;
   return compact({
     step_id: i + 1,
-    timestamp: evs.length ? new Date(evs[0]!.ts).toISOString() : undefined,
+    timestamp: evs.length && isRecordedTs(evs[0]!.ts) ? new Date(evs[0]!.ts).toISOString() : undefined,
     source: d.source,
     model_name: fields?.model_name,
     message: d.source === "agent" ? d.texts.join("\n\n") : d.text,

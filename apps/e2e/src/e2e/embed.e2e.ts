@@ -230,7 +230,7 @@ test("DSH-2, DSH-6, DSH-7, DSH-11: embedded workspace isolation, Model saw, Comp
     expect(compactLedger!.width).toBeGreaterThanOrEqual(400);
     expect(compactInspector!.height).toBeLessThan(60);
 
-    await ws.locator('[role="option"][data-row-type="event"]').filter({ hasText: "REQUEST" }).first().click();
+    await ws.locator('[role="listitem"][data-row-type="event"]').filter({ hasText: "REQUEST" }).first().click();
     await expect(closeBtn).toBeVisible();
     const expandedInspector = await inspector.boundingBox();
     expect(expandedInspector).not.toBeNull();

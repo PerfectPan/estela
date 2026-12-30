@@ -1,4 +1,5 @@
 import type { HomeRedaction } from "@rivus/estela-server";
+import { isLazyJsonArray } from "@rivus/estela-kernel";
 import { isPlainObject } from "es-toolkit/predicate";
 
 export interface JsonTarget {
@@ -13,7 +14,7 @@ class Held {
   }
 }
 
-const isContainer = (v: unknown): boolean => Array.isArray(v) || isPlainObject(v);
+const isContainer = (v: unknown): boolean => Array.isArray(v) || isLazyJsonArray(v) || isPlainObject(v);
 const indent = (depth: number): string => "  ".repeat(depth);
 // Why: JSON.stringify returns `undefined` for `undefined`, functions, and symbols despite TS typing it as `string`.
 const stringify = (v: unknown): string | undefined => JSON.stringify(v);
@@ -51,13 +52,16 @@ export async function writeJson(
   }
 
   async function writeVal(v: unknown, depth: number): Promise<void> {
-    if (Array.isArray(v)) {
+    if (Array.isArray(v) || isLazyJsonArray(v)) {
+      const items = Array.isArray(v) ? v : v.items();
+      let empty = true;
       await piece("[");
-      for (const [i, item] of v.entries()) {
-        await piece(`${i === 0 ? "\n" : ",\n"}${indent(depth + 1)}`);
+      for (const item of items) {
+        await piece(`${empty ? "\n" : ",\n"}${indent(depth + 1)}`);
+        empty = false;
         await writeVal(item, depth + 1);
       }
-      await piece(v.length === 0 ? "]" : `\n${indent(depth)}]`);
+      await piece(empty ? "]" : `\n${indent(depth)}]`);
       return;
     }
     if (isPlainObject(v)) {

@@ -22,7 +22,7 @@ export const comparisonZhCN = {
   unique: "仅 {{ side }} 支持记录",
   failed: "失败的工具调用",
   requests: "单次请求数",
-  speed: "输出速度（测试版）",
+  speed: "输出速度（Beta）",
   cache: "缓存命中率",
   subagents: "子代理",
   unpriced: "共 {{ total }} 条，{{ count }} 条未计价",

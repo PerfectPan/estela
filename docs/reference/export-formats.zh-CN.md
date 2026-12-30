@@ -1,6 +1,6 @@
 > 中文阅读版。以英文原文 docs/reference/export-formats.md 为准。
 
-<!-- source-blob: effc9216224bc712b98d8f126bd2bb0ca4025294 -->
+<!-- source-blob: 6ded46b24e92c3b09bb1aff05692d0d7196199d4 -->
 
 # 导出格式
 
@@ -60,7 +60,7 @@
 | `hook`、`unknown` 及其他 `system` 事件 | 不生成步骤；列在当前打开步骤的 `extra.estela.hooks` 或 `extra.estela.unknown` 中 |
 | 被上下文压缩隐藏的事件 | 不生成步骤 |
 | 所在泳道上后续有上下文压缩的用户或代理步骤 | `is_copied_context: true` |
-| 每个步骤 | `extra.estela.eventIds`（规范事件 id；初始系统提示词步骤为空数组），分组时还包含 `extra.estela.requestId`。user 和 agent 步骤带有 `timestamp`（ISO 8601，取其首个事件的时间）；system 步骤（包括上下文压缩步骤）不含时间戳 |
+| 每个步骤 | `extra.estela.eventIds`（规范事件 id；初始系统提示词步骤为空数组），分组时还包含 `extra.estela.requestId`。当首个事件记录了时间戳（`ts > 0`）时，user 和 agent 步骤带有 `timestamp`（ISO 8601，取其首个事件的时间）；未记录时间戳时省略。system 步骤（包括上下文压缩步骤）不含时间戳 |
 
 启动子代理的步骤会在 `observation.results[]` 中获得一项 `subagent_trajectory_ref: [{ trajectory_id: <lane id>, session_id }]`（当启动事件为工具调用时还带有该调用的 `source_call_id`）。没有任何可导出事件的子代理泳道会被省略，其引用也一并省略。
 

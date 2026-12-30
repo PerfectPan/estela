@@ -1,7 +1,7 @@
 import type { ToolBreakdown } from "@rivus/estela-kernel";
 import { Show } from "solid-js";
 import { Icon } from "@/components/icon.tsx";
-import { byteCount, bytes, dash, failureRate, interval, num, numOpt } from "@/i18n/locale-format.ts";
+import { byteCount, bytes, dash, failureRate, fmtSpan, num, numOpt } from "@/i18n/locale-format.ts";
 import { translate as t } from "@/i18n/locale.ts";
 import { escapeBidi } from "@/lib/event-text.ts";
 import * as fmt from "@/lib/format.ts";
@@ -72,6 +72,7 @@ export function ToolRow(props: {
                   state={props.state}
                   event={f}
                   title={() => t("bottlenecks.failure", { name: name() })}
+                  label={() => `${t("bottlenecks.failure", { name: name() })} · ${fText()}`}
                   body={() => (
                     <>
                       <Icon name="warning" size={13} />
@@ -84,8 +85,8 @@ export function ToolRow(props: {
             </Show>
           </td>
           <td>{numOpt(tm()?.count)}</td>
-          <td>{fmt.formatOptional(tm()?.totalMs, interval, dash())}</td>
-          <td>{fmt.formatOptional(tm()?.averageMs, interval, dash())}</td>
+          <td>{fmt.formatOptional(tm()?.totalMs, fmtSpan, dash())}</td>
+          <td>{fmt.formatOptional(tm()?.averageMs, fmtSpan, dash())}</td>
           <td>
             <Show when={tm()} fallback={dash()}>
               {(tCur) => (
@@ -93,7 +94,8 @@ export function ToolRow(props: {
                   state={props.state}
                   event={() => tCur().slowest}
                   title={() => t("bottlenecks.slow", { name: name() })}
-                  body={() => interval(tCur().maxMs)}
+                  label={() => `${t("bottlenecks.slow", { name: name() })} · ${fmtSpan(tCur().maxMs)}`}
+                  body={() => fmtSpan(tCur().maxMs)}
                 />
               )}
             </Show>
@@ -119,6 +121,12 @@ export function ToolRow(props: {
                   state={props.state}
                   event={() => oCur().largest}
                   title={() => t("bottlenecks.large", { name: name(), size: byteCount(oCur().largestBytes) })}
+                  label={() =>
+                    t("bottlenecks.large", {
+                      name: name(),
+                      size: `${byteCount(oCur().largestBytes)}${out()?.shortened ? "*" : ""}`
+                    })
+                  }
                   body={() => bTxt(oCur().largestBytes)}
                 />
               )}

@@ -1,8 +1,9 @@
 import type { Lane } from "@rivus/agent-kit/transcript";
-import type { Trace, TraceEvent } from "../schema/index.ts";
+import type { EventOf, Trace, TraceEvent } from "../schema/index.ts";
 import { laneOf, mainAgentId, promptStarts, requestUsage } from "../trace/lanes.ts";
 import { compact } from "../utils.ts";
 import { requestTokensPerSecond } from "./tokens-per-second.ts";
+import { pairedToolNames } from "./tool-results.ts";
 
 export type RequestEntry = {
   id: string;
@@ -10,6 +11,7 @@ export type RequestEntry = {
   ts: number;
   agentId: string;
   model?: string;
+  granularity?: EventOf<"request">["payload"]["granularity"];
   inputTokens?: number;
   outputTokens?: number;
   durationMs?: number;
@@ -44,6 +46,7 @@ export function projectRequests(trace: Trace): RequestEntry[] {
         agentId: laneOf(e, mainId),
         eventIds: e.requestId ? (members.get(e.requestId) ?? []) : [],
         model: e.payload.model,
+        granularity: e.payload.granularity,
         ...requestUsage(e),
         durationMs: e.payload.durationMs,
         tokensPerSecond: requestTokensPerSecond(e)
@@ -61,7 +64,7 @@ export function toolCallNames(trace: Trace): Map<string, string> {
   return names;
 }
 
-function marker(e: TraceEvent, prompts: Set<string>, names: Map<string, string>): LaneMarker | undefined {
+function marker(e: TraceEvent, prompts: Set<string>, names: Map<TraceEvent, string>): LaneMarker | undefined {
   if (prompts.has(e.id)) {
     return { kind: "prompt", eventId: e.id, ts: e.ts };
   }
@@ -72,7 +75,7 @@ function marker(e: TraceEvent, prompts: Set<string>, names: Map<string, string>)
       eventId: e.id,
       ts: e.ts,
       callId,
-      name: callId ? names.get(callId) : undefined
+      name: callId ? names.get(e) : undefined
     });
   }
   if (e.kind === "compaction") {
@@ -118,7 +121,7 @@ export function projectLanes(trace: Trace): TimelineLane[] {
       lane.requests.push(req);
     }
   }
-  const [prompts, names] = [new Set(promptStarts(trace).map((e) => e.id)), toolCallNames(trace)];
+  const [prompts, names] = [new Set(promptStarts(trace).map((e) => e.id)), pairedToolNames(trace)];
   for (const e of trace.events) {
     const found = marker(e, prompts, names);
     const lane = found ? lanes.get(laneOf(e, mainId)) : undefined;

@@ -7,7 +7,7 @@ import { homedir as homeDir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import process from "node:process";
 import { redactText } from "@rivus/agent-kit/redact";
-import { snapshotPricing, toAtif, toOtlp } from "@rivus/estela-kernel";
+import { snapshotPricing, toAtif, toOtlp, toOtlpStream } from "@rivus/estela-kernel";
 import { errnoCode, homeRedaction } from "@rivus/estela-server";
 import { lstatOrMissing } from "../lstat-or-missing.ts";
 import { writeJson } from "./write-json.ts";
@@ -127,7 +127,7 @@ export async function writeExport(
   redacts: boolean
 ): Promise<string> {
   const home = homeDir();
-  const value = exportOf(trace, format);
+  const value = format === "atif" ? toAtif(trace, { pricing: snapshotPricing() }) : toOtlpStream(trace);
   const redaction = redacts ? homeRedaction(home) : undefined;
   const write = async (handle: FileHandle): Promise<void> => {
     await writeJson(handle, value, { redaction });

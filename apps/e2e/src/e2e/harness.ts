@@ -82,7 +82,7 @@ export async function openWorkspace(page: Page, launch: LaunchFn, path: string, 
 
 export const activePanel = (page: Page) => page.locator("[role=tabpanel]:not([hidden])");
 export const selectRequest = (page: Page, input = "600 in") =>
-  page.locator("[role=option]").filter({ hasText: "REQUEST" }).filter({ hasText: input }).click();
+  page.locator("[role=listitem]").filter({ hasText: "REQUEST" }).filter({ hasText: input }).click();
 
 export async function openModelSaw(page: Page, input = "600 in") {
   await selectRequest(page, input);

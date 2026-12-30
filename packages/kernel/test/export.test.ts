@@ -4,7 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import type { EventOf, Trace, TraceEvent, TraceEventPayloads } from "../src/schema/index.ts";
 import { compact } from "../src/utils.ts";
 import { toAtif } from "../src/export/atif.ts";
-import { toOtlp, type OtlpSpan } from "../src/export/otlp.ts";
+import { isLazyJsonArray, toOtlp, toOtlpStream, type OtlpSpan } from "../src/export/otlp.ts";
 
 type Body = { [K in TranscriptEventKind]: { kind: K; payload: TraceEventPayloads[K] } }[TranscriptEventKind];
 type Ex = Partial<Omit<TraceEvent, "id" | "seq" | "kind" | "payload" | "source">>;
@@ -244,7 +244,7 @@ describe("toOtlp", () => {
       expect.stringMatching(/^[0-9a-f]{16}$/)
     ]);
     expect([root.startTimeUnixNano, first.startTimeUnixNano, first.endTimeUnixNano]).toEqual([
-      "0000000000",
+      "0001000000",
       "1000000000",
       "1250000000"
     ]);
@@ -319,5 +319,38 @@ describe("toOtlp", () => {
     expect(a1[0]!.traceId !== b[0]!.traceId && a1[0]!.traceId !== other[0]!.traceId).toBe(true);
     const ids = new Set(a1.map((x) => x.spanId));
     expect([ids.size, [...b, ...other].every((x) => !ids.has(x.spanId))]).toEqual([5, true]);
+  });
+
+  it("omits unrecorded ATIF timestamps, clamps OTLP span bounds, and streams identical OTLP spans", () => {
+    const zeroTrace: Trace = {
+      ...T,
+      agents: [{ id: "main" }],
+      events: [
+        ev("u0", { kind: "user", payload: { text: "hi" } }),
+        ev("r0", { kind: "request", payload: { model: "m", durationMs: -50 } }, { requestId: "q0" }),
+        ev("t0", { kind: "tool_call", payload: { callId: "c", name: "sh" } }, { ts: 500 }),
+        ev("o0", { kind: "tool_result", payload: { callId: "c", output: "ok" } }, { ts: 200 })
+      ]
+    };
+    const atif = toAtif(zeroTrace);
+    expect(atif.steps[0]?.timestamp).toBeUndefined();
+
+    const otlp = toOtlp(zeroTrace);
+    const spans = otlp.resourceSpans[0]!.scopeSpans[0]!.spans;
+    for (const s of spans) {
+      expect(BigInt(s.endTimeUnixNano) >= BigInt(s.startTimeUnixNano)).toBe(true);
+    }
+    const streamed = toOtlpStream(zeroTrace);
+    const lazy = streamed.resourceSpans[0]!.scopeSpans[0]!.spans;
+    expect(isLazyJsonArray(lazy)).toBe(true);
+    expect([...lazy.items()]).toEqual(spans);
+
+    const noRecorded = toOtlp({
+      ...T,
+      agents: [{ id: "main" }],
+      events: [ev("u0", { kind: "user", payload: { text: "hi" } })]
+    });
+    const only = noRecorded.resourceSpans[0]!.scopeSpans[0]!.spans[0]!;
+    expect([only.startTimeUnixNano, only.endTimeUnixNano]).toEqual(["0000000000", "0000000000"]);
   });
 });

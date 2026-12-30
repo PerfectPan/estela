@@ -1,10 +1,13 @@
-import { createMemo, createSignal, For } from "solid-js";
+import { createMemo, createSignal, For, onMount } from "solid-js";
 import { dur } from "@/i18n/locale-format.ts";
 import { translate as t } from "@/i18n/locale.ts";
 import { formatTokens } from "@/lib/format.ts";
 import * as tm from "../model/timeline-model.ts";
 
-const LABEL_FONT = '10.5px "JetBrains Mono", "SF Mono", Menlo, Consolas, "PingFang SC", monospace';
+const monoFont = (el?: Element) =>
+  typeof document === "undefined"
+    ? "10.5px monospace"
+    : `10.5px ${getComputedStyle(el?.isConnected ? el : document.body).fontFamily}`;
 const BOX_TXT = {
   y: "17",
   class: "font-mono",
@@ -31,7 +34,17 @@ const boxEl = (box: tm.LabelBox, label: string, more = 0, raised = false) => (
   </g>
 );
 
-export function CompactionLayer(p: { marks: tm.CompactionMark[]; scale: tm.TimeScale; bottom: number; right: number }) {
+export function CompactionLayer(p: {
+  marks: tm.CompactionMark[];
+  scale: tm.TimeScale;
+  bottom: number;
+  right: number;
+  timed?: boolean;
+}) {
+  const [groupEl, setGroupEl] = createSignal<SVGGElement>();
+  let refEl: SVGGElement | undefined;
+  onMount(() => setGroupEl(refEl));
+  const labelFont = createMemo(() => monoFont(groupEl()));
   const items = createMemo(() =>
     p.marks.map((mark) => {
       const nums =
@@ -43,7 +56,7 @@ export function CompactionLayer(p: { marks: tm.CompactionMark[]; scale: tm.TimeS
         mark,
         label,
         x: tm.xOf(p.scale, mark.ts),
-        width: tm.measureText(label, LABEL_FONT, 6.3) + tm.COMPACTION_PAD * 2
+        width: tm.measureText(label, labelFont(), 6.3) + tm.COMPACTION_PAD * 2
       };
     })
   );
@@ -56,7 +69,7 @@ export function CompactionLayer(p: { marks: tm.CompactionMark[]; scale: tm.TimeS
           const prev = layout[i]!;
           const extra =
             prev.kind === "boxed" && prev.more > 0
-              ? tm.measureText(tm.moreCompactionsText(prev.more), LABEL_FONT, 6.3)
+              ? tm.measureText(tm.moreCompactionsText(prev.more), labelFont(), 6.3)
               : 0;
           return { x: item.x, width: item.width + extra };
         }),
@@ -77,7 +90,9 @@ export function CompactionLayer(p: { marks: tm.CompactionMark[]; scale: tm.TimeS
   const [focusIdx, setFocusIdx] = createSignal(0);
   const targets: SVGRectElement[] = [];
   const spoken = (item: { label: string; mark: tm.CompactionMark }) =>
-    t("timeline.compactionAt", { label: item.label, time: dur(item.mark.ts - p.scale.start) });
+    p.timed === false
+      ? item.label
+      : t("timeline.compactionAt", { label: item.label, time: dur(item.mark.ts - p.scale.start) });
   const raised = () => {
     const i = active();
     const [item, slot] = i === undefined ? [undefined, undefined] : [items()[i], slots()[i]];
@@ -93,7 +108,7 @@ export function CompactionLayer(p: { marks: tm.CompactionMark[]; scale: tm.TimeS
     "pointer-events": "none"
   } as const;
   return (
-    <g>
+    <g ref={(el) => (refEl = el)} class="font-mono">
       <For each={items()}>{(x) => <line x1={x.x} x2={x.x} y2={p.bottom} {...RULE} />}</For>
       <For each={items()}>
         {(item, i) => (

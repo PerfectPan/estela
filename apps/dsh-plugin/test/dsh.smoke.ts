@@ -102,7 +102,7 @@ async function readGeo(page: Page) {
     ];
     const flags = sels.map(has);
     const nums = [
-      ledger ? ledger.querySelectorAll("[role=option]").length : 0,
+      ledger ? ledger.querySelectorAll("[role=listitem]").length : 0,
       ledger?.scrollHeight ?? 0,
       ledger?.clientHeight ?? 0
     ] as [number, number, number];
@@ -190,7 +190,7 @@ async function verifyReportExport(browser: Browser, page: Page, dlDir: string, f
       await vis(rp.getByTestId(id));
     }
     const text = (await rp.locator("#app").textContent()) ?? "";
-    const hasRows = (await rp.locator('[data-testid="ledger"] [role=option]').count()) > 0;
+    const hasRows = (await rp.locator('[data-testid="ledger"] [role=listitem]').count()) > 0;
     expect(hasRows && text.includes("~/projects/app") && !text.includes(fakeHome) && !text.includes(SECRET)).toBe(true);
     const before = await rp.evaluate(() => document.documentElement.dataset.theme ?? "");
     await rp.getByTestId("theme-switch").click();
@@ -319,7 +319,7 @@ describe("@rivus/dsh-estela smoke on dsh web", () => {
       assertBounds(await readGeo(page));
       await bn.click();
 
-      const ledgerOpts = ws.locator('[data-testid="ledger"] [role=option]');
+      const ledgerOpts = ws.locator('[data-testid="ledger"] [role=listitem]');
       await ledgerOpts.nth(1).click();
       const insp = ws.locator('[data-testid="inspector"]');
       const inspTabs = insp.locator("[role=tab]");

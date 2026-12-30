@@ -159,4 +159,20 @@ describe("priceRequest, priceTrace, priceRequestUsage, and snapshotPricing", () 
       snap.pricing.priceOf("claude-test")
     ]).toEqual([true, undefined]);
   });
+
+  it("returns exact zero cache shares when cache tokens are zero despite floating-point rates", () => {
+    const tricky: TracePricing = {
+      version: "fp",
+      pricing: createPricing({
+        awkward: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 }
+      })
+    };
+    const e = req("r", { model: "awkward", usage: u(12345, 678, { cacheReadTokens: 0, cacheWriteTokens: 0 }) });
+    const priced = priceRequest(mk([e]), e, tricky.pricing);
+    expect(priced.kind).toBe("priced");
+    if (priced.kind === "priced" && priced.shares) {
+      expect(Object.is(priced.shares.cacheRead, 0)).toBe(true);
+      expect(Object.is(priced.shares.cacheWrite, 0)).toBe(true);
+    }
+  });
 });

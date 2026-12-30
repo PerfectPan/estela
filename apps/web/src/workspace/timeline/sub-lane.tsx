@@ -4,8 +4,8 @@ import { escapeBidi } from "@/lib/event-text.ts";
 import * as tm from "../model/timeline-model.ts";
 import { failedMarks, L, ringEntries, ringProps, SANS } from "./mark-shared.tsx";
 
-const SUB_GAP = 5;
-const subBarW = (bar: tm.Bar) => Math.min(7, 3 + bar.count);
+const SUB_GAP = tm.SUB_GAP;
+const subBarW = tm.subBarW;
 
 export function SubLane(p: {
   draw: tm.LaneDraw;

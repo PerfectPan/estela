@@ -1,6 +1,7 @@
 import type { SessionContentHit, SessionListRow } from "@rivus/estela-core";
 import { dash } from "@/i18n/locale-format.ts";
 import { translate as t } from "@/i18n/locale.ts";
+import { unwrapDisplayPrompt } from "@/lib/event-text.ts";
 import { contentMatch } from "./content-match.tsx";
 
 function rowSubtitle(row: SessionListRow): string | undefined {
@@ -18,7 +19,7 @@ export function RowSummary(props: { row: SessionListRow; agentName: string; hit:
       <span
         class={`truncate text-[14px] ${failed() && !props.row.title ? "text-muted-foreground" : "text-foreground"}`}
       >
-        {props.row.title || (failed() ? t("common.couldNotRead") : dash())}
+        {(props.row.title && unwrapDisplayPrompt(props.row.title)) || (failed() ? t("common.couldNotRead") : dash())}
       </span>
       <span class="truncate text-[12px] text-subtle">
         {props.hit ? (

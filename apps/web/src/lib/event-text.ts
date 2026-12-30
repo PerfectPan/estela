@@ -30,6 +30,31 @@ export const toolName = (event: EventOf<"tool_call">) => escapeBidi(event.payloa
 export const exitCode = (result: TraceEvent | undefined) =>
   result?.kind === "tool_result" ? result.payload.exitCode : undefined;
 
+const USER_REQUEST_OPEN = "<USER_REQUEST>";
+const USER_REQUEST_CLOSE = "</USER_REQUEST>";
+
+function stripPartialClose(text: string): string {
+  const lt = text.lastIndexOf("</");
+  if (lt !== -1 && USER_REQUEST_CLOSE.startsWith(text.slice(lt))) {
+    return text.slice(0, lt);
+  }
+  return text;
+}
+
+export function unwrapDisplayPrompt(text: string): string {
+  const trimmed = text.trimStart();
+  if (!trimmed.startsWith(USER_REQUEST_OPEN)) {
+    return text;
+  }
+  const end = trimmed.indexOf(USER_REQUEST_CLOSE, USER_REQUEST_OPEN.length);
+  const raw =
+    end === -1
+      ? stripPartialClose(trimmed.slice(USER_REQUEST_OPEN.length))
+      : trimmed.slice(USER_REQUEST_OPEN.length, end);
+  const inner = raw.trim();
+  return inner || text;
+}
+
 export function previewText(text: string): string {
   const source = text.slice(0, SOURCE_CHARS);
   const compact = escapeBidi(source.replace(/\s+/g, " ").trim());

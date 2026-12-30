@@ -34,6 +34,7 @@
   --color-kind-tool: var(--kind-tool);
   --color-kind-subagent: var(--kind-subagent);
   --color-lane-link: var(--lane-link);
+  --color-link: var(--link);
 }
 
 /* Product palette (docs/design/README.md). Light on :root, dark on .dark. */
@@ -41,10 +42,10 @@
   --radius: 0.5rem;
   --background: #fbfaf8; --secondary: #f4f3f0; --muted: #ffffff; --accent: #efeeea;
   --border: #e6e4df; --input: #d9d7d1;
-  --foreground: #17191c; --muted-foreground: #555b62; --subtle-foreground: #858b92; --destructive: #c93a32;
+  --foreground: #17191c; --muted-foreground: #555b62; --subtle-foreground: #636970; --destructive: #c93a32;
   --primary: var(--foreground); --primary-foreground: var(--background);
   --secondary-foreground: var(--foreground); --accent-foreground: var(--foreground);
-  --kind-request: #347ec4; --kind-user: #418e47; --kind-reasoning: #9c5eaa; --kind-tool: #b0660c; --kind-subagent: #009284;
+  --kind-request: #347ec4; --link: #2568ad; --kind-user: #418e47; --kind-reasoning: #9c5eaa; --kind-tool: #b0660c; --kind-subagent: #009284;
   --ring: color-mix(in srgb, var(--kind-request) 50%, transparent);
   --agent-claude-code: #c15f3c; --agent-codex: var(--foreground); --agent-cline: #2b6fd6; --agent-copilot: #167970;
   --agent-dsh: #3355e6; --agent-goose: #0e8a5f; --agent-grok: #5a6169; --agent-gemini-cli: #286599;
@@ -60,10 +61,10 @@
 .dark {
   --background: #0d1013; --secondary: #111519; --muted: #171c21; --accent: #1b2127;
   --border: #222930; --input: #2b333b;
-  --foreground: #e6e9ec; --muted-foreground: #a3acb5; --subtle-foreground: #6d7780; --destructive: #e5534b;
+  --foreground: #e6e9ec; --muted-foreground: #a3acb5; --subtle-foreground: #828c96; --destructive: #e5534b;
   --primary: var(--foreground); --primary-foreground: var(--background);
   --secondary-foreground: var(--foreground); --accent-foreground: var(--foreground);
-  --kind-request: #4d97de; --kind-user: #5aa75e; --kind-reasoning: #b576c3; --kind-tool: #ca7e31; --kind-subagent: #00ab9d;
+  --kind-request: #4d97de; --link: var(--kind-request); --kind-user: #5aa75e; --kind-reasoning: #b576c3; --kind-tool: #ca7e31; --kind-subagent: #00ab9d;
   --ring: color-mix(in srgb, var(--kind-request) 55%, transparent);
   --agent-claude-code: #d97757; --agent-codex: var(--foreground); --agent-cline: #6ba6ff; --agent-copilot: #2ec4b6;
   --agent-dsh: #6b85ff; --agent-goose: #3cc98f; --agent-grok: var(--muted-foreground); --agent-gemini-cli: #4796e3;
@@ -98,8 +99,8 @@ body {
 :lang(en) .eyebrow { letter-spacing: 0.08em; text-transform: uppercase; }
 .display { font-weight: 600; letter-spacing: -0.035em; line-height: 0.98; text-wrap: balance; }
 :lang(zh-CN) .display { letter-spacing: -0.01em; line-height: 1.12; }
-:lang(zh-CN) .display-zh-size { font-size: clamp(30px, 4.4vw, 54px); }
-:lang(zh-CN) .display-tail { display: block; }
+:lang(zh-CN) .display-zh-size { font-size: clamp(28px, 4vw, 54px); }
+:lang(zh-CN) .display-tail { display: block; text-wrap: balance; }
 .section-title { font-size: clamp(28px, 3.4vw, 44px); font-weight: 600; letter-spacing: -0.025em; line-height: 1.08; text-wrap: balance; }
 :lang(zh-CN) .section-title { letter-spacing: 0; line-height: 1.25; }
 .hatched { background: repeating-linear-gradient(135deg, var(--hatch) 0 3px, transparent 3px 6px); box-shadow: inset 0 0 0 1px var(--hatch-edge); }
@@ -123,10 +124,10 @@ html[lang="zh-CN"] #nd-page :is(h2, h3, h4) { word-break: keep-all; }
 #nd-page > .prose :where(pre), #nd-page > .prose :where(figure.shiki), #nd-page > .prose :where(table) { max-width: min(52rem, 100%); }
 #nd-page > .prose :where(a):not(:where(.not-prose *, h1 *, h2 *, h3 *, h4 *)) {
   color: inherit; font-weight: 500; text-decoration-line: underline; text-decoration-thickness: 1px;
-  text-decoration-color: color-mix(in srgb, var(--kind-request) 55%, transparent);
+  text-decoration-color: color-mix(in srgb, var(--link) 55%, transparent);
   text-underline-offset: 0.22em; border-bottom: 0; transition: text-decoration-color 0.15s;
 }
-#nd-page > .prose :where(a):not(:where(.not-prose *, h1 *, h2 *, h3 *, h4 *)):hover { text-decoration-color: var(--kind-request); }
+#nd-page > .prose :where(a):not(:where(.not-prose *, h1 *, h2 *, h3 *, h4 *)):hover { text-decoration-color: var(--link); }
 :is(#nd-sidebar, #nd-sidebar-mobile) a[data-active="true"] {
   font-weight: 550; background-color: color-mix(in srgb, var(--kind-request) 12%, var(--background)); color: var(--foreground);
 }

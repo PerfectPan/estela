@@ -5,6 +5,8 @@ import { source } from "./source.ts";
 
 export type DocsPageMeta = { title: string; description?: string; canonicalPath: string };
 
+export const formatDocsTitle = (title: string): string => `${title} · Estela`;
+
 export function docsPageMeta(slugs: readonly string[], canonicalPath: string): DocsPageMeta {
   const page = source.getPage([...slugs], "en");
   if (!page?.data.title) {
@@ -19,7 +21,7 @@ export function docsHead(meta: DocsPageMeta | undefined) {
     return { meta: [{ title: "Estela" }, { name: "description", content: fallback }] };
   }
   const [title, description, url] = [
-    `${meta.title} · Estela`,
+    formatDocsTitle(meta.title),
     meta.description?.trim() || fallback,
     absoluteSiteUrl(meta.canonicalPath)
   ];

@@ -413,7 +413,7 @@ describe("Dim plugin end-to-end smoke", () => {
 
       // DIM-4: select request, inspect tabs, and verify redaction across view & Raw.
       await page
-        .locator('estela-workspace [role="option"][data-row-type="event"]', { hasText: /请求|request/i })
+        .locator('estela-workspace [role="listitem"][data-row-type="event"]', { hasText: /请求|request/i })
         .first()
         .click();
       for (const tabLabel of [

@@ -9,6 +9,7 @@ const BTN_CLS =
 export function TimelineHeader(props: {
   rangeText: string;
   hasRange: boolean;
+  dragging?: boolean;
   open: boolean;
   onClearRange: () => void;
   onToggleBottlenecks: () => void;
@@ -19,7 +20,7 @@ export function TimelineHeader(props: {
         <h2 class="section-label m-0 text-muted-foreground">{t("timeline.title")}</h2>
         <span
           class="truncate font-mono text-[12px] text-muted-foreground"
-          aria-live="polite"
+          aria-live={props.dragging ? "off" : "polite"}
           data-testid="timeline-range"
         >
           {props.rangeText}

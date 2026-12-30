@@ -7,6 +7,7 @@ import { UnknownFormatHint } from "@/components/unknown-format-hint.tsx";
 import { dash, dur, numOpt, tps } from "@/i18n/locale-format.ts";
 import { locale, translate as t } from "@/i18n/locale.ts";
 import { costBasisText, listCostText } from "@/lib/cost-text.ts";
+import { unwrapDisplayPrompt } from "@/lib/event-text.ts";
 import * as fmt from "@/lib/format.ts";
 import { contentMatch } from "./content-match.tsx";
 import { PreviewShape } from "./preview-shape.tsx";
@@ -58,7 +59,9 @@ export function SessionPreview(props: {
           <AgentMark id={props.row.agent} />
           <span class="text-[12.5px] text-muted-foreground">{[agent(), when()].filter(Boolean).join(" · ")}</span>
         </div>
-        <h2 class={S.title}>{props.row.title || (failed() ? t("common.couldNotRead") : dash())}</h2>
+        <h2 class={S.title}>
+          {(props.row.title && unwrapDisplayPrompt(props.row.title)) || (failed() ? t("common.couldNotRead") : dash())}
+        </h2>
         {props.row.cwd && (
           <span class="font-mono text-[12px] text-subtle [overflow-wrap:anywhere]">{props.row.cwd}</span>
         )}
@@ -94,7 +97,7 @@ export function SessionPreview(props: {
         props.row.firstPrompt && (
           <div class="flex min-h-0 flex-col gap-2">
             <span class="section-label text-muted-foreground">{t("browser.firstPrompt")}</span>
-            <p class={`${S.body} line-clamp-[9] whitespace-pre-line`}>{props.row.firstPrompt}</p>
+            <p class={`${S.body} line-clamp-[9] whitespace-pre-line`}>{unwrapDisplayPrompt(props.row.firstPrompt)}</p>
           </div>
         )
       )}

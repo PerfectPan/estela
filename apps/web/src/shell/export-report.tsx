@@ -15,7 +15,7 @@ type ExportState =
   | { status: "error"; reason: string };
 const S = {
   trigger:
-    "flex h-8 items-center gap-[7px] rounded-lg border border-input px-3 text-[13px] whitespace-nowrap text-foreground hover:bg-accent",
+    "flex h-8 shrink-0 items-center gap-[7px] rounded-lg border border-input px-2 text-[13px] whitespace-nowrap text-foreground hover:bg-accent sm:px-3",
   dialog:
     "m-auto w-full max-w-[520px] rounded-xl border border-border bg-secondary p-0 text-[13px] text-foreground shadow-lg backdrop:bg-background/80",
   cancel: "rounded-md border border-input px-3 py-1.5 text-[13px] text-foreground hover:bg-accent",
@@ -123,7 +123,7 @@ export function ExportReport(props: { traceId: string }) {
     <>
       <Btn ref={trigger.set} class={S.trigger} aria-haspopup="dialog" data-testid="export-report" onClick={show}>
         <Icon name="export" />
-        {t("report.export")}
+        <span class="sr-only sm:not-sr-only">{t("report.export")}</span>
       </Btn>
       <Show when={open()}>
         <dialog

@@ -47,6 +47,9 @@ function chooseTheme(next: ThemeMode): void {
 }
 
 const nextTheme = (c: ThemeMode): ThemeMode => (c === "system" ? "light" : c === "light" ? "dark" : "system");
+const isApplePlatform = () =>
+  typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent);
+const shortcutHint = () => (isApplePlatform() ? "⌘K" : "Ctrl+K");
 const META: Record<ThemeMode, readonly [MessageKey, IconName]> = {
   system: ["common.themeSystem", "system"],
   light: ["common.themeLight", "sun"],
@@ -54,12 +57,14 @@ const META: Record<ThemeMode, readonly [MessageKey, IconName]> = {
 };
 const themeLabel = () =>
   t("common.themeSwitch", { mode: t(META[themeMode()][0]), next: t(META[nextTheme(themeMode())][0]) });
+const langTarget = () => (locale() === "en" ? "中文" : "English");
+const langSwitchLabel = () => t("common.languageSwitch", { lang: langTarget() });
 const S = {
-  bar: "flex h-[52px] shrink-0 items-center justify-between gap-4 border-b border-border bg-background px-5",
-  jump: "flex h-8 items-center gap-2 rounded-lg border border-input px-2.5 text-[13px] whitespace-nowrap text-muted-foreground hover:bg-accent hover:text-foreground",
-  kbd: "rounded border border-input px-[5px] py-px font-mono text-[11px] leading-none text-subtle",
-  icon: "grid size-8 place-items-center rounded-lg border border-input text-muted-foreground hover:bg-accent hover:text-foreground",
-  lang: "grid h-8 min-w-8 place-items-center rounded-lg border border-input px-1.5 font-mono text-[12px] text-muted-foreground hover:bg-accent hover:text-foreground"
+  bar: "flex h-[52px] shrink-0 items-center justify-between gap-2 border-b border-border bg-background px-3 sm:gap-4 sm:px-5",
+  jump: "flex h-8 items-center gap-2 rounded-lg border border-input px-2 text-[12.5px] whitespace-nowrap text-muted-foreground hover:bg-accent hover:text-foreground sm:px-2.5 sm:text-[13px]",
+  kbd: "hidden rounded border border-input px-[5px] py-px font-mono text-[11px] leading-none text-subtle sm:inline-block",
+  icon: "grid size-8 shrink-0 place-items-center rounded-lg border border-input text-muted-foreground hover:bg-accent hover:text-foreground",
+  lang: "grid h-8 min-w-8 shrink-0 place-items-center rounded-lg border border-input px-1.5 font-mono text-[12px] text-muted-foreground hover:bg-accent hover:text-foreground"
 } as const;
 
 export function TopBar(props: {
@@ -75,8 +80,8 @@ export function TopBar(props: {
   const switchLang = () => chooseLocale(locale() === "en" ? "zh-CN" : "en");
   return (
     <header class={S.bar}>
-      <div class="flex min-w-0 items-center gap-3.5">
-        <a href="#/" class="flex shrink-0 items-center gap-2.5 text-foreground">
+      <div class="flex min-w-0 items-center gap-2.5 sm:gap-3.5">
+        <a href="#/" class="flex shrink-0 items-center gap-2 text-foreground sm:gap-2.5">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
             <path
               d="M3 17 L8.5 9 L13 14 L21 5"
@@ -90,25 +95,34 @@ export function TopBar(props: {
             <circle cx="13" cy="14" r="2" fill="var(--background)" stroke="var(--foreground)" stroke-width="1.6" />
             <circle cx="21" cy="5" r="2" fill="var(--kind-request)" />
           </svg>
-          <span class="text-[15px] font-semibold tracking-[-0.01em]">{t("common.appName")}</span>
+          <span class="text-[15px] font-semibold tracking-[-0.01em] whitespace-nowrap">{t("common.appName")}</span>
         </a>
-        <nav class="flex min-w-0 items-center gap-2.5 text-[13px]">
-          <span class="text-subtle">/</span>
+        <nav aria-label={t("common.breadcrumb")} class="hidden min-w-0 items-center gap-2.5 text-[13px] sm:flex">
+          <span class="shrink-0 text-subtle" aria-hidden="true">
+            /
+          </span>
           <Show
             when={props.report}
             fallback={
-              <a href="#/" class={crumbs().length ? "text-muted-foreground hover:text-foreground" : "text-foreground"}>
+              <a
+                href="#/"
+                class={`shrink-0 whitespace-nowrap ${crumbs().length ? "text-muted-foreground hover:text-foreground" : "text-foreground"}`}
+              >
                 {t("common.sessions")}
               </a>
             }
           >
-            <span class="text-muted-foreground">{t("report.title")}</span>
+            <span class="shrink-0 whitespace-nowrap text-muted-foreground">{t("report.title")}</span>
           </Show>
           <For each={crumbs()}>
             {(crumb, i) => (
               <>
-                <span class="text-subtle">/</span>
-                <span class={`truncate ${i() === crumbs().length - 1 ? "text-foreground" : "text-muted-foreground"}`}>
+                <span class="shrink-0 text-subtle" aria-hidden="true">
+                  /
+                </span>
+                <span
+                  class={`min-w-0 truncate ${i() === crumbs().length - 1 ? "text-foreground" : "text-muted-foreground"}`}
+                >
                   {crumb}
                 </span>
               </>
@@ -116,14 +130,21 @@ export function TopBar(props: {
           </For>
         </nav>
       </div>
-      <div class="flex shrink-0 items-center gap-2.5">
+      <div class="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
         <Btn class={S.jump} aria-keyshortcuts="Meta+K Control+K" onClick={() => props.onJump?.()}>
-          <Show when={props.searchIcon}>
+          <Show
+            when={props.searchIcon}
+            fallback={
+              <span class="sm:hidden">
+                <Icon name="search" />
+              </span>
+            }
+          >
             <Icon name="search" />
           </Show>
-          <span>{t(props.jumpLabel ?? "common.goToEvents")}</span>
+          <span class="sr-only sm:not-sr-only">{t(props.jumpLabel ?? "common.goToEvents")}</span>
           <kbd aria-hidden="true" class={S.kbd}>
-            ⌘K
+            {shortcutHint()}
           </kbd>
         </Btn>
         <Btn
@@ -138,8 +159,8 @@ export function TopBar(props: {
         </Btn>
         <Btn
           class={S.lang}
-          aria-label={t("common.languageSwitch")}
-          title={t("common.languageSwitch")}
+          aria-label={langSwitchLabel()}
+          title={langSwitchLabel()}
           data-testid="language-switch"
           onClick={switchLang}
         >

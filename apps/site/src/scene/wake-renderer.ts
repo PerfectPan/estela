@@ -263,7 +263,7 @@ export function createWakeRenderer(options: WakeRendererOptions): { dispose: () 
 
   let [visible, frame, start, ready] = [true, 0, 0, false];
   const canDraw = () => visible && document.visibilityState === "visible";
-  const [target, pt] = [new Vec3(layout.centerX + 1.8, 2.4, 0.8), new Vec3()];
+  const [target, pt] = [new Vec3(layout.centerX, 2.4, 0.8), new Vec3()];
   const anchors: Record<AnchorId, ScreenPoint> = {
     context: { x: 0, y: 0 },
     compaction: { x: 0, y: 0 },
@@ -284,7 +284,7 @@ export function createWakeRenderer(options: WakeRendererOptions): { dispose: () 
     const scrolled = Math.min(Math.max(-rect.top / Math.max(rect.height, 1), 0), 1);
     const az = 0.42 + ptr.x * 0.1 + Math.sin(u.time.value * 0.18) * 0.04 - scrolled * 0.25;
     const el = 0.5 - ptr.y * 0.05 + scrolled * 0.3;
-    const dist = (32 + scrolled * 6) * (width < height * 1.1 ? 1.45 : 1);
+    const dist = (32 + scrolled * 6) * (width < height * 1.25 ? 1.38 : 1.05);
     u.fog.value = [dist - 2, dist + 24];
     camera.position.set(
       target.x + Math.sin(az) * Math.cos(el) * dist,

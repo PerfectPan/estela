@@ -1,5 +1,7 @@
-import { use, useLayoutEffect } from "react";
+import { use, useLayoutEffect, useMemo } from "react";
+import { getBreadcrumbItemsFromPath } from "fumadocs-core/breadcrumb";
 import { Callout } from "fumadocs-ui/components/callout";
+import { useTreeContext, useTreePath } from "fumadocs-ui/contexts/tree";
 import { DocsBody, DocsDescription, DocsPage, DocsTitle } from "fumadocs-ui/layouts/docs/page";
 import defaultMdxComponents from "fumadocs-ui/mdx";
 import type { Locale } from "@/i18n/locale.ts";
@@ -9,6 +11,7 @@ import { DOCS_PENDING_CLASS } from "@/i18n/lang-preference.ts";
 import { dictionaryOf } from "@/i18n/locale.ts";
 import { cx } from "@/lib/cva.ts";
 import { loadDoc } from "./doc-loader.ts";
+import { formatDocsTitle } from "./docs-head.ts";
 import { docs } from "./source.ts";
 
 const TOC_LIST = { thumbBox: false };
@@ -33,15 +36,27 @@ export function DocsArticle({ path, fallback, lang, targetLang, loadError, onRet
   const loaded = use(loadDoc(path));
   const MDX = loaded.body;
   const [t, errDict] = [dictionaryOf(lang), dictionaryOf(targetLang)];
+  const { root } = useTreeContext();
+  const treePath = useTreePath();
+  const redundantBreadcrumb = useMemo(() => {
+    const items = getBreadcrumbItemsFromPath(root, treePath, {});
+    return items.length === 1 && typeof items[0]?.name === "string" && items[0].name.trim() === page.title.trim();
+  }, [root, treePath, page.title]);
   useLayoutEffect(() => {
     if (lang === "zh-CN") {
       document.documentElement.classList.remove(DOCS_PENDING_CLASS);
     }
-  }, [path, lang]);
+    document.title = formatDocsTitle(page.title);
+  }, [path, lang, page.title]);
   useHashScroll(path, lang);
   const tocOpts = { single: true, list: TOC_LIST };
   return (
-    <DocsPage toc={loaded.toc} tableOfContent={tocOpts} tableOfContentPopover={{ list: TOC_LIST }}>
+    <DocsPage
+      toc={loaded.toc}
+      breadcrumb={{ enabled: !redundantBreadcrumb }}
+      tableOfContent={tocOpts}
+      tableOfContentPopover={{ list: TOC_LIST }}
+    >
       <DocsTitle className={cx(TITLE_CLS, lang === "zh-CN" && "break-keep")}>{page.title}</DocsTitle>
       {page.description === undefined ? null : <DocsDescription>{page.description}</DocsDescription>}
       <DocsBody className={cx(BODY_CLS, lang === "zh-CN" && "[line-break:strict]")}>

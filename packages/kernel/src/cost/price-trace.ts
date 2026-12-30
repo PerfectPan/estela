@@ -82,6 +82,7 @@ function partShares(f: Billed, part: Part, pricing: Pricing): CostShares | undef
   if (read + write > input) {
     return undefined;
   }
+  const clean = (v: number): number => (Math.abs(v) < 1e-12 ? 0 : v);
   const base = {
     granularity: part.single ? "request" : (f.granularity ?? "request"),
     modelCalls: part.single ? 1 : undefined,
@@ -92,15 +93,15 @@ function partShares(f: Billed, part: Part, pricing: Pricing): CostShares | undef
     priceRecord({ ...recordOf(f, probe), ...base }, pricing).parts[0]?.cost?.costUsd ?? Number.NaN;
   const [total, noOut] = [cost(u), cost({ ...u, outputTokens: 0 })];
   if (input === 0) {
-    return { input: 0, cacheRead: 0, cacheWrite: 0, output: total - noOut };
+    return { input: 0, cacheRead: 0, cacheWrite: 0, output: clean(total - noOut) };
   }
   const per = cost({ inputTokens: input }) / input;
   const wCost = cost({ inputTokens: input, cacheWriteTokens: write, cacheWrite1hTokens: u.cacheWrite1hTokens });
   const shares = {
-    input: per * (input - read - write),
-    cacheRead: cost({ inputTokens: input, cacheReadTokens: read }) - per * (input - read),
-    cacheWrite: wCost - per * (input - write),
-    output: total - noOut
+    input: clean(per * (input - read - write)),
+    cacheRead: read === 0 ? 0 : clean(cost({ inputTokens: input, cacheReadTokens: read }) - per * (input - read)),
+    cacheWrite: write === 0 ? 0 : clean(wCost - per * (input - write)),
+    output: clean(total - noOut)
   };
   return Object.values(shares).every(Number.isFinite) ? shares : undefined;
 }

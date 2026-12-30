@@ -1,3 +1,4 @@
+import { useLayoutEffect, useState } from "react";
 import type { Locale } from "@/i18n/locale.ts";
 import { useLanguage } from "@/hooks/use-language.ts";
 import { dictionaryOf } from "@/i18n/locale.ts";
@@ -16,17 +17,23 @@ import { SiteHeader } from "./site-header.tsx";
 
 // Both trees are prerendered; <html lang>, which the boot script sets before hydration, picks the visible one.
 const TREE_VIS: Record<Locale, string> = {
-  en: 'in-[html[lang="zh-CN"]]:invisible in-[html[lang="zh-CN"]]:pointer-events-none',
-  "zh-CN": 'invisible pointer-events-none in-[html[lang="zh-CN"]]:visible in-[html[lang="zh-CN"]]:pointer-events-auto'
+  en: 'in-[html[lang="zh-CN"]]:hidden',
+  "zh-CN": 'hidden in-[html[lang="zh-CN"]]:block'
 };
 
 export function LandingPage({ locale }: { locale: Locale }) {
+  const [hydrated, setHydrated] = useState(false);
+  useLayoutEffect(() => {
+    setHydrated(true);
+  }, []);
   const active = useLanguage().lang === locale;
   const t = dictionaryOf(locale);
   const id = (name: string) => (active ? name : `${locale}-${name}`);
-  const cls = cx(TREE_VIS[locale], "col-start-1 row-start-1 min-w-0");
+  const cls = cx(TREE_VIS[locale], "min-w-0");
+  // Before hydration, display: none alone hides the inactive tree so <html lang="zh-CN"> never hits an inverted aria-hidden.
+  const ariaHidden = hydrated ? !active : undefined;
   return (
-    <div lang={locale} data-lang={locale} aria-hidden={!active} className={cls}>
+    <div lang={locale} data-lang={locale} aria-hidden={ariaHidden} inert={hydrated && !active} className={cls}>
       <SiteHeader locale={locale} t={t} />
       <main id={id("main")}>
         <Hero locale={locale} t={t} topId={id("top")} />

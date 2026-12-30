@@ -39,7 +39,7 @@ catalog:
   '@fontsource/jetbrains-mono': 5.3.1
   '@perfectpan/lint-config': github:PerfectPan/lint-config#v0.13.0
   '@playwright/test': 1.66.1
-  '@rivus/agent-kit': 0.33.0
+  '@rivus/agent-kit': 0.33.1
   '@tailwindcss/vite': ^4.3.5
   '@types/node': ^24.19.5
   cva: 1.0.0-beta.12

@@ -1,8 +1,16 @@
 import type { CostTotal, RequestCost, TraceEvent } from "@rivus/estela-kernel";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
-import { applyLocale } from "@/i18n/locale.ts";
+import { applyLocale, preferredLocale } from "@/i18n/locale.ts";
 import * as cost from "../src/lib/cost-text.ts";
-import { escapeBidi, exitCode, isShortened, previewText, rowText, toolTarget } from "../src/lib/event-text.ts";
+import {
+  escapeBidi,
+  exitCode,
+  isShortened,
+  previewText,
+  rowText,
+  toolTarget,
+  unwrapDisplayPrompt
+} from "../src/lib/event-text.ts";
 import * as fmt from "../src/lib/format.ts";
 
 const now = new Date(2026, 8, 23, 12, 0).getTime();
@@ -33,7 +41,17 @@ describe("lib", () => {
   afterAll(() => vi.unstubAllGlobals());
 
   it("formats tokens, rates, durations, USD, and locale dates", () => {
-    expect([0, 999.4, 999.5, 118_400, 999_960].map(fmt.formatTokens).join(",")).toBe("0,999,1k,118.4k,1.00M");
+    expect([0, 999.4, 999.5, 118_400, 999_960, 1_250_000, 173_700_000].map(fmt.formatTokens).join(",")).toBe(
+      "0,999,1k,118.4k,1M,1.25M,173.7M"
+    );
+    expect([
+      fmt.elapsedFrom(undefined, 1000),
+      fmt.elapsedFrom(0, 1000),
+      fmt.elapsedFrom(-5, 1000),
+      fmt.elapsedFrom(5000, 0),
+      fmt.elapsedFrom(500, 1000),
+      fmt.elapsedFrom(66_000, 1000)
+    ]).toEqual(["", "", "", "", "", "1:05"]);
     expect([0, 0.0423, 45.16].map((v) => fmt.formatTokensPerSecond(v, "en")).join(",")).toBe(
       "0 tok/s,0.042 tok/s,45.2 tok/s"
     );
@@ -41,6 +59,8 @@ describe("lib", () => {
     expect([fmt.formatBytes(0, "en"), fmt.formatBytes(4096, "en")]).toEqual(["0 B", "4.1 kB"]);
     expect([1e-4, 0.9999, 1].map((r) => fmt.formatFailureRate(r, "en"))).toEqual(["0.01%", ">99.9%", "100%"]);
     expect([45_000, 63 * 60_000].map((ms) => fmt.formatDuration(ms, "en"))).toEqual(["45s", "1h 03m"]);
+    expect([0, 400, -400].map((ms) => fmt.formatDuration(ms, "en"))).toEqual(["0s", "400 ms", "-400 ms"]);
+    expect([0, 400].map((ms) => fmt.formatDuration(ms, "zh-CN"))).toEqual(["0秒", "400毫秒"]);
     expect([72 * 60_000, 120 * 60_000].map((ms) => fmt.formatDuration(ms, "zh-CN"))).toEqual(["1小时12分", "2小时"]);
     expect([fmt.formatNumber(2310, "en"), fmt.formatOptional(undefined, String, "—")]).toEqual(["2,310", "—"]);
     const usd = [1234.5, 0.0034, 1e-5, 0].map((v) => fmt.formatUsd(v, "en")).join(",");
@@ -129,5 +149,26 @@ describe("lib", () => {
     };
     expect([isShortened(res), isShortened(undefined), exitCode(res)]).toEqual([true, false, 2]);
     expect(exitCode({ ...src, kind: "hook", payload: { type: "h", exitCode: 1 } })).toBeUndefined();
+
+    expect(unwrapDisplayPrompt("<USER_REQUEST>\n  Fix the bug  \n</USER_REQUEST>")).toBe("Fix the bug");
+    expect(unwrapDisplayPrompt("  <USER_REQUEST>Trimmed</USER_REQUEST> trailing")).toBe("Trimmed");
+    expect(unwrapDisplayPrompt("<USER_REQUEST>Unclosed")).toBe("Unclosed");
+    expect(unwrapDisplayPrompt("<USER_REQUEST>Cut mid-tag </")).toBe("Cut mid-tag");
+    expect(unwrapDisplayPrompt("<USER_REQUEST>Cut mid-tag </USER_")).toBe("Cut mid-tag");
+    expect(unwrapDisplayPrompt("<USER_REQUEST>Keep </div>")).toBe("Keep </div>");
+    expect(unwrapDisplayPrompt("<USER_REQUEST>   </USER_REQUEST>")).toBe("<USER_REQUEST>   </USER_REQUEST>");
+    expect(unwrapDisplayPrompt("Plain prompt")).toBe("Plain prompt");
+
+    const store = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v)
+    });
+    store.set("estela-lang", "zh-CN");
+    expect(preferredLocale(["en-US"])).toBe("zh-CN");
+    store.set("estela-locale", "en");
+    expect(preferredLocale(["zh-CN"])).toBe("en");
+    store.set("estela-locale", "invalid");
+    expect(preferredLocale(["en-US"])).toBe("zh-CN");
   });
 });

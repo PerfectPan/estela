@@ -57,9 +57,9 @@ try {
 
   // In-place language toggle persists on reload without changing URL path.
   await p.click('button[lang="zh-CN"]');
-  const zhVis = `document.documentElement.lang === 'zh-CN' && document.querySelector('[data-lang="zh-CN"]')?.getAttribute('aria-hidden') === 'false' && getComputedStyle(document.querySelector('[data-lang="zh-CN"]')).visibility === 'visible'`;
+  const zhVis = `document.documentElement.lang === 'zh-CN' && document.querySelector('[data-lang="zh-CN"]')?.getAttribute('aria-hidden') === 'false' && getComputedStyle(document.querySelector('[data-lang="zh-CN"]')).display !== 'none'`;
   await p.w(zhVis, "zh-CN landing");
-  const enHid = `document.querySelector('[data-lang="en"]')?.getAttribute('aria-hidden') === 'true' && getComputedStyle(document.querySelector('[data-lang="en"]')).visibility === 'hidden'`;
+  const enHid = `document.querySelector('[data-lang="en"]')?.getAttribute('aria-hidden') === 'true' && getComputedStyle(document.querySelector('[data-lang="en"]')).display === 'none'`;
   await p.ok(enHid, "en landing stayed visible");
   assert((await p.ev(`location.pathname`)) === base, "language switch altered landing URL path");
   await cdp.send("Page.reload");

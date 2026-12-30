@@ -1,4 +1,4 @@
-import type { EventOf, Trace } from "../schema/index.ts";
+import type { EventOf, Trace, TraceEvent } from "../schema/index.ts";
 import { laneOf, mainAgentId } from "../trace/lanes.ts";
 
 type Call = EventOf<"tool_call">;
@@ -48,4 +48,14 @@ export function pairToolResults(trace: Trace) {
     }
   }
   return { byCall, unpaired };
+}
+
+export function pairedToolNames(trace: Trace): Map<TraceEvent, string> {
+  const names = new Map<TraceEvent, string>();
+  for (const [call, res] of pairToolResults(trace).byCall) {
+    if (call.payload.name) {
+      names.set(res, call.payload.name);
+    }
+  }
+  return names;
 }

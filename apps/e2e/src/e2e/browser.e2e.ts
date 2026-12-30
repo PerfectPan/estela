@@ -77,7 +77,7 @@ test("S3, --no-content-index, and aliased @e0 content jump with HTML/bidi escapi
   await expect(page.getByTestId("content-match").locator("b")).toHaveCount(0);
   await search.fill("远程诊断");
   await search.press("Enter");
-  const selection = page.getByTestId("ledger").locator("[aria-selected=true]");
+  const selection = page.getByTestId("ledger").locator("[data-selected=true]");
   await expect(selection).toBeInViewport();
   await expect(activePanel(page)).toContainText("远程诊断");
   await page.reload();

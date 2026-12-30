@@ -94,7 +94,7 @@ describe("timeline, turns, fold, tokensPerSecond, and eventMatcher", () => {
     // Exactly the recorded numbers: no key for what the log does not say.
     expect(projectRequests(trace).map(oneLine)).toEqual([
       "id=r1 seq=3 ts=30 agentId=main eventIds=a1,t1 model=m inputTokens=100 outputTokens=10 durationMs=2000 tokensPerSecond=5",
-      "id=r2 seq=10 ts=100 agentId=sub eventIds= model=m outputTokens=85 durationMs=2000",
+      "id=r2 seq=10 ts=100 agentId=sub eventIds= model=m granularity=turn outputTokens=85 durationMs=2000",
       "id=r3 seq=15 ts=150 agentId=main eventIds= inputTokens=40 durationMs=7"
     ]);
     // A request is rated by its own output tokens over its own duration, only when both are usable and it is whole.
@@ -143,6 +143,26 @@ describe("timeline, turns, fold, tokensPerSecond, and eventMatcher", () => {
       "id=main depth=0 status=available requests= markers=kind=prompt eventId=u ts=1",
       "id=lost depth=1 parentId=main status=unavailable",
       "id=kept depth=1 parentId=main status=available requests= markers="
+    ]);
+    // Same-lane sequential callId reuse keeps each result paired to its own preceding tool call.
+    const reused = mk([
+      ev("tc1", on("tool_call", { callId: "x", name: "read" }), { ts: 1 }),
+      ev("tr1", on("tool_result", { callId: "x", output: "fail", isError: true }), { ts: 2 }),
+      ev("tc2", on("tool_call", { callId: "x", name: "write" }), { ts: 3 }),
+      ev("tr2", on("tool_result", { callId: "x", output: "ok" }), { ts: 4 })
+    ]);
+    expect(lane(reused)).toEqual([
+      "id=main depth=0 status=available requests= markers=kind=failed-tool eventId=tr1 ts=2 callId=x name=read"
+    ]);
+    // Overlapping calls with the same callId remain ambiguous and omit the tool name.
+    const overlap = mk([
+      ev("tc1", on("tool_call", { callId: "x", name: "read" }), { ts: 1 }),
+      ev("tc2", on("tool_call", { callId: "x", name: "write" }), { ts: 2 }),
+      ev("tr1", on("tool_result", { callId: "x", output: "err", isError: true }), { ts: 3 }),
+      ev("tr2", on("tool_result", { callId: "x", output: "ok" }), { ts: 4 })
+    ]);
+    expect(lane(overlap)).toEqual([
+      "id=main depth=0 status=available requests= markers=kind=failed-tool eventId=tr1 ts=3 callId=x"
     ]);
 
     const turns = projectTurns(trace);
@@ -801,5 +821,36 @@ describe("pairToolResults, projectBottlenecks, and compareSessions", () => {
       by("y").bytes.delta,
       by(undefined).calls.delta
     ]).toEqual([{ recorded: 1, total: 2 }, { recorded: 1, total: 2 }, undefined, undefined, undefined]);
+  });
+
+  it("scopes failed-tool names by lane and clamps out-of-order turn bounds", () => {
+    const trace = mk(
+      [
+        tc("c-main", 10, "MainTool", "dup-call", "main"),
+        tc("c-sub", 20, "SubTool", "dup-call", "sub"),
+        tr("dup-call", 30, "boom", true, "r-main", "main"),
+        tr("dup-call", 40, "fail", true, "r-sub", "sub")
+      ],
+      { agents: [{ id: "main" }, { id: "sub", parentId: "main" }] }
+    );
+    const lanes = projectLanes(trace);
+    const mainMarker = lanes.find((l) => l.id === "main");
+    const subMarker = lanes.find((l) => l.id === "sub");
+    expect(mainMarker?.status === "available" && mainMarker.markers).toEqual([
+      { kind: "failed-tool", eventId: "r-main", ts: 30, callId: "dup-call", name: "MainTool" }
+    ]);
+    expect(subMarker?.status === "available" && subMarker.markers).toEqual([
+      { kind: "failed-tool", eventId: "r-sub", ts: 40, callId: "dup-call", name: "SubTool" }
+    ]);
+
+    const turns = projectTurns(
+      mk([
+        ev("u1", on("user", { text: "go" }), { ts: 5000 }),
+        ev("a1", on("assistant", { text: "mid" }), { ts: 0 }),
+        ev("a2", on("assistant", { text: "earlier" }), { ts: 2000 })
+      ])
+    );
+    expect(turns).toHaveLength(1);
+    expect([turns[0]!.startTs, turns[0]!.endTs]).toEqual([2000, 5000]);
   });
 });

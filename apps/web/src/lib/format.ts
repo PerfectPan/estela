@@ -47,7 +47,7 @@ export const formatPoints = (r: number, loc: string) => nf(loc, { maximumSignifi
 export function formatTokens(v: number): string {
   const [sign, abs] = [v < 0 ? "-" : "", Math.abs(v)];
   return abs >= 999_950
-    ? `${sign}${(abs / 1e6).toFixed(2)}M`
+    ? `${sign}${(abs / 1e6).toFixed(2).replace(/\.?0+$/, "")}M`
     : abs >= 999.5
       ? `${sign}${(abs / 1e3).toFixed(1).replace(/\.0$/, "")}k`
       : `${sign}${Math.round(abs)}`;
@@ -82,7 +82,17 @@ export function formatWhen(ts: number, loc: string, now = Date.now()): string {
   return `${day} ${dtf(loc, CLOCK, ts)}`;
 }
 
+export const formatInterval = (ms: number, loc: string) =>
+  nf(
+    loc,
+    { style: "unit", unit: ms < 1000 ? "millisecond" : "second", maximumSignificantDigits: 3 },
+    ms < 1000 ? ms : ms / 1000
+  );
+
 export function formatDuration(ms: number, loc: string): string {
+  if (ms !== 0 && Math.abs(ms) < 1000) {
+    return (ms < 0 ? "-" : "") + formatInterval(Math.abs(ms), loc);
+  }
   const total = Math.round(Math.abs(ms) / 1000);
   const [h, m, s] = [Math.floor(total / 3600), Math.floor((total % 3600) / 60), total % 60];
   const zh = loc.toLowerCase().startsWith("zh");
@@ -105,13 +115,6 @@ export const formatStart = (ts: number, loc: string, now = Date.now()) =>
     ts
   );
 
-export const formatInterval = (ms: number, loc: string) =>
-  nf(
-    loc,
-    { style: "unit", unit: ms < 1000 ? "millisecond" : "second", maximumSignificantDigits: 3 },
-    ms < 1000 ? ms : ms / 1000
-  );
-
 export function formatBytes(bytes: number, loc: string): string {
   if (bytes < 1000) {
     return formatByteCount(bytes, loc);
@@ -126,10 +129,10 @@ export function formatBytes(bytes: number, loc: string): string {
 }
 
 export function elapsedFrom(ts: number | undefined, start: number): string {
-  if (ts === undefined || ts <= 0) {
+  if (ts === undefined || ts <= 0 || start <= 0 || ts < start) {
     return "";
   }
-  const total = Math.max(0, Math.floor((ts - start) / 1000));
+  const total = Math.floor((ts - start) / 1000);
   const [h, m, s] = [Math.floor(total / 3600), Math.floor((total % 3600) / 60), String(total % 60).padStart(2, "0")];
   return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
 }

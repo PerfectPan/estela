@@ -9,17 +9,21 @@ import { RowBadges } from "./row-badges.tsx";
 import { RowSummary } from "./row-summary.tsx";
 
 const HEAD = [
-  ["w-[60px]", "browser.turns"],
-  ["w-[70px]", "browser.requests"],
-  ["w-[76px]", "browser.tokens"],
-  ["w-[70px]", "browser.duration"],
-  ["w-[70px]", "browser.active"]
+  ["hidden w-[60px] md:inline", "browser.turns"],
+  ["hidden w-[56px] sm:inline md:w-[70px]", "browser.requests"],
+  ["w-[54px] sm:w-[76px]", "browser.tokens"],
+  ["hidden w-[70px] md:inline", "browser.duration"],
+  ["w-[56px] sm:w-[70px]", "browser.active"]
 ] as const;
 const optId = (id: string) => `session-${id}`;
+const isNarrowViewport = () =>
+  typeof window !== "undefined" &&
+  typeof window.matchMedia === "function" &&
+  window.matchMedia("(max-width: 1279.98px)").matches;
 const S = {
-  head: "flex h-[34px] shrink-0 items-center gap-3.5 border-b border-border px-[18px] text-[11.5px] text-subtle",
+  head: "flex h-[34px] shrink-0 items-center gap-2.5 border-b border-border px-3 text-[11.5px] whitespace-nowrap text-subtle sm:gap-3.5 sm:px-[18px]",
   list: "min-h-0 flex-1 overflow-y-auto outline-none focus-visible:shadow-[inset_0_0_0_1px_var(--ring)]",
-  row: "session-row flex h-[52px] cursor-default items-center gap-3.5 border-b border-border px-[18px]",
+  row: "session-row flex h-[52px] items-center gap-2.5 border-b border-border px-3 sm:gap-3.5 sm:px-[18px]",
   sel: "bg-selection shadow-[inset_0_0_0_1px_var(--selection-ring)]",
   cell: "shrink-0 text-right font-mono text-[12px] text-muted-foreground"
 } as const;
@@ -76,9 +80,11 @@ export function SessionList(props: {
     <div class="flex min-h-0 flex-1 flex-col">
       <div class={S.head} aria-hidden="true">
         <span class="w-[22px] shrink-0" />
-        <span class="min-w-0 flex-1">{t("browser.session")}</span>
-        <span class="w-16 shrink-0" />
-        <For each={HEAD}>{([cls, k]) => <span class={`${cls} shrink-0 text-right`}>{t(k)}</span>}</For>
+        <span class="min-w-0 flex-1 whitespace-nowrap">{t("browser.session")}</span>
+        <span class="hidden w-16 shrink-0 sm:inline" />
+        <For each={HEAD}>
+          {([cls, k]) => <span class={`${cls} shrink-0 text-right whitespace-nowrap`}>{t(k)}</span>}
+        </For>
       </div>
       <div
         ref={props.ref}
@@ -118,8 +124,13 @@ export function SessionList(props: {
                           data-trace-id={row.traceId}
                           data-agent={row.agent}
                           title={errorTitle(row)}
-                          class={`${S.row} ${props.selected === row.traceId ? S.sel : "hover:bg-accent"}`}
-                          onClick={() => props.onSelect(row.traceId)}
+                          class={`${S.row} ${row.state === "failed" ? "cursor-default" : "cursor-pointer xl:cursor-default"} ${props.selected === row.traceId ? S.sel : "hover:bg-accent"}`}
+                          onClick={() => {
+                            props.onSelect(row.traceId);
+                            if (row.state !== "failed" && isNarrowViewport()) {
+                              props.onOpen(row.traceId);
+                            }
+                          }}
                           onDblClick={() => props.onOpen(row.traceId)}
                         >
                           <AgentMark id={row.agent} />
@@ -129,15 +140,19 @@ export function SessionList(props: {
                             hit={props.hits.get(row.traceId)}
                           />
                           <RowBadges ready={ready} />
-                          <span class={`w-[60px] ${S.cell}`}>{numOpt(ready?.turns)}</span>
-                          <span class={`w-[70px] ${S.cell}`}>{numOpt(ready?.requests)}</span>
-                          <span class={`w-[76px] ${S.cell}`}>
+                          <span class={`hidden w-[60px] md:inline ${S.cell}`}>{numOpt(ready?.turns)}</span>
+                          <span class={`hidden w-[56px] sm:inline md:w-[70px] ${S.cell}`}>
+                            {numOpt(ready?.requests)}
+                          </span>
+                          <span class={`w-[54px] sm:w-[76px] ${S.cell}`}>
                             {fmt.formatOptional(ready?.inputTokens, fmt.formatTokens, dash())}
                           </span>
-                          <span class={`w-[70px] ${S.cell}`}>
+                          <span class={`hidden w-[70px] md:inline ${S.cell}`}>
                             {fmt.formatOptional(ready?.durationMs, (v) => dur(v), dash())}
                           </span>
-                          <span class="w-[70px] shrink-0 text-right text-[12.5px] text-subtle">{active()}</span>
+                          <span class="w-[56px] shrink-0 text-right text-[12px] whitespace-nowrap text-subtle sm:w-[70px] sm:text-[12.5px]">
+                            {active()}
+                          </span>
                         </div>
                       );
                     }}
