@@ -1,6 +1,4 @@
-> 中文阅读版。以英文原文 docs/guide/dsh-plugin.md 为准。
-
-<!-- source-blob: d39622c273790ce034c709a6b85afac25b896ea8 -->
+<!-- source-blob: bc5ced3288a0b44582353bb4bb59591213fe22ba -->
 
 # DeepSeek Harness 插件
 
@@ -8,10 +6,11 @@
 
 ## 安装
 
-将插件安装到 `web` profile 并启动 `dsh web`：
+将插件安装到 `web` profile，启动 `dsh web`，并打开一个已经开始的会话（空白会话尚不显示任何视图标签页，这与已存在但尚未落盘首批日志的 owner 会话不同）：
 
 ```sh
 dsh plugin --profile web add @rivus/dsh-estela
+dsh web
 ```
 
 插件自身没有任何配置项。它在 `dsh` 自己的进程中运行，不启动额外进程、不监听额外端口、也不自行注册 HTTP 路由。它直接从磁盘读取会话日志，并通过 `dsh` 现有的连接仅向 `dsh` 认可的 owner 提供会话内容。

@@ -1,56 +1,41 @@
 import { Link } from "@tanstack/react-router";
 import { ArrowRightIcon } from "@/components/icons/arrow-right-icon.tsx";
-import { DOC_LINKS } from "@/content/links.ts";
-import { InstallCommand } from "../install-command.tsx";
+import { ExternalIcon } from "@/components/icons/external-icon.tsx";
+import { CONTRIBUTING_URL } from "@/content/links.ts";
 import { SectionHeading } from "../section-heading.tsx";
 import { type SectionProps, SPLIT, WRAP } from "./shared.ts";
 
-const SPLATS: Record<string, string> = {
-  guide: "guide",
-  reference: "reference/public-interface",
-  architecture: "architecture/overview",
-  design: "design"
-};
 const DOC_CARD =
   "group flex h-full flex-col rounded-xl border border-border p-5 transition-colors hover:border-input hover:bg-secondary";
 
-export function DocsLinks({ locale = "en", t, sectionId, headingId }: SectionProps) {
+export function DocsLinks({ t, sectionId, headingId }: SectionProps) {
   const arrowCls = "text-subtle transition-transform group-hover:translate-x-0.5 group-hover:text-foreground";
   return (
     <section aria-labelledby={headingId} id={sectionId} className="border-t border-border">
       <div className={`${SPLIT} ${WRAP}`}>
         <div>
-          <SectionHeading id={headingId} eyebrow={t.docs.eyebrow} title={t.docs.title} />
-          <div className="mt-8">
-            <InstallCommand t={t} />
-          </div>
+          <SectionHeading id={headingId} title={t.docs.title} />
+          <a
+            href={CONTRIBUTING_URL}
+            rel="noopener"
+            className="mt-6 inline-flex items-center gap-1.5 text-[14px] text-muted-foreground underline decoration-border underline-offset-4 transition-colors hover:text-foreground hover:decoration-foreground"
+          >
+            {t.docs.contributingLabel}
+            <ExternalIcon size={14} />
+          </a>
         </div>
         <ul className="grid gap-4 sm:grid-cols-2">
-          {t.docs.links.map((link) => {
-            const splat = SPLATS[link.id];
-            const body = (
-              <>
+          {t.docs.links.map((link) => (
+            <li key={link.id}>
+              <Link to="/docs/$/" params={{ _splat: link.splat }} className={DOC_CARD}>
                 <span className="flex items-center justify-between font-semibold">
                   {link.label}
                   <ArrowRightIcon className={arrowCls} />
                 </span>
                 <span className="mt-2 text-[14px] leading-relaxed text-muted-foreground">{link.body}</span>
-              </>
-            );
-            return (
-              <li key={link.id}>
-                {splat ? (
-                  <Link to="/docs/$/" params={{ _splat: splat }} className={DOC_CARD}>
-                    {body}
-                  </Link>
-                ) : (
-                  <a href={DOC_LINKS[link.id]?.[locale]} rel="noopener" className={DOC_CARD}>
-                    {body}
-                  </a>
-                )}
-              </li>
-            );
-          })}
+              </Link>
+            </li>
+          ))}
         </ul>
       </div>
     </section>

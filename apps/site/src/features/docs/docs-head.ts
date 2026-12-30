@@ -1,6 +1,7 @@
 import { notFound } from "@tanstack/react-router";
 import { dictionaryOf } from "@/i18n/locale.ts";
-import { absoluteSiteUrl } from "@/landing/page-head.ts";
+import { socialHead } from "@/lib/seo.ts";
+import { docDescription } from "./doc-descriptions.ts";
 import { source } from "./source.ts";
 
 export type DocsPageMeta = { title: string; description?: string; canonicalPath: string };
@@ -12,29 +13,28 @@ export function docsPageMeta(slugs: readonly string[], canonicalPath: string): D
   if (!page?.data.title) {
     throw notFound();
   }
-  return { title: page.data.title, description: page.data.description, canonicalPath };
+  return {
+    title: page.data.title,
+    description: docDescription(slugs.join("/"), "en") ?? page.data.description,
+    canonicalPath
+  };
 }
 
-export function docsHead(meta: DocsPageMeta | undefined) {
-  const fallback = dictionaryOf("en").meta.description;
+export function docsHead(meta: DocsPageMeta | undefined, options?: { robots?: string }) {
+  const t = dictionaryOf("en");
+  const fallback = t.meta.description;
   if (!meta) {
-    return { meta: [{ title: "Estela" }, { name: "description", content: fallback }] };
+    return {
+      meta: [{ title: "Estela" }, { name: "description", content: fallback }],
+      links: [] as { rel: string; href: string }[]
+    };
   }
-  const [title, description, url] = [
-    formatDocsTitle(meta.title),
-    meta.description?.trim() || fallback,
-    absoluteSiteUrl(meta.canonicalPath)
-  ];
-  return {
-    meta: [
-      { title },
-      { name: "description", content: description },
-      { property: "og:type", content: "article" },
-      { property: "og:site_name", content: "Estela" },
-      { property: "og:title", content: title },
-      { property: "og:description", content: description },
-      { property: "og:url", content: url }
-    ],
-    links: [{ rel: "canonical", href: url }]
-  };
+  return socialHead({
+    type: "article",
+    title: formatDocsTitle(meta.title),
+    description: meta.description?.trim() || fallback,
+    canonicalPath: meta.canonicalPath,
+    imageAlt: t.hero.scene.label,
+    robots: options?.robots
+  });
 }

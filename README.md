@@ -9,7 +9,7 @@
 <h1 align="center">Estela</h1>
 
 <p align="center">
-  <strong>A local viewer for agent sessions: every request, what the model saw, and what it cost.</strong>
+  <strong>Inspect coding-agent sessions from local logs, including recorded context, token usage, and list-price cost where available.</strong>
 </p>
 
 <p align="center">
@@ -90,7 +90,7 @@ Redaction replaces home directories, known token shapes and the values of labell
 
 ## Documentation
 
-- [User guide](docs/guide/README.md): getting started, concepts, the workspace, reports and exports, MCP tools, DeepSeek Harness plugin, troubleshooting.
+- [User guide](docs/guide/README.md): getting started, concepts, the workspace, supported agents, reports and exports, MCP tools, DeepSeek Harness plugin, Dim plugin, privacy and redaction, troubleshooting.
 - [Public interface](docs/reference/public-interface.md): commands, options, exit codes, environment variables, and what semver covers.
 - [Export formats](docs/reference/export-formats.md): the ATIF and OTLP mappings.
 - [Architecture](docs/architecture/overview.md), [development setup](docs/development/setup.md), [visual design](docs/design/README.md), [contributing](CONTRIBUTING.md), and [security](SECURITY.md).

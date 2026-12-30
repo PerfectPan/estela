@@ -5,7 +5,7 @@ export const en = {
   meta: {
     title: "Estela — Local session inspector for coding agents",
     description:
-      "Local viewer for coding agent logs: request timeline, event ledger, per-request context reconstruction, list cost, and session comparison."
+      "Inspect local coding-agent session logs: see which messages were in context, what compaction removed, token usage, list cost, and session comparisons."
   },
   nav: {
     label: "Primary",
@@ -21,55 +21,65 @@ export const en = {
     themeToLight: "Switch to light theme"
   },
   hero: {
-    eyebrow: "Local session inspector",
-    // The space between the two parts belongs to the language: English has one, Chinese none.
-    titleLead: "What the model saw ",
-    titleTail: "at every request.",
-    lead: "Request timeline, event ledger, token counts, list cost, and per-request context reconstruction across 18 coding agents.",
+    title: "Estela",
+    subtitle: "Local session inspector for coding agents",
+    lead: "When an agent misses an instruction, open its local session log and select the request. See which messages were still in context and which ones compaction removed.",
     copy: "Copy command",
+    copyCommandLabel: "Copy command:",
     copied: "Copied",
-    copyFailed: "Could not copy command. Copy it manually.",
-    demo: "Live demo",
-    source: "GitHub",
-    facts: ["Node.js 24+", "localhost only", "Read-only logs", "GPL-3.0-only"],
+    copyFailed: "Select the command and copy it manually.",
+    demo: "Preview the sample report",
+    source: "View source on GitHub",
+    facts: [
+      "Requires Node.js 24+",
+      "Listens on localhost by default. Sends no telemetry.",
+      "Reads logs without changing them"
+    ],
     scene: {
       label:
-        "Session timeline: one bar per request sized by input tokens, a dashed compaction boundary, and two subagent lanes branching off the main lane.",
+        "Sample session timeline: one bar per request sized by input tokens, a dashed compaction boundary between request 22 and request 23, and two subagent lanes branching off the main lane.",
       sample: "Sample session",
       context: "Input tokens per request",
       compaction: "Compaction",
       lane: "Subagent lane",
-      selected: "Model saw"
+      selected: "Selected",
+      mainLane: "Main agent",
+      subagentLane: "Subagent",
+      previousMilestone: "Previous milestone",
+      nextMilestone: "Next milestone",
+      playTimeline: "Play timeline",
+      pauseTimeline: "Pause timeline",
+      milestonesLabel: "Timeline milestones",
+      milestoneLabels: ["Start", "Branch 1", "Peak", "After compaction", "Branch 2", "Later growth"]
     }
   },
   answers: {
-    eyebrow: "Capabilities",
-    title: "Eight views over canonical session events.",
+    title: "What happened in this session?",
     items: [
       {
         id: "saw",
         title: "Context reconstruction",
-        body: "System prompt, tool schemas, visible messages, and compaction-hidden events for any request. Unrecorded slots stay unavailable; nothing is estimated."
+        body: "Select a request to see which messages were in context. Anything the log didn’t record is marked unavailable."
       },
       {
         id: "search",
         title: "Session browser and search",
-        body: "Local sessions ordered by recency with filters for agent, project, and flags. Full-text search across titles, prompts, replies, reasoning, and tool results."
+        body: "Find an earlier session. Search titles, prompts, and indexed excerpts from replies, reasoning, and tool results."
       },
       {
         id: "find",
         title: "In-session find",
-        body: "Press / to search loaded turns and subagents. Matches appear on the timeline and work offline in reports and the dsh plugin."
+        body: "Find text in this session. Press / to search the loaded events and jump to a match."
       },
       {
         id: "compaction",
         title: "Compaction boundaries and context diff",
-        body: "Dashed timeline rules with pre/post token counts, hidden-event lists, and side-by-side diffs of system prompts, tools, and messages between two requests."
+        body: "Dashed rules mark compaction with pre/post token counts, hidden-event lists, and side-by-side diffs of system prompts, tools, and messages."
       },
       {
         id: "tokens",
         title: "Token timeline and list cost",
-        body: "Per-request input bars with prompt, failure, and compaction markers, plus LiteLLM snapshot list prices and cache shares. Unpriced requests are named, never zeroed."
+        body: "Per-request input bars with prompt, failure, and compaction markers, plus versioned LiteLLM list prices and cache shares. Unpriced requests are named, never zeroed."
       },
       {
         id: "bottlenecks",
@@ -93,7 +103,9 @@ export const en = {
       tools: "Tool schemas",
       messages: "Visible messages",
       removed: "Hidden by compaction",
-      unavailable: "unavailable",
+      unavailable: "Unavailable",
+      sawRecorded: "Recorded slots",
+      sawAll: "Show unavailable",
       toolCount: "24 tools",
       eventCount: "18 events",
       hiddenCount: "34 events",
@@ -104,93 +116,110 @@ export const en = {
       subagent: "subagent",
       searchQuery: "page size",
       searchHits: ["Set the page size to 50", "Read page size from the request"],
+      searchHighlight: "Highlight query",
+      searchTop: "Focus match",
       openEvent: "Open event",
-      findProgress: "3 / 42",
+      findProgress: ["1 of 3", "2 of 3", "3 of 3"],
+      findNext: "Next match",
+      compactionBefore: "Before",
+      compactionAfter: "After",
+      tokensPeak: "Peak",
+      tokensPost: "After compaction",
       toolCalls: "Tool calls",
       calls: "Calls",
       failedCalls: "Failed",
       totalTime: "Total time",
       toolRows: [
-        { tool: "Bash", calls: "11", failed: "2", time: "24.8 sec" },
-        { tool: "Read", calls: "10", failed: "0", time: "2 sec" },
-        { tool: "Edit", calls: "9", failed: "1", time: "900 ms" }
+        { tool: "Bash", calls: "11", failed: "2", failedCount: 2, time: "24.8 sec" },
+        { tool: "Read", calls: "10", failed: "0", failedCount: 0, time: "2 sec" },
+        { tool: "Edit", calls: "9", failed: "1", failedCount: 1, time: "900 ms" }
       ],
       metric: "Metric",
       change: "Change",
+      compareSnapshot: "LiteLLM 2026-11-23-e6573ba",
+      compareForward: "A → B",
+      compareReverse: "B → A",
       compareRows: [
-        { metric: "List cost", a: "$0.35", b: "$0.22", change: "−$0.13" },
-        { metric: "Output tokens", a: "6,192", b: "3,619", change: "−2,573" },
-        { metric: "Input tokens", a: "911,563", b: "609,723", change: "−301,840" }
-      ]
+        { metric: "List cost", a: "$0.35", b: "$0.22", change: "−$0.13", reverseChange: "+$0.13" },
+        { metric: "Output tokens", a: "6,192", b: "3,619", change: "−2,573", reverseChange: "+2,573" },
+        { metric: "Input tokens", a: "911,563", b: "609,723", change: "−301,840", reverseChange: "+301,840" }
+      ],
+      lanesTrace: "Trace branch",
+      lanesAll: "All lanes"
     }
   },
   showcase: {
-    eyebrow: "Walkthrough",
-    title: "32-second workspace walkthrough",
-    lead: "Session search, compaction boundaries, Model saw, list cost, tool bottlenecks, and run comparison on sample sessions.",
+    title: "Watch a session walkthrough (32 seconds)",
+    lead: "See how to inspect context, compaction boundaries, token usage, tool bottlenecks, and session comparisons.",
     label:
-      "Estela walkthrough video: search, compaction, Model saw, list cost, tool bottlenecks, and session comparison",
-    meta: "1920 × 1080 · 60 fps · audio · dark UI"
+      "Estela walkthrough video: context inspection, compaction boundaries, token usage, tool bottlenecks, and session comparison",
+    meta: "Follow a request through context inspection, compaction, and session comparison."
   },
   demo: {
-    eyebrow: "Live demo",
-    title: "Static report preview",
-    lead: "Redacted single-file index.html generated from the bundled demo session. Opens offline with no server.",
-    open: "Open in new tab",
-    frame: "Estela report of the bundled demo session",
-    small: "Desktop workspace preview. Open on a wider screen or in a new tab."
+    title: "Explore a sample session",
+    lead: "Select a request to inspect its context. This redacted HTML report also opens offline.",
+    open: "Open sample report in a new tab",
+    frame: "Interactive Estela report for a sample session",
+    small: "Open the report in a new tab to inspect a request.",
+    outputLabel: "Output"
   },
   commands: {
-    eyebrow: "CLI",
-    title: "Commands",
-    lead: "Local server on localhost:7392 with automatic session indexing, terminal picker, static report export, and stdio MCP.",
+    title: "Run Estela locally",
+    lead: "Starts a local server on localhost:7392 with automatic indexing, a terminal picker, static report export, and stdio MCP.",
+    pathHint: "Replace path/to/session.jsonl with your log path.",
     rows: [
       { command: "npx @rivus/estela", what: "Browse local sessions." },
-      { command: "npx @rivus/estela <path>", what: "Open one session path." },
+      { command: "npx @rivus/estela path/to/session.jsonl", what: "Open one session log." },
       { command: "npx @rivus/estela --pick", what: "Pick a session in the terminal." },
-      { command: "npx @rivus/estela build <path>", what: "Build a single-file redacted index.html report." },
+      {
+        command: "npx @rivus/estela build path/to/session.jsonl",
+        what: "Build a single-file redacted index.html report."
+      },
       { command: "npx @rivus/estela mcp", what: "Start the stdio MCP server with ten read-only tools." }
     ]
   },
   elsewhere: {
-    eyebrow: "Integrations",
-    title: "Exports, MCP, and plugin",
+    title: "Use session data in other tools",
     items: [
       {
+        id: "atif",
         name: "ATIF v1.8",
-        command: "npx @rivus/estela export-atif <path>",
+        commands: ["npx @rivus/estela export-atif path/to/session.jsonl"],
         body: "Harbor trajectory JSON with step-level canonical event ids and optional list-price metrics."
       },
       {
+        id: "otlp",
         name: "OTLP/JSON",
-        command: "npx @rivus/estela export-otlp <path>",
-        body: "ExportTraceServiceRequest with OpenTelemetry GenAI attributes for Langfuse, LangSmith, and Phoenix."
+        commands: ["npx @rivus/estela export-otlp path/to/session.jsonl"],
+        body: "Save an OpenTelemetry trace as JSON. The export guide shows how to send it to your backend."
       },
       {
+        id: "mcp",
         name: "MCP",
-        command: "npx @rivus/estela mcp",
+        linkLabel: "Read the MCP setup guide",
+        linkSplat: "guide/mcp",
         body: "Ten read-only tools over stdio for session discovery, event reads, cost breakdown, and context diffs."
       },
       {
+        id: "dsh",
         name: "dsh plugin",
-        command: "dsh plugin add @rivus/dsh-estela",
-        body: "Embedded Estela workspace inside DeepSeek Harness web alongside Chat and Trajectory."
+        commands: ["dsh plugin --profile web add @rivus/dsh-estela", "dsh web"],
+        body: "Inspect the open conversation in DeepSeek Harness Web."
       }
     ]
   },
   agents: {
-    eyebrow: "Supported agents",
-    title: "Eighteen agents, read from their native log paths.",
-    lead: "Home directory overrides apply per agent. Missing directories show 0 sessions and the checked path; unparseable files report file, line, and reason.",
-    grok: "Grok Build and Cline CLI record usage per turn; DimCode records usage per settlement. Other agents record usage per request."
+    title: "Supported coding agents (18)",
+    lead: "Each agent’s home directory override applies. Missing directories show 0 sessions and the checked path; failed reads show the available diagnostic.",
+    matrixLink: "Default paths and recording limits",
+    grok: "Grok Build and Cline CLI record usage per turn; Cline CLI provides input tokens only. DimCode records usage per settlement. Other agents record usage per model call."
   },
   privacy: {
-    eyebrow: "Privacy",
-    title: "Local processing and explicit boundaries",
+    title: "What stays on this machine?",
     items: [
       {
-        title: "Local only",
-        body: "All parsing and rendering run on this machine. The dev server binds localhost and sends no telemetry."
+        title: "Local by default",
+        body: "The local server listens on localhost by default. Estela sends no telemetry."
       },
       {
         title: "Read-only access",
@@ -205,40 +234,55 @@ export const en = {
         body: "Reports are always redacted regardless of ESTELA_REDACT. Review prompts and file excerpts before sharing."
       },
       {
-        title: "Disposable cache",
-        body: "The owner-only local index (mode 0600) stores titles, paths, metrics, and prompts unredacted, plus up to 32 KiB of redacted event text per session. Skip with --no-content-index or --no-index."
+        title: "Local index controls",
+        body: "The owner-only index (mode 0600 on POSIX) stores titles, paths, and prompts unredacted. --no-content-index skips reply, reasoning, and tool-result indexing; titles and prompts are still stored. --no-index skips reading and writing the index. To erase an existing index, stop Estela and remove its cache directory."
       }
     ]
   },
   docs: {
-    eyebrow: "Documentation",
-    title: "Guides and references",
+    title: "Guides and reference",
     links: [
-      { id: "readme", label: "README", body: "Overview, commands, and supported agents." },
       {
-        id: "guide",
-        label: "User guide",
-        body: "Concepts, workspace, exports, MCP, dsh plugin, privacy, and troubleshooting."
+        id: "getting-started",
+        splat: "guide/getting-started",
+        label: "Get started",
+        body: "Open your first local session."
       },
-      { id: "reference", label: "Reference", body: "Public interface, MCP tools, and export formats." },
-      { id: "architecture", label: "Architecture", body: "Package layers, wire protocol, and runtime invariants." },
-      { id: "design", label: "Visual design", body: "Screens, tokens, and visual encoding rules." },
-      { id: "contributing", label: "Contributing", body: "Workflow, verification gates, and release rules." }
-    ]
+      {
+        id: "public-interface",
+        splat: "reference/public-interface",
+        label: "CLI reference",
+        body: "Look up commands, options, and exit codes."
+      },
+      {
+        id: "mcp-tools",
+        splat: "reference/mcp-tools",
+        label: "MCP tools",
+        body: "Look up tool inputs and returned fields."
+      },
+      {
+        id: "export-formats",
+        splat: "reference/export-formats",
+        label: "Export formats",
+        body: "See how session data maps to ATIF and OpenTelemetry."
+      }
+    ],
+    contributingLabel: "Contribute on GitHub (English)"
   },
   docsSidebar: {
     guide: "Guide",
     reference: "Reference",
-    design: "Visual design",
-    fallbackNotice: "This page has no Chinese translation yet; the English original follows.",
-    loadErrorNotice: "Could not load the Chinese version of this page.",
-    retry: "Retry"
+    fallbackNotice: "This page is available in English.",
+    loadErrorEn: "Couldn't load English.",
+    loadErrorZh: "Couldn't load Chinese.",
+    retryEn: "Retry English",
+    retryZh: "Retry Chinese"
   },
   footer: {
-    wake: "Estela (Spanish: wake) — read-only inspection of the session logs left by coding agents.",
+    wake: "Estela is Spanish for the wake a ship leaves behind.",
     license: "GPL-3.0-only",
-    changelog: "Changelog",
-    security: "Security"
+    changelog: "Release notes",
+    security: "Security policy"
   }
 };
 

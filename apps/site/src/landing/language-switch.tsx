@@ -5,14 +5,14 @@ import { LOCALES } from "@/i18n/locale.ts";
 import { cx } from "@/lib/cva.ts";
 
 const LANG_BTN =
-  "cursor-pointer rounded-[5px] px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground aria-pressed:bg-muted aria-pressed:text-foreground aria-pressed:shadow-[0_0_0_1px_var(--input)]";
+  "cursor-pointer whitespace-nowrap shrink-0 rounded-[5px] px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground aria-pressed:bg-muted aria-pressed:text-foreground aria-pressed:shadow-[0_0_0_1px_var(--input)] sm:px-2.5";
 
 export function LanguageSwitch({ locale, t, className }: { locale: Locale; t: Dictionary; className?: string }) {
   const { setLang } = useLanguage();
   return (
     <nav
       aria-label={t.nav.language}
-      className={cx("flex rounded-md border border-border bg-secondary p-0.5", className)}
+      className={cx("flex shrink-0 rounded-md border border-border bg-secondary p-0.5", className)}
     >
       {LOCALES.map((e) => {
         const selected = e.locale === locale;

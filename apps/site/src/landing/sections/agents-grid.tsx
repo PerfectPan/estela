@@ -1,17 +1,29 @@
 import { Fragment } from "react";
+import { Link } from "@tanstack/react-router";
+import { ArrowRightIcon } from "@/components/icons/arrow-right-icon.tsx";
 import { AGENTS } from "@/content/agents.ts";
 import { SectionHeading } from "../section-heading.tsx";
 import { type SectionProps, WRAP } from "./shared.ts";
 
 export function AgentsGrid({ t, sectionId, headingId }: SectionProps) {
   const gridCls =
-    "mt-12 grid gap-px overflow-hidden rounded-xl border border-border bg-border sm:grid-cols-2 lg:grid-cols-4";
+    "mt-10 grid gap-px overflow-hidden rounded-xl border border-border bg-border sm:grid-cols-2 lg:grid-cols-4";
   const noteCls =
     "flex flex-col justify-end bg-background p-5 text-[13px] leading-relaxed text-muted-foreground sm:col-span-2 lg:col-span-2";
   return (
     <section aria-labelledby={headingId} id={sectionId} className="border-y border-border bg-secondary">
       <div className={WRAP}>
-        <SectionHeading id={headingId} eyebrow={t.agents.eyebrow} title={t.agents.title} lead={t.agents.lead} />
+        <div className="flex flex-col gap-5 md:flex-row md:items-end md:justify-between">
+          <SectionHeading id={headingId} title={t.agents.title} lead={t.agents.lead} />
+          <Link
+            to="/docs/$/"
+            params={{ _splat: "guide/supported-agents" }}
+            className="inline-flex shrink-0 items-center gap-1.5 self-start text-[14px] font-medium text-link underline decoration-link/40 underline-offset-4 transition-colors hover:decoration-link md:self-auto"
+          >
+            {t.agents.matrixLink}
+            <ArrowRightIcon size={14} />
+          </Link>
+        </div>
         <ul className={gridCls}>
           {AGENTS.map((a) => (
             <li key={a.id} className="flex min-h-[148px] flex-col bg-background p-5">

@@ -1,4 +1,4 @@
-import { existsSync, globSync } from "node:fs";
+import { existsSync, globSync, readFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -20,6 +20,71 @@ const trimmed = (process.env.ESTELA_SITE_BASE ?? "/").replace(/^\/+|\/+$/g, "");
 const base = trimmed === "" ? "/" : `/${trimmed}/`;
 const canonicalRoot = `${SITE_ORIGIN}${base}`;
 const J = JSON.stringify;
+
+const readMetaContent = (html, attr, key) => {
+  for (const tag of html.match(/<meta\b[^>]*>/gi) ?? []) {
+    if (new RegExp(`(?:^|\\s)${attr}="${key}"`, "i").test(tag)) {
+      return /(?:^|\s)content="([^"]*)"/i.exec(tag)?.[1]?.trim() ?? "";
+    }
+  }
+  return "";
+};
+
+const readJsonLdGraphs = (html, label) => {
+  const matches = [...html.matchAll(/<script\b[^>]*type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/gi)];
+  assert(matches.length === 1, `${label}: expected 1 JSON-LD script, found ${matches.length}`);
+  const parsed = JSON.parse(matches[0][1]);
+  assert(Array.isArray(parsed?.["@graph"]), `${label}: JSON-LD missing @graph array`);
+  return parsed["@graph"];
+};
+
+function checkSeoArtifacts(canonicalUrls, expectedDocUrls) {
+  const ogPng = readFileSync(path.join(distDir, "og-image.png"));
+  assert(ogPng.length > 24 && ogPng.subarray(1, 4).toString("ascii") === "PNG", "og-image.png invalid PNG");
+  const [ogW, ogH] = [ogPng.readUInt32BE(16), ogPng.readUInt32BE(20)];
+  assert(ogW === 1200 && ogH === 630, `og-image.png expected 1200x630, got ${ogW}x${ogH}`);
+
+  const robots = readFileSync(path.join(distDir, "robots.txt"), "utf8");
+  assert(robots.includes("Allow: /"), "robots.txt missing Allow: /");
+  assert(robots.includes(`Sitemap: ${canonicalRoot}sitemap.xml`), "robots.txt missing sitemap URL");
+  assert(!/Disallow:\s*\/demo/i.test(robots), "robots.txt must not disallow /demo/");
+
+  const sitemap = readFileSync(path.join(distDir, "sitemap.xml"), "utf8");
+  const locs = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
+  assert(locs.length === 15, `sitemap.xml expected 15 <loc> entries, got ${locs.length}`);
+  assert(locs.includes(canonicalRoot), "sitemap.xml missing root URL");
+  assert(!locs.includes(`${canonicalRoot}docs/`), "sitemap.xml must not list bare /docs/ redirect");
+  assert(
+    !locs.some((u) => /\/(?:demo|docs\/design|docs\/architecture)(?:\/|$)/.test(u)),
+    `bad sitemap entry: ${locs.join(", ")}`
+  );
+  assert(new Set(locs).size === locs.length, "sitemap.xml has duplicate URLs");
+
+  const llms = readFileSync(path.join(distDir, "llms.txt"), "utf8");
+  assert(llms.startsWith("# Estela\n"), "llms.txt must start with '# Estela'");
+  for (const url of expectedDocUrls) {
+    assert(llms.includes(`(${url})`), `llms.txt missing doc URL ${url}`);
+  }
+
+  const landingHtml = readFileSync(path.join(distDir, "index.html"), "utf8");
+  assert(readMetaContent(landingHtml, "name", "robots") === "index, follow", "landing robots meta mismatch");
+  const landingTypes = readJsonLdGraphs(landingHtml, "index.html").map((n) => n["@type"]);
+  assert(
+    landingTypes.includes("WebSite") && landingTypes.includes("SoftwareApplication"),
+    `landing JSON-LD missing expected types: ${landingTypes.join(", ")}`
+  );
+
+  const docsIndexHtml = readFileSync(path.join(distDir, "docs/index.html"), "utf8");
+  assert(
+    readMetaContent(docsIndexHtml, "name", "robots") === "noindex, follow",
+    "docs/index.html must carry noindex, follow"
+  );
+
+  const demoHtml = readFileSync(path.join(distDir, "demo/index.html"), "utf8");
+  assert(readMetaContent(demoHtml, "name", "robots") === "noindex", "demo/index.html must carry noindex");
+
+  assert(canonicalUrls.size === 15, `expected 15 canonical URLs, got ${canonicalUrls.size}`);
+}
 
 assert(existsSync(path.join(distDir, "index.html")), "dist/client/index.html missing; run build first");
 const { server, origin, requested, outOfBase, setJsDelayMs } = await startStaticServer(distDir, base);
@@ -50,6 +115,23 @@ try {
   const landExpr = `document.readyState === 'complete' && Boolean(document.querySelector('[data-lang="en"] h1')?.textContent)`;
   await p.w(landExpr, "landing");
   await p.ok(`document.title.trim().length > 0`, "landing title is empty");
+  const landingH1 = await p.ev(`document.querySelector('[data-lang="en"] h1')?.textContent?.trim() ?? ''`);
+  assert(
+    typeof landingH1 === "string" && landingH1.includes("Estela") && landingH1.includes("Local session inspector"),
+    `unexpected landing h1: ${landingH1}`
+  );
+  const landingDesc = await p.ev(
+    `document.querySelector('meta[name="description"]')?.getAttribute('content')?.trim() ?? ''`
+  );
+  assert(typeof landingDesc === "string" && landingDesc.length > 0, "landing description is empty");
+  await p.ok(
+    `document.querySelector('meta[name="robots"]')?.getAttribute('content') === 'index, follow'`,
+    "landing robots meta missing"
+  );
+  for (const staticPath of ["robots.txt", "sitemap.xml", "llms.txt", "og-image.png"]) {
+    const status = await p.ev(`fetch(${J(`${base}${staticPath}`)}).then(r => r.status)`);
+    assert(status === 200, `${staticPath} returned HTTP ${status}`);
+  }
 
   await checkShowcaseVideo(p, base, media);
   await checkShowcaseVideoMobile(p);
@@ -98,18 +180,54 @@ try {
   await p.click(`a[href="${base}docs/reference/public-interface/"]`);
   await waitDoc("docs/reference/public-interface/", "public-interface");
   await p.ok(
-    `Boolean(document.querySelector('a[href="${base}docs/architecture/overview/"]'))`,
-    "architecture/overview missing"
+    `Boolean(document.querySelector('a[href="${base}docs/reference/mcp-tools/"]'))`,
+    "reference/mcp-tools missing"
+  );
+  await p.ok(
+    `Boolean(document.querySelector('a[href="${base}docs/reference/export-formats/"]'))`,
+    "reference/export-formats missing"
   );
 
-  // Direct open of every prerendered docs/**/index.html page asserts title, h1, and canonical slash.
+  // Direct open of every prerendered docs/**/index.html page asserts title, h1, description, social/SEO tags, and canonical slash.
   const docsHtml = globSync("docs/**/index.html", { cwd: distDir })
     .map((f) => f.replaceAll("\\", "/"))
     .sort();
   assert(docsHtml.length > 0, "no prerendered docs/**/index.html files found");
+  const unexpectedDocs = docsHtml.filter(
+    (f) => f !== "docs/index.html" && !/^docs\/(?:guide|reference)\/.*index\.html$/.test(f)
+  );
+  assert(unexpectedDocs.length === 0, `unexpected docs pages prerendered: ${unexpectedDocs.join(", ")}`);
+  const expectedDocUrls = docsHtml
+    .filter((f) => /^docs\/(?:guide|reference)\/.*index\.html$/.test(f))
+    .map((f) => `${SITE_ORIGIN}${base}${f.slice(0, -"index.html".length)}`);
+  const canonicalUrls = new Set([canonicalRoot, ...expectedDocUrls]);
+  checkSeoArtifacts(canonicalUrls, expectedDocUrls);
+
   for (const file of docsHtml) {
     const rel = file.slice(0, -"index.html".length);
     const exp = `${base}${rel === "docs/" ? "docs/guide/" : rel}`;
+    if (/^docs\/(?:guide|reference)\/.*index\.html$/.test(file)) {
+      const staticHtml = readFileSync(path.join(distDir, file), "utf8");
+      const staticDesc = readMetaContent(staticHtml, "name", "description");
+      assert(staticDesc.length > 0, `empty prerendered description at ${file}`);
+      assert(staticDesc !== landingDesc, `fallback landing description used at ${file}`);
+      assert(readMetaContent(staticHtml, "name", "robots") === "index, follow", `bad robots meta at ${file}`);
+      assert(
+        readMetaContent(staticHtml, "property", "og:image") === `${canonicalRoot}og-image.png`,
+        `bad og:image at ${file}`
+      );
+      assert(
+        readMetaContent(staticHtml, "name", "twitter:card") === "summary_large_image",
+        `bad twitter:card at ${file}`
+      );
+      const graph = readJsonLdGraphs(staticHtml, file);
+      const article = graph.find((n) => n["@type"] === "TechArticle");
+      const breadcrumb = graph.find((n) => n["@type"] === "BreadcrumbList");
+      assert(Boolean(article && breadcrumb), `missing TechArticle or BreadcrumbList JSON-LD at ${file}`);
+      for (const crumb of breadcrumb.itemListElement ?? []) {
+        assert(canonicalUrls.has(crumb.item), `non-canonical breadcrumb URL at ${file}: ${crumb.item}`);
+      }
+    }
     await p.nav(rel);
     const readyJs = `document.readyState === 'complete' && location.pathname === ${J(exp)} && Boolean(document.querySelector('[data-docs] h1')?.textContent?.trim())`;
     await p.w(readyJs, `direct ${rel}`);
@@ -119,6 +237,13 @@ try {
       `bad title at ${rel}: ${title}`
     );
     assert((await canon()) === `${SITE_ORIGIN}${exp}`, `bad canonical at ${rel}`);
+    if (/^docs\/(?:guide|reference)\/.*index\.html$/.test(file)) {
+      const desc = await p.ev(
+        `document.querySelector('meta[name="description"]')?.getAttribute('content')?.trim() ?? ''`
+      );
+      assert(typeof desc === "string" && desc.length > 0, `empty description at ${rel}`);
+      assert(desc !== landingDesc, `fallback landing description used at ${rel}`);
+    }
   }
 
   // Hash URLs and TOC anchors preserve scrollY across language switches and reloads.
@@ -181,13 +306,29 @@ try {
   await p.h1("隐私与脱敏", "direct Chinese privacy");
   await p.inView("会话索引", "direct Chinese");
 
-  await p.click(`a[href="${base}docs/design/"]`);
-  const designJs = `(() => { const imgs = [...document.querySelectorAll('[data-docs] img')]; return location.pathname === ${J(`${base}docs/design/`)} && imgs.length > 0 && imgs.every(i => i.complete && i.naturalWidth > 0) && document.body.textContent.includes('此页尚无中文译本'); })()`;
-  await p.w(designJs, "design page image and fallback notice");
+  // Cross-locale hash resolution in both directions.
+  await p.nav("docs/guide/concepts/");
+  await p.h1("概念", "leave privacy before zh-CN cross-locale hash");
+  await p.nav("docs/guide/privacy/#the-session-index");
+  await p.h1("隐私与脱敏", "zh-CN cross-locale hash H1");
+  await p.inView("会话索引", "zh-CN cross-locale hash");
+
+  await p.ev(`localStorage.setItem('estela-lang', 'en')`);
+  await p.nav("docs/guide/concepts/");
+  await p.h1("Concepts", "leave privacy before en cross-locale hash");
+  await p.nav("docs/guide/privacy/#会话索引");
+  await p.h1("Privacy and redaction", "en cross-locale hash H1");
+  await p.inView("the-session-index", "en cross-locale hash");
+
   for (const lang of ["en", "zh-CN"]) {
     const status = await p.ev(`fetch(${J(`${base}api/search.${lang}.json`)}).then(r => r.status)`);
     assert(status === 200, `search.${lang}.json missing`);
   }
+  const zhSearchRaw = readFileSync(path.join(distDir, "api/search.zh-CN.json"), "utf8");
+  const zhReadingCount = zhSearchRaw.split("中文阅读版").length - 1;
+  assert(zhReadingCount === 0, `search.zh-CN.json contains ${zhReadingCount} occurrences of 中文阅读版`);
+  const zhDesignCount = zhSearchRaw.split("/docs/design").length - 1;
+  assert(zhDesignCount === 0, `search.zh-CN.json contains ${zhDesignCount} /docs/design entries`);
   await p.nav("demo/");
   await p.w(`Boolean(document.querySelector('#report-trace'))`, "demo report trace script");
 

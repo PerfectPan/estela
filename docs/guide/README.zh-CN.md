@@ -1,5 +1,3 @@
-> 中文阅读版。以英文原文 docs/guide/README.md 为准。
-
 <!-- source-blob: 3ef98e4329f7a66a55758f3e938a2996a07e7f23 -->
 
 # 用户指南

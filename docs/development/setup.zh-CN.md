@@ -1,5 +1,3 @@
-> 中文阅读版。以英文原文 docs/development/setup.md 为准。
-
 <!-- source-blob: 8275af8e374dea54b62bac4c686dde84976f67f2 -->
 
 # 开发

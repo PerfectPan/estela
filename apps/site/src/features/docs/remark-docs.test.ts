@@ -14,7 +14,7 @@ describe("rewriteDocLink", () => {
       ["../reference/mcp-tools.zh-CN.md#错误", "/repo/docs/guide/mcp.zh-CN.md", "/docs/reference/mcp-tools/#错误"],
       ["../guide/README.md", "/repo/docs/reference/public-interface.md", "/docs/guide/"],
       ["../guide/README.zh-CN.md", "/repo/docs/reference/public-interface.zh-CN.md", "/docs/guide/"],
-      ["../design/README.md#tokens", "/repo/docs/guide/workspace.md", "/docs/design/#tokens"],
+      ["../design/README.md#tokens", "/repo/docs/guide/workspace.md", `${BLOB}/docs/design/README.md#tokens`],
       [
         "../../CONTRIBUTING.md#release-intent",
         "docs/reference/public-interface.md",

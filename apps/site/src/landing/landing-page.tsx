@@ -21,13 +21,29 @@ const TREE_VIS: Record<Locale, string> = {
   "zh-CN": 'hidden in-[html[lang="zh-CN"]]:block'
 };
 
+function setMetaContent(selector: string, content: string) {
+  const el = document.querySelector<HTMLMetaElement>(selector);
+  if (el) {
+    el.content = content;
+  }
+}
+
 export function LandingPage({ locale }: { locale: Locale }) {
   const [hydrated, setHydrated] = useState(false);
-  useLayoutEffect(() => {
-    setHydrated(true);
-  }, []);
   const active = useLanguage().lang === locale;
   const t = dictionaryOf(locale);
+  useLayoutEffect(() => {
+    setHydrated(true);
+    if (!active) {
+      return;
+    }
+    document.title = t.meta.title;
+    setMetaContent('meta[name="description"]', t.meta.description);
+    setMetaContent('meta[property="og:title"]', t.meta.title);
+    setMetaContent('meta[property="og:description"]', t.meta.description);
+    setMetaContent('meta[name="twitter:title"]', t.meta.title);
+    setMetaContent('meta[name="twitter:description"]', t.meta.description);
+  }, [active, t.meta.description, t.meta.title]);
   const id = (name: string) => (active ? name : `${locale}-${name}`);
   const cls = cx(TREE_VIS[locale], "min-w-0");
   // Before hydration, display: none alone hides the inactive tree so <html lang="zh-CN"> never hits an inverted aria-hidden.

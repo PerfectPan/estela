@@ -5,7 +5,7 @@ import { visit } from "unist-util-visit";
 
 const REPOSITORY_BLOB = "https://github.com/PerfectPan/estela/blob/main";
 // Keep paired with `docs.docs.files` in `source.ts`.
-const INCLUDED_DOC = /^docs\/(?:guide|reference|architecture)\/[^/]+(?:\.zh-CN)?\.md$/;
+const INCLUDED_DOC = /^docs\/(?:guide|reference)\/[^/]+(?:\.zh-CN)?\.md$/;
 
 declare module "mdast" {
   interface Data {
@@ -33,7 +33,7 @@ export function rewriteDocLink(href: string, docFilePath: string): string {
   if (resolved.startsWith("..")) {
     return href;
   }
-  if (resolved === "docs/design/README.md" || INCLUDED_DOC.test(resolved)) {
+  if (INCLUDED_DOC.test(resolved)) {
     const slug = resolved
       .slice(5)
       .replace(/(?:\.zh-CN)?\.md$/, "")

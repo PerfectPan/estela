@@ -12,7 +12,7 @@ export const Route = createFileRoute("/docs/")({
   },
   loader: () => docsPageMeta(slugsFromSplat(DEFAULT_DOCS_SPLAT), `/docs/${DEFAULT_DOCS_SPLAT}/`),
   head: ({ loaderData }) => {
-    const base = docsHead(loaderData);
+    const base = docsHead(loaderData, { robots: "noindex, follow" });
     return {
       ...base,
       meta: [...base.meta, { httpEquiv: "refresh", content: `0;url=${import.meta.env.BASE_URL}docs/guide/` }]

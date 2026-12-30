@@ -1,10 +1,17 @@
-import { createFileRoute, useParams } from "@tanstack/react-router";
+import { createFileRoute, useLoaderData, useParams } from "@tanstack/react-router";
 import { docsHead, docsPageMeta } from "@/features/docs/docs-head.ts";
 import { DocsScreen } from "@/features/docs/docs-page.tsx";
 import { docsUrl, slugsFromSplat } from "@/features/docs/docs-path.ts";
+import { JsonLd, docsJsonLd } from "@/lib/json-ld.tsx";
 
 function DocsPage() {
-  return <DocsScreen splat={useParams({ from: "/docs/$" })._splat} />;
+  const meta = useLoaderData({ from: "/docs/$" });
+  return (
+    <>
+      <JsonLd data={docsJsonLd(meta)} />
+      <DocsScreen splat={useParams({ from: "/docs/$" })._splat} />
+    </>
+  );
 }
 
 export const Route = createFileRoute("/docs/$")({

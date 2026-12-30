@@ -1,5 +1,3 @@
-> 中文阅读版。以英文原文 docs/development/adding-an-agent.md 为准。
-
 <!-- source-blob: d48b4ae4c3207840a360d7072ed111205b7d1770 -->
 
 # 添加代理

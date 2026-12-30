@@ -1,8 +1,7 @@
-type HeadingProps = { id: string; eyebrow: string; title: string; lead?: string };
+type HeadingProps = { id: string; title: string; lead?: string };
 
-export const SectionHeading = ({ id, eyebrow, title, lead }: HeadingProps) => (
+export const SectionHeading = ({ id, title, lead }: HeadingProps) => (
   <div className="max-w-[760px]">
-    <p className="eyebrow mb-4">{eyebrow}</p>
     <h2 id={id} className="section-title">
       {title}
     </h2>

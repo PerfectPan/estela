@@ -1,10 +1,8 @@
-> 中文阅读版。以英文原文 docs/guide/privacy.md 为准。
-
-<!-- source-blob: f800ea65fb227a1c2a5e2a3415305c4b949ff3af -->
+<!-- source-blob: 56603da0cda2ebc44f1287994e0a11a6ae37ccb2 -->
 
 # 隐私与脱敏
 
-Estela 在你的本机运行，不向任何地方发送数据。它读取会话日志，从不写入这些日志。本页列出它保存的内容、脱敏移除的内容，以及不会移除的内容。
+Estela 在你的本机运行，默认只监听 `localhost`，不发送遥测数据。只有在你主动传入 `--host` 或连接已授权的 MCP 客户端时，才会有外部访问。它读取会话日志，从不写入这些日志。本页列出它保存的内容、脱敏移除的内容，以及不会移除的内容。
 
 ## 留在本地的内容
 
@@ -31,9 +29,7 @@ Estela 写入的文件：
 
 缓存按日志顺序保留前 256 个符合条件且正文非空的事件。每个事件最多 8 KiB，每个会话合计最多 32 KiB，按脱敏后的 UTF-8 字节数计算。上限只针对正文，SQLite 元数据和全文索引另占空间。建立正文索引时会跳过大于 32 MiB 的文件，读取器报告已读超过 32 MiB 时也会停止读取。共享数据库大小无法代表单个会话的大小，因此数据库会话使用读取器报告的进度。
 
-使用 `estela --no-content-index` 可以跳过正文索引和正文搜索，同时保留标题和提示词搜索。即使同时指定 `--content-index`，`--no-index` 也会停用全部索引。两个选项都不会清除已有缓存。
-
-要清除缓存，请先停止 Estela，再删除缓存目录。下次启用索引启动时会重建摘要，在会话浏览器中搜索时会重建正文索引。
+`--no-content-index` 跳过回复、推理和工具结果的索引，标题和提示词仍会保存。即使同时指定 `--content-index`，`--no-index` 也会停止读写索引。两个选项都不会清除已有索引。要清除已有索引，请先退出 Estela，再删除其缓存目录。下次启用索引启动时会重建摘要，在会话浏览器中搜索时会重建正文索引。
 
 ```sh
 rm -rf "${XDG_CACHE_HOME:-$HOME/.cache}/rivus-estela"
@@ -60,8 +56,9 @@ rm -rf "${XDG_CACHE_HOME:-$HOME/.cache}/rivus-estela"
 | 本地工作区、会话标题与提示词、`--pick` 标签 | 开启，除非设置 `ESTELA_REDACT=0` |
 | 索引中的事件正文和搜索片段 | 始终开启，不受 `ESTELA_REDACT` 影响 |
 | DeepSeek Harness 插件（`@rivus/dsh-estela`；见 [dsh 插件脱敏](dsh-plugin.zh-CN.md#脱敏)） | 开启，除非设置 `ESTELA_REDACT=0` |
+| Dim 插件（`@rivus/dim-estela`；见 [Dim 插件脱敏](dim-plugin.zh-CN.md#分支祖先与脱敏)） | 开启，除非设置 `ESTELA_REDACT=0` |
 | `export-atif`、`export-otlp` | 开启，除非设置 `ESTELA_REDACT=0` |
-| 报告（`build`、「导出报告」） | 始终开启，无论 `ESTELA_REDACT` 如何设置 |
+| 报告（`build`、「导出报告」以及 dsh/Dim 插件导出的报告） | 始终开启，无论 `ESTELA_REDACT` 如何设置 |
 | MCP 工具结果与错误 | 始终开启，无论 `ESTELA_REDACT` 如何设置 |
 
 `ESTELA_REDACT=0` 仅用于在本机调试，或用于需要未脱敏数据的导出数据集。

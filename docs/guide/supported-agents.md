@@ -1,6 +1,6 @@
 # Supported agents
 
-Estela reads the logs of eighteen agents. The readers live in [`@rivus/agent-kit`](https://www.npmjs.com/package/@rivus/agent-kit) 0.30.0, bundled into the CLI.
+Estela reads the logs of eighteen agents. The readers come from [`@rivus/agent-kit`](https://www.npmjs.com/package/@rivus/agent-kit), bundled into the CLI.
 
 ## Where sessions are found
 
@@ -33,7 +33,7 @@ An agent whose folder does not exist shows 0 sessions and the folder Estela chec
 
 ## What each agent records
 
-What Estela can show depends on what the agent writes to its log. This table comes from the capabilities each reader declares and the conformance fixtures under `fixtures/sessions/<agent>/conformance/`. "Tested against" lists an agent version when the kit's source or README says the reader was verified or captured on it, plus any log-format version recorded in those conformance fixtures; where neither is recorded, it says "not recorded". "Not recorded" in a capability column means the agent's log does not hold that data, and "not read" means the reader does not take it from the log, whether or not the agent records it; either way the matching view shows `unavailable` or "—" for every session of that agent.
+What Estela can show depends on what the agent writes to its log and what the bundled reader extracts. "Tested against" lists the agent version and log-format version verified with the reader when known; where neither is listed, it says "not recorded". "Not recorded" in a capability column means the agent's log does not hold that data, and "not read" means the current reader does not extract it even if the log includes it; either way the matching view shows `unavailable` or "—" for every session of that agent.
 
 | Agent | Tested against | System prompt | Tool definitions | Usage | Cache token classes | Subagents | Compaction | Durations | Hooks |
 |---|---|---|---|---|---|---|---|---|---|

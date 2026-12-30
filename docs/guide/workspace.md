@@ -1,10 +1,10 @@
 # The workspace
 
-The workspace shows one session. From top to bottom: the session header, the timeline, the ledger (left), and the inspector (right). Everything on the page is computed in your browser from the loaded session, the same way on the local server and in a [static report](exports.md#report).
+The workspace shows one session. From top to bottom: the session header, the timeline, the ledger (left), and the inspector (right). The local server and a [static report](exports.md#report) render the same workspace from the loaded view in your browser; in a static report, live follow and cross-session actions are omitted, and full details and original records are packed only up to the first 2,000 events or 20 MB.
 
 ![The workspace in the dark theme](../assets/workspace-dark.webp)
 
-A large session loads with a progress bar (bytes read of the file size). To keep the page responsive, very long texts are shortened in the view; selecting such an event loads its full text. A notice says when this happened.
+A large session loads with a progress bar (bytes read of the file size). To keep the page responsive, very long texts are shortened in the view; on the local server, selecting such an event loads its full text. A report lists every event. If its full record wasn't included, open the original session locally and select Raw. A notice says when this happened.
 
 ## Session header
 
@@ -39,7 +39,7 @@ The link contains two opaque session IDs. Reloading it asks the same server for 
 
 ## Timeline
 
-One row per lane: the main agent first, then each subagent. Each request is a bar whose height is its recorded input tokens, so the bars show the context growing and dropping. A request without recorded usage is a hollow bar. Dots mark your prompts and tool calls, triangles mark failed tool calls, and a dashed vertical rule marks a compaction, labeled with the tokens before and after it when recorded.
+One row per lane: the main agent first, then each subagent. Each request is a bar whose height is its recorded input tokens, so the bars show the context growing and dropping (most agents report per model call, while Grok Build and Cline CLI report per turn and DimCode reports per settlement; see [Supported agents](supported-agents.md#known-limits)). A request without recorded usage is a hollow bar. Dots mark your prompts and tool calls, triangles mark failed tool calls, and a dashed vertical rule marks a compaction, labeled with the tokens before and after it when recorded.
 
 Drag across the timeline to select a time range; the ledger then shows only the events in it, and the header states the range and event count. The two range handles also move with the arrow keys (Shift for larger steps), Home, and End. Clicking a request bar, on the main lane or a subagent lane, selects that request. Shift-click on another bar of the selected request's lane picks it for [Compare](#compare); on another lane it selects that request instead.
 
@@ -55,7 +55,7 @@ Click **Bottlenecks** in the timeline header. The panel covers the whole session
 
 Click a tool name for its first call or **Slowest** for its longest timed call. Both open **Input**. Click a nonzero failure count or the largest output size to open the first failed result or largest visible result in **Output**. A jump expands the row's groups and clears filters or a range that exclude the event.
 
-**Request peaks** shows the highest individual [list cost](#cost), input and output token counts, and recorded model duration, with the model when known. Click a peak to inspect its request. Each fraction counts requests with a usable value out of all individual requests. An unpriced request can still lead on tokens or duration. Turn and session totals are excluded. The panel updates during [live follow](#live-follow) and works offline in a [report](exports.md#report).
+**Request peaks** shows the highest individual [list cost](#cost), input and output token counts, and recorded model duration, with the model when known. Click a peak to inspect its request. Each fraction counts requests with a usable value out of all individual requests. An unpriced request can still lead on tokens or duration. Turn and session totals (including per-turn agents such as Grok Build and Cline CLI) are excluded; DimCode settlements are individual request rows even though one settlement can cover several model calls. The panel updates during [live follow](#live-follow) and works offline in a [report](exports.md#report).
 
 ## Ledger
 
@@ -89,7 +89,7 @@ Selecting an event opens it in the inspector. Its first line shows, for a reques
 | Output | The event's output fields (for example a tool result's output) |
 | Model saw | The context the model had at this event: the slots, the recorded token counts, and the events a compaction removed (see [Concepts](concepts.md#model-saw)) |
 | Compare | The context of this request against another request of its lane (below) |
-| Raw | The original log record the event came from |
+| Raw | The original log record the event came from. A report lists every event. If its full record wasn't included (past the first 2,000 events or 20 MB), open the original session locally and select Raw |
 
 ## Compare
 

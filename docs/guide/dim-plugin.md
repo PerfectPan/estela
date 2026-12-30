@@ -2,16 +2,17 @@
 
 `@rivus/dim-estela` embeds the Estela workspace inside Dim Web (`dimcode-alpha`, Rust rewrite) as a `session-panel` extension, reading the active branch and its forked ancestor segments directly through Dim's `timelineStore` without opening a port or running a separate CLI server.
 
-> Note: Dim's Rust rewrite and plugin runtime (`dimcode-alpha` `0.1.0-alpha.41`, `@arcships/rutis` `0.26.0`) are in alpha. `@rivus/dim-estela` is currently marked private inside this repository until its npm package bootstrap and Trusted Publisher setup are complete.
+> Note: Dim's Rust rewrite and plugin runtime (`dimcode-alpha` `0.1.0-alpha.41`, `@arcships/rutis` `0.26.0`) are in alpha. `@rivus/dim-estela` is experimental and currently installed from a local build rather than npm.
 
 ## Install
 
-Enable Dim's Node.js runtime first (disabled by default in a fresh Dim home), then install the extracted plugin directory from a local build or release tarball:
+Enable Dim's Node.js runtime first (disabled by default in a fresh Dim home), then follow the [build, pack, extract, and install steps](../../apps/dim-plugin/README.md#install) to install the plugin directory and confirm `estela` reports `running` in `dima plugin list`:
 
 ```sh
 dima runtime config node --source system
 dima runtime install node
 dima plugin install /path/to/dim-plugin
+dima plugin list
 ```
 
 The plugin has zero runtime dependencies and requires no `npm install`, `package-lock.json`, or `node_modules` directory inside the installed folder. It registers no HTTP route of its own, starts no extra process, and writes nothing to disk.

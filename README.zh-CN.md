@@ -1,6 +1,4 @@
-> 中文阅读版。以英文原文 README.md 为准。
-
-<!-- source-blob: 09eb64d26cd440c9dae7474bd2b58606c6bf5887 -->
+<!-- source-blob: e4c66191e84b69d7aa41b8c5adba5f93fde67bfb -->
 
 <p align="center">
   <a href="README.md">English</a> · <strong>简体中文</strong>
@@ -13,7 +11,7 @@
 <h1 align="center">Estela</h1>
 
 <p align="center">
-  <strong>代理会话的本地查看器：每个请求、模型看到的内容，以及花费。</strong>
+  <strong>从本机日志检查编码代理会话，查看已记录的上下文、Token 用量，以及可按目录价计算的费用。</strong>
 </p>
 
 <p align="center">
@@ -94,7 +92,7 @@ Estela 在本地读取会话日志。CLI 开发服务器（`@rivus/estela`）监
 
 ## 文档
 
-- [用户指南](docs/guide/README.zh-CN.md)：入门、概念、工作区、报告与导出、MCP 工具、DeepSeek Harness 插件、故障排查。
+- [用户指南](docs/guide/README.zh-CN.md)：入门、概念、工作区、支持的代理、报告与导出、MCP 工具、DeepSeek Harness 插件、Dim 插件、隐私与脱敏、故障排查。
 - [公共接口](docs/reference/public-interface.zh-CN.md)：命令、选项、退出码、环境变量，以及 semver 覆盖的范围。
 - [导出格式](docs/reference/export-formats.zh-CN.md)：ATIF 和 OTLP 的映射。
 - [架构](docs/architecture/overview.zh-CN.md)、[开发设置](docs/development/setup.zh-CN.md)、[视觉设计](docs/design/README.md)、[贡献指南](CONTRIBUTING.md)和[安全策略](SECURITY.md)。

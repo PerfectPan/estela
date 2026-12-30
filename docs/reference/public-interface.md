@@ -1,10 +1,10 @@
 # Public interface and compatibility
 
-Audience: users who script Estela or connect it to other tools, and maintainers who decide a release's version bump. This document lists what semantic versioning covers for `@rivus/estela` and `@rivus/dsh-estela`, what is experimental, and what is excluded. A change to a covered surface updates this document and the [user guide](../guide/README.md) in the same pull request.
+Audience: users who script Estela or connect it to other tools. This document lists what semantic versioning covers for `@rivus/estela` and `@rivus/dsh-estela`, what is experimental, and what is excluded. See the [user guide](../guide/README.md) for walkthroughs and examples.
 
 ## Version policy
 
-`@rivus/estela` follows semantic versioning from 1.0.0: a breaking change to a covered surface needs a major release, a new capability a minor one, and a fix a patch one ([Release Intent](../../CONTRIBUTING.md#release-intent)). `@rivus/dsh-estela` remains at 0.x; see its section below.
+`@rivus/estela` follows semantic versioning from 1.0.0: a breaking change to a covered surface needs a major release, a new capability a minor one, and a fix a patch one. `@rivus/dsh-estela` remains at 0.x; see its section below.
 
 A change is breaking when a script, MCP client, or tool that worked with the previous version stops working or gets a different meaning: a removed or renamed command, option, environment variable, or MCP tool; a new required input; a different default; a different exit code; or a removed or renamed field in an output that is covered here. Adding an optional input, an output field, a command, or a tool is not breaking.
 
@@ -31,8 +31,6 @@ Every command takes `-h` / `--help` and `-v` / `--version`. A session is a sessi
 - `build --out-dir` accepts only a new directory, an empty directory, or a directory whose sole entry is an earlier Estela `index.html` report, and refuses `/`, the working directory, the home directory, symbolic links, and non-directories.
 - `export-atif` and `export-otlp` append `-2`, `-3`, … when the default filename already exists (including symbolic links), and refuse to write through a symbolic link passed to `--out`.
 
-The browser tests in `apps/e2e/src/e2e/browser.e2e.ts` cover the event jump and opt-out on the installed package. Other tests that catch a change include `apps/cli/src/entry/routes.test.ts` (every route, option, default, and both help texts), `apps/cli/src/entry/app.test.ts` (usage failures, `--`, version line), `apps/e2e/src/mcp.smoke.ts` (`mcp --index` / `--no-index`), `apps/cli/test/cli-smoke.test.ts` (`mcp --no-index`), and `apps/e2e/src/cli.smoke.ts` (`--help`, `--version`, an unknown flag, and the bundled skill on the installed tarball).
-
 The wording and layout of `--help`, the progress lines, and error messages are for people and may change in any release.
 
 ### Exit codes
@@ -42,18 +40,16 @@ The wording and layout of `--help`, the progress lines, and error messages are f
 | 0 | Success; `--help`; `--version` |
 | 1 | Every failure: a usage error, a session that cannot be loaded, built, or exported, a port or host listen failure, an unsafe output path refusal, a failed index start, no sessions to pick, a cancelled pick, a Node.js version below 24, and any unexpected error |
 
-The failure kinds and their exit code are one table in `apps/cli/src/entry/failure.ts`; a new kind without an entry fails the type check. `app.test.ts` and `cli.smoke.ts` assert exit 1.
-
 ### Environment variables
 
-| Variable | Effect | Test |
-|---|---|---|
-| `ESTELA_PATH` | The default session of every command; empty means none | `apps/cli/src/entry/app.test.ts`; the default is stated in the help text pinned by `routes.test.ts` |
-| `ESTELA_MCP_TOKEN` | The bearer token the `--mcp` route requires; unset or empty, the dev server makes one per launch and prints it. Another value than visible ASCII without spaces is a usage error with `--mcp` | `apps/cli/src/entry/app.test.ts`, `apps/cli/src/entry/ui/terminal.test.ts`, `apps/e2e/src/mcp.smoke.ts` |
-| `ESTELA_REDACT` | `0` turns redaction off for the local workspace, titles and prompts, and ATIF and OTLP exports. Indexed event text, search excerpts, reports and MCP results always redact | `packages/server/src/catalog/content-search.test.ts`, `packages/server/test/catalog.test.ts`, `apps/cli/src/export/write-export.test.ts`, `packages/server/test/agent-tools.test.ts` (S18) |
-| `NO_COLOR` | Plain output lines with no escape sequences (also when stdout is not a terminal) | `apps/cli/src/entry/ui/terminal.test.ts`, `cli-smoke.test.ts` |
-| `XDG_CACHE_HOME` | Where the session index lives (`$XDG_CACHE_HOME/rivus-estela/`) | `packages/server/src/index/session-index.test.ts` |
-| `ANTIGRAVITY_GEMINI_DIR`, `AUGGIE_CODING_AGENT_DIR`, `AUGMENT_CACHE_DIR`, `CLAUDE_CONFIG_DIR`, `CLINE_SESSION_DATA_DIR`, `CLINE_DATA_DIR`, `CLINE_DIR`, `CODEX_HOME`, `COPILOT_HOME`, `DSH_HOME`, `DIMCODE_HOME`, `GEMINI_CLI_HOME`, `GOOSE_PATH_ROOT`, `GROK_HOME`, `KIMI_CODE_HOME`, `XDG_DATA_HOME`, `PI_CODING_AGENT_DIR`, `QODER_CONFIG_DIR`, `QWEN_HOME`, `ZCODE_STORAGE_DIR` | The agents' own home overrides, read as each agent reads them | the session readers' tests in `@rivus/agent-kit` |
+| Variable | Effect |
+|---|---|
+| `ESTELA_PATH` | The default session of every command; empty means none |
+| `ESTELA_MCP_TOKEN` | The bearer token the `--mcp` route requires; unset or empty, the dev server makes one per launch and prints it. Another value than visible ASCII without spaces is a usage error with `--mcp` |
+| `ESTELA_REDACT` | `0` turns redaction off for the local workspace, titles and prompts, and ATIF and OTLP exports. Indexed event text, search excerpts, reports and MCP results always redact |
+| `NO_COLOR` | Plain output lines with no escape sequences (also when stdout is not a terminal) |
+| `XDG_CACHE_HOME` | Where the session index lives (`$XDG_CACHE_HOME/rivus-estela/`) |
+| `ANTIGRAVITY_GEMINI_DIR`, `AUGGIE_CODING_AGENT_DIR`, `AUGMENT_CACHE_DIR`, `CLAUDE_CONFIG_DIR`, `CLINE_SESSION_DATA_DIR`, `CLINE_DATA_DIR`, `CLINE_DIR`, `CODEX_HOME`, `COPILOT_HOME`, `DSH_HOME`, `DIMCODE_HOME`, `GEMINI_CLI_HOME`, `GOOSE_PATH_ROOT`, `GROK_HOME`, `KIMI_CODE_HOME`, `XDG_DATA_HOME`, `PI_CODING_AGENT_DIR`, `QODER_CONFIG_DIR`, `QWEN_HOME`, `ZCODE_STORAGE_DIR` | The agents' own home overrides, read as each agent reads them |
 
 ### Session locations
 
@@ -61,19 +57,19 @@ The default locations and home overrides in [Supported agents](../guide/supporte
 
 ### MCP tools
 
-Covered: the ten tool names, their input schemas (property names, types, ranges, defaults, and that unknown properties are rejected), and their result fields (property names, types, and literal values), as listed in the [MCP tools reference](mcp-tools.md#inputs) and [Results](mcp-tools.md#results); the 40,000-character bound; the `@e<n>` / `@l<n>` id forms; and that results and errors are always redacted. Tests: `packages/server/test/agent-tools-handlers.test.ts` (schemas, error texts, result shapes, bounds, and truncation), `packages/server/test/agent-tools.test.ts` (tool list, schemas, walk, hostile session), `apps/e2e/src/mcp.smoke.ts` (S17, S18, S19, and the `--mcp` HTTP route on the installed tarball), `apps/cli/test/cli-smoke.test.ts` (S10, `mcp --no-index`).
+Covered: the ten tool names, their input schemas (property names, types, ranges, defaults, and that unknown properties are rejected), and their result fields (property names, types, and literal values), as listed in the [MCP tools reference](mcp-tools.md#inputs) and [Results](mcp-tools.md#results); the 40,000-character bound; the `@e<n>` / `@l<n>` id forms; and that results and errors are always redacted.
 
 In `estela_get_event`, `event.original` and agent-specific extra properties inside `event.payload` come from the agent's log and are not covered. Error texts are for people: Estela's part starts with `estela_<tool>: <field>:` for an invalid input, and DevFrame adds its own prefix.
 
-The HTTP route `/__estela/__mcp` exists only with `--mcp`, which needs a loopback `--host`, and is covered as a route serving the same ten tools. A request needs `Authorization: Bearer <token>` with the token from `ESTELA_MCP_TOKEN` or the one printed at startup, a loopback `Host`, and either no `Origin` header or a loopback one (HTTP 401 otherwise); the route answers no CORS preflight, and the one-time code does not gate it. The startup lines `MCP: <url>` and `MCP header: Authorization: Bearer <token>` (`$ESTELA_MCP_TOKEN` in place of a token the user set) are covered. Test: `apps/e2e/src/mcp.smoke.ts`.
+The HTTP route `/__estela/__mcp` exists only with `--mcp`, which needs a loopback `--host`, and is covered as a route serving the same ten tools. A request needs `Authorization: Bearer <token>` with the token from `ESTELA_MCP_TOKEN` or the one printed at startup, a loopback `Host`, and either no `Origin` header or a loopback one (HTTP 401 otherwise); the route answers no CORS preflight, and the one-time code does not gate it. The startup lines `MCP: <url>` and `MCP header: Authorization: Bearer <token>` (`$ESTELA_MCP_TOKEN` in place of a token the user set) are covered.
 
 ### Report file
 
-`build` and "Export report" write one `index.html` that opens from `file://` with no server, always redacted, holding the view of every event and the originals of the first 2,000 events or 20 MB. Covered: that it is one self-contained file and that it is redacted. Its internal layout (the embedded `report-trace` JSON) is not covered. Tests: `apps/e2e/src/e2e/report.e2e.ts` (S9), `apps/cli/test/report-build.test.ts`.
+`build` and "Export report" write one `index.html` that opens from `file://` with no server, always redacted, holding the view of every event and the originals of the first 2,000 events or 20 MB. Covered: that it is one self-contained file and that it is redacted. Its internal layout (the embedded `report-trace` JSON) is not covered.
 
 ### ATIF export
 
-The mapping in [Export formats](export-formats.md#atif), pinned to ATIF v1.8, including the `extra.estela` fields it names. Moving to another ATIF version is breaking. Tests: `packages/kernel/test/export.test.ts`, `apps/cli/src/export/write-export.test.ts` (A1, A2); `node scripts/validate-exports.mjs` runs Harbor's validator by hand.
+The mapping in [Export formats](export-formats.md#atif), pinned to ATIF v1.8, including the `extra.estela` fields it names. Moving to another ATIF version is breaking.
 
 ### List prices
 
@@ -91,11 +87,9 @@ The DeepSeek Harness plugin is published as `@rivus/dsh-estela` for the `web` pr
 
 `@rivus/dsh-estela` is at 0.x: a breaking change to a covered surface ships in a minor release before 1.0 (and a major release from 1.0), and a fix ships in a patch release. Narrowing the `engines.dsh` range is breaking and ships in a minor release while on 0.x.
 
-Tests: `apps/dsh-plugin/test/host.test.ts` (redaction, always-redacted report export, owner-only access, failure modes, snapshot guarantees), `apps/dsh-plugin/test/worker.test.ts` (worker store and report build), and `apps/dsh-plugin/test/package-artifacts.test.ts` (manifest fields, `engines.dsh`, the report shell's CSP, the packed tarball, and bundle boundaries).
-
 ## Experimental
 
-- **OTLP export.** `export-otlp` pins the OpenTelemetry GenAI semantic conventions `gen-ai-dev/1.42.0-dev`, a development version with no release. Attribute names follow that version and will change when a released version is pinned, possibly in a minor release even after 1.0. The command and its options are covered; the span and attribute mapping is not. Tests: `packages/kernel/test/export.test.ts`.
+- **OTLP export.** `export-otlp` pins the OpenTelemetry GenAI semantic conventions `gen-ai-dev/1.42.0-dev`, a development version with no release. Attribute names follow that version and will change when a released version is pinned, possibly in a minor release even after 1.0. The command and its options are covered; the span and attribute mapping is not.
 
 ## Not covered
 

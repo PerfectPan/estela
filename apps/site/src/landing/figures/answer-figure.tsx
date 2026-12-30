@@ -21,7 +21,7 @@ export function AnswerFigure({ id, shape, t }: { id: string; shape: SessionShape
     case "find":
       return <FindFigure f={f} shape={shape} />;
     case "compaction":
-      return <CompactionFigure shape={shape} />;
+      return <CompactionFigure f={f} shape={shape} />;
     case "tokens":
       return <TokensFigure f={f} shape={shape} />;
     case "bottlenecks":

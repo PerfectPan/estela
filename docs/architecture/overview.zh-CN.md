@@ -1,5 +1,3 @@
-> 中文阅读版。以英文原文 docs/architecture/overview.md 为准。
-
 <!-- source-blob: 62ce07646a5936e47b9344b5f3530fd08e7d3b00 -->
 
 # 架构

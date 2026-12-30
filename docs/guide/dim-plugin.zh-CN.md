@@ -1,21 +1,20 @@
-> 中文阅读版。以英文原文 docs/guide/dim-plugin.md 为准。
-
-<!-- source-blob: f71f89817d36bd8545c6a15d68476d790dbbae50 -->
+<!-- source-blob: db04f52e634e59c59fc5375c0f82cc6780369095 -->
 
 # Dim 插件
 
 `@rivus/dim-estela` 将 Estela 工作区以 `session-panel` 扩展的形式嵌入 Dim Web（`dimcode-alpha`，Rust 重写版），直接通过 Dim 的 `timelineStore` 读取当前分支及其分叉祖先段，无需监听端口或启动独立的 CLI 服务器。
 
-> 说明：Dim 的 Rust 重写版和插件运行时（`dimcode-alpha` `0.1.0-alpha.41`、`@arcships/rutis` `0.26.0`）处于 alpha 阶段。在完成 npm 包初始化和 Trusted Publisher 配置之前，`@rivus/dim-estela` 在本仓库内保持 private 状态。
+> 说明：Dim 的 Rust 重写版和插件运行时（`dimcode-alpha` `0.1.0-alpha.41`、`@arcships/rutis` `0.26.0`）处于 alpha 阶段。`@rivus/dim-estela` 仍为实验性插件，目前需从本地构建安装，尚未发布到 npm。
 
 ## 安装
 
-先启用 Dim 的 Node.js 运行时（全新 Dim 主目录下默认关闭），再从本地构建目录或解压后的发布 tarball 安装插件：
+先启用 Dim 的 Node.js 运行时（全新 Dim 主目录下默认关闭），再按[构建、打包、解压与安装步骤](../../apps/dim-plugin/README.md#install)安装插件目录，并在 `dima plugin list` 中确认 `estela` 状态为 `running`：
 
 ```sh
 dima runtime config node --source system
 dima runtime install node
 dima plugin install /path/to/dim-plugin
+dima plugin list
 ```
 
 该插件没有运行时依赖，安装目录内无需 `npm install`、`package-lock.json` 或 `node_modules`。它不注册自己的 HTTP 路由，不启动额外进程，也不向磁盘写入任何内容。

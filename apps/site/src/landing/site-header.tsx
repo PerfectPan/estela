@@ -26,8 +26,11 @@ export function SiteHeader({ locale, t }: { locale: Locale; t: Dictionary }) {
       <a href="#main" className={skipCls}>
         {t.nav.skip}
       </a>
-      <div className="mx-auto flex h-14 max-w-[1240px] items-center gap-6 px-5 md:px-8">
-        <a href="#top" className="flex items-center gap-2.5 text-[17px] font-semibold tracking-[-0.01em]">
+      <div className="mx-auto flex h-14 max-w-[1240px] items-center gap-2 px-3 sm:gap-4 sm:px-5 md:gap-6 md:px-8">
+        <a
+          href="#top"
+          className="flex shrink-0 items-center gap-2 text-[17px] font-semibold tracking-[-0.01em] sm:gap-2.5"
+        >
           <SiteLogo />
           Estela
         </a>
@@ -38,7 +41,7 @@ export function SiteHeader({ locale, t }: { locale: Locale; t: Dictionary }) {
             </a>
           ))}
         </nav>
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-2">
           <Link to="/docs/$/" params={{ _splat: "guide" }} className={buttonVariants({ variant: "ghost" })}>
             {t.nav.docs}
           </Link>

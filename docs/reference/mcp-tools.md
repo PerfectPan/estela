@@ -1,13 +1,13 @@
 # MCP tools reference
 
-Audience: someone who writes an MCP client against `estela mcp`, or changes the tools. This page lists each tool's input schema and result fields as the code in `packages/server/src/agent-tools/` defines them (`inputs.ts`, `session-list.ts`, `trace-reads.ts`, `event-list.ts`, `event-read.ts`, `context-diff.ts`, `session-cost.ts`, `bounds.ts`, `register.ts`). How to set the server up is in the [MCP guide](../guide/mcp.md); what semver covers is in [Public interface](public-interface.md#mcp-tools).
+Audience: someone who writes an MCP client against `estela mcp`. This page lists each tool's input schema, result fields, bounds, and error format. How to set the server up is in the [MCP guide](../guide/mcp.md); what semver covers is in [Public interface](public-interface.md#mcp-tools).
 
 ## Conventions
 
 - Every tool is read-only. Each input is a JSON object; an unknown property is an error.
-- Each result is one compact JSON text of at most 40,000 characters.
+- A successful call returns one compact JSON text of at most 40,000 characters; a failed call returns an MCP error (`isError: true`) with a redacted text message.
 - Times are ISO 8601 UTC strings. Paths show `~` for the home directory.
-- A field that is absent was not recorded. In a session item with `summary: "pending"`, an absent count means it is not computed yet. A count is never 0 by default.
+- An absent field can mean recorded data is missing, an optional breakdown was not requested, a session summary is still pending (`summary: "pending"`), or detail was omitted to fit the size bound (`omitted` / `truncated`). A count is never 0 by default.
 - `traceId` in a session tool is optional; left out, it names `current`, the session the server was started with (only `estela mcp <session>` and a dev server started with a session have one).
 - Event and lane ids are returned as written only when they are 1 to 128 characters of letters, digits, `_`, `.`, `:`, `-` and redaction leaves them unchanged; any other id is returned as `@e<n>` (event, by position) or `@l<n>` (lane, by position), and every tool accepts that form back. A repeated id names the last event with it. A reference to an id that no event or lane has (`parentId`, `shadowedBy`, `recordedBy`, a lane's `parentId`) stays as recorded, unless it reads like an alias: then it is `@e?` or `@l?`, so that it cannot name another event. Neither form is ever read back as an event or as a lane.
 - `cwd` is compared with the working directory as each session recorded it, before any redaction, so two directories that redact to the same text are told apart. `~` names the home the agent ran under or the home of the server's user. By the platform the server reads for: a POSIX path is compared as written, a Windows path without case and with `/` and `\` alike.

@@ -26,7 +26,7 @@ export const docs = defineDocs({
   dir: "../../docs",
   docs: {
     // Keep paired with `INCLUDED_DOC` in `remark-docs.ts`.
-    files: ["guide/*.md", "reference/*.md", "architecture/*.md", "design/README.md"],
+    files: ["guide/*.md", "reference/*.md"],
     async: true,
     schema: ({ path, source }) =>
       pageSchema.extend({ title: pageSchema.shape.title.default(extractDocTitle(source, path)) })
@@ -45,7 +45,7 @@ const GUIDE_PAGES =
     " "
   );
 const META_FILES: VirtualFile[] = [
-  ...metaPairs("", ["guide", "reference", "architecture/overview", "design/README", "..."]),
+  ...metaPairs("", ["guide", "reference", "..."]),
   ...metaPairs("guide/", GUIDE_PAGES, { en: enD.docsSidebar.guide, "zh-CN": zhD.docsSidebar.guide }),
   ...metaPairs("reference/", ["public-interface", "mcp-tools", "export-formats", "..."], {
     en: enD.docsSidebar.reference,
@@ -61,18 +61,6 @@ export const source = loader({
     return s.at(-1) === "README" ? s.slice(0, -1) : s;
   },
   url: docsUrl,
-  pageTree: {
-    transformers: [
-      {
-        file(node) {
-          const isDesign = node.url === "/docs/design" || node.url === "/docs/design/";
-          return isDesign
-            ? { ...node, name: dictionaryOf(this.locale === "zh-CN" ? "zh-CN" : "en").docsSidebar.design }
-            : node;
-        }
-      }
-    ]
-  },
   source: update(docs.toFumadocsSource())
     .files((files) => [...files, ...META_FILES])
     .build()

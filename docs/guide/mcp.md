@@ -12,7 +12,7 @@ estela mcp <session>   # one session
 
 - Without a session (and without `ESTELA_PATH`), the server reads every session the session browser would list, through the same [session index](privacy.md#the-session-index), and serves all ten tools. `--no-index` runs the catalog without reading or writing the index (summaries are computed on start, and `estela_search_sessions` covers titles and first prompts only).
 - With a session (or `ESTELA_PATH`), it serves that one session as `current` and only the eight session tools; the list and search tools are absent. `--index` / `--no-index` has no effect in this mode.
-- stdout carries only MCP protocol messages; the ready line, warnings, and errors go to stderr. A session that cannot be loaded, or an index that fails to start, exits with status 1 before serving.
+- stdout carries only MCP protocol messages; the ready line, warnings, and errors go to stderr. Over stdio, the server waits quietly for an MCP client to connect, so a quiet terminal after startup is expected. A session that cannot be loaded, or an index that fails to start, exits with status 1 before serving.
 
 ## Add it to an agent
 
@@ -75,7 +75,7 @@ Without pnpm, or on an older pnpm version, copy the `skills/estela` folder from 
 | `estela_list_turns` | The turns in order, with their requests, tokens, failed tool results, and compactions |
 | `estela_list_requests` | The model requests, optionally of one lane or turn, with model, tokens, duration, and finish reason |
 | `estela_list_events` | Events in trace order, optionally filtered by turn, request, lane, or kind, with compact summaries |
-| `estela_get_event` | One event in full, optionally with the log record it came from |
+| `estela_get_event` | Read one event (strings capped at 2,000 characters by default, up to 20,000, inside the 40,000-character result budget). Request `original: true` if needed and check `truncated`, `omitted`, and `originalUnavailable` before treating it as complete |
 | `estela_reconstruct` | What the model saw at an event: the context slots, the recorded token counts, and the events a compaction removed |
 | `estela_diff_context` | What changed in the model's context between two events on the same lane: entered, left, compacted events, per-slot changes, prompt/tool changes, and input token delta |
 | `estela_session_cost` | List-price USD cost of recorded tokens: session total, per-lane totals, and optional per-turn or per-request breakdown with unpriced reasons and price snapshot version |

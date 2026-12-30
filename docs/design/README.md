@@ -2,14 +2,14 @@
 
 Audience: someone implementing or reviewing the Estela UI.
 
-This directory holds the chosen high-fidelity design (direction A, "Instrument") for the two screens of the viewer, the session browser and the session workspace ([README](../../README.md)). The HTML files are static mockups. Open them in a browser at 1440 × 900. All session content, paths, and numbers in them are sample data.
+This directory holds historical high-fidelity mockups (direction A, "Instrument") for the two original screens of the viewer, the session browser and the session workspace ([README](../../README.md)). The four HTML files are static light and dark variants of those two screens. Open them in a browser at 1440 × 900. All session content, paths, and numbers in them are sample data.
 
 | Screen | Dark | Light |
 |---|---|---|
 | Session browser (home) | [session-browser-dark.html](session-browser-dark.html) | [session-browser-light.html](session-browser-light.html) |
 | Session workspace | [session-workspace-dark.html](session-workspace-dark.html) | [session-workspace-light.html](session-workspace-light.html) |
 
-Screenshots are not committed. Take one from the HTML at a 1440 × 900 viewport when a PR needs it.
+Screenshots of these historical mockups are not committed. Take one from the HTML at a 1440 × 900 viewport when a PR needs it. Committed product screenshots live under `docs/assets/`, such as [`docs/assets/workspace-dark.webp`](../assets/workspace-dark.webp).
 
 ## Screens
 
@@ -17,10 +17,10 @@ Screenshots are not committed. Take one from the HTML at a 1440 × 900 viewport 
 
 **Session workspace.** Top to bottom:
 
-1. Session header: agent, working directory, start time, title, and seven numbers (duration, turns, requests, tokens in / out, compactions, subagents, failed tool calls), then the list cost (a recorded-token sum at the bundled price snapshot; its label says when it is partial or unavailable). The mockups predate the cost and do not show it.
+1. Session header: agent, working directory, start time, title, and session numbers (duration, turns, requests, tokens in / out, compactions, subagents, failed tool calls), then list cost (a recorded-token sum at the bundled price snapshot; its label says when it is partial or unavailable) and output speed (beta) when requests record both output tokens and their own duration. The static mockups predate list cost and output speed (beta) and do not show them.
 2. Timeline: one lane for the main agent and one per subagent. The time range under the brush filters the ledger.
 3. Ledger: events grouped by turn, or by agent with one header per agent. Turns and agents collapse. Hook events fold into one row. Events hidden from the model after a compaction can be dimmed.
-4. Inspector: Input, Output, Model saw, Raw. "Model saw" shows the context composition for the selected request and the events dropped by compaction.
+4. Inspector: Input, Output, Model saw, Compare, Raw. "Model saw" shows the context composition for the selected request and the events dropped by compaction.
 
 ## Encoding rules
 
@@ -44,7 +44,7 @@ Both themes share one layout. Only these values change. The right column maps ea
 | line2 | `#2b333b` | `#d9d7d1` | `--input` |
 | text 1 | `#e6e9ec` | `#17191c` | `--foreground` |
 | text 2 | `#a3acb5` | `#555b62` | `--muted-foreground` |
-| text 3 | `#828c96` | `#636970` | new: `--subtle-foreground` |
+| text 3 | `#828c96` | `#636970` | `--subtle-foreground` |
 | link | `#4d97de` | `#2568ad` | `--link` |
 | error | `#e5534b` | `#c93a32` | `--destructive` |
 

@@ -5,8 +5,8 @@ import type { Dictionary } from "./dictionary.en.ts";
 
 export const zhCN = {
   meta: {
-    title: "Estela — 本地代理会话检查器",
-    description: "本地代理日志查看器：请求时间线、事件列表、单次请求上下文重建、目录价费用与会话对比。"
+    title: "Estela — 编码代理的本地会话检查器",
+    description: "检查本机编码代理会话日志：查看当次请求上下文、压缩移除的消息、Token 用量、目录价费用与会话对比。"
   },
   nav: {
     label: "主导航",
@@ -22,43 +22,51 @@ export const zhCN = {
     themeToLight: "切换到浅色主题"
   },
   hero: {
-    eyebrow: "本地会话检查器",
-    titleLead: "每次请求的模型所见，",
-    titleTail: "从本机日志重建。",
-    lead: "覆盖 18 种代理的请求时间线、事件列表、Token 用量、目录价费用与单次请求上下文重建。",
+    title: "Estela",
+    subtitle: "编码代理的本地会话检查器",
+    lead: "代理漏掉一条指令时，打开本机会话日志，选中当次请求，查看哪些消息仍在上下文中、哪些已被压缩移除。",
     copy: "复制命令",
+    copyCommandLabel: "复制命令：",
     copied: "已复制",
-    copyFailed: "复制失败，请手动复制。",
-    demo: "在线演示",
-    source: "GitHub",
-    facts: ["Node.js 24+", "仅绑定 localhost", "只读日志", "GPL-3.0-only"],
+    copyFailed: "请选中命令后手动复制。",
+    demo: "预览示例报告",
+    source: "在 GitHub 查看源码",
+    facts: ["需要 Node.js 24 或更高版本", "默认只监听 localhost，不发送遥测数据。", "只读会话日志"],
     scene: {
-      label: "会话时间线：每个请求一根按输入 Token 缩放的柱形，虚线标出上下文压缩边界，两条子代理泳道从主泳道分出。",
+      label:
+        "示例会话时间线：每个请求一根按输入 Token 缩放的柱形，第 22 与第 23 次请求之间以虚线标出上下文压缩边界，两条子代理泳道从主泳道分出。",
       sample: "示例会话",
-      context: "单次请求输入 Token",
+      context: "每次请求的输入 Token 数",
       compaction: "上下文压缩",
       lane: "子代理泳道",
-      selected: "模型所见"
+      selected: "当前选中",
+      mainLane: "主代理",
+      subagentLane: "子代理",
+      previousMilestone: "上一个关键节点",
+      nextMilestone: "下一个关键节点",
+      playTimeline: "播放时间线",
+      pauseTimeline: "暂停时间线",
+      milestonesLabel: "时间线关键节点",
+      milestoneLabels: ["起始请求", "子代理 1", "压缩前峰值", "压缩后请求", "子代理 2", "后续增长"]
     }
   },
   answers: {
-    eyebrow: "核心能力",
-    title: "围绕规范事件序列的八个视图",
+    title: "这次会话里发生了什么？",
     items: [
       {
         id: "saw",
         title: "上下文重建",
-        body: "任意请求的系统提示词、工具定义、可见消息与被压缩隐藏的事件。日志未记录的槽位保持不可用，不做估算。"
+        body: "选中一次请求，查看当时上下文里的消息。日志没有记录的内容会标为「不可用」。"
       },
       {
         id: "search",
         title: "会话浏览器与检索",
-        body: "按最近活动排序的本机会话列表，支持按代理、项目与标记筛选，以及跨标题、提示词、回复、推理与工具结果的全文搜索。"
+        body: "查找以前的会话。可以搜索标题、提示词，以及已索引的回复、推理和工具结果片段。"
       },
       {
         id: "find",
         title: "会话内查找",
-        body: "按 / 搜索已加载轮次与子代理，时间线同步标出命中位置；离线报告与 dsh 插件同样可用。"
+        body: "在当前会话中查找文字。按 / 搜索已加载的事件，跳到匹配位置。"
       },
       {
         id: "compaction",
@@ -68,7 +76,7 @@ export const zhCN = {
       {
         id: "tokens",
         title: "Token 时间线与目录价费用",
-        body: "按请求绘制输入 Token 柱形与提示词、失败、压缩标记，结合 LiteLLM 价格快照展示目录价费用与缓存占比；未计价请求单独标注，不记作 $0。"
+        body: "按请求绘制输入 Token 柱形与提示词、失败、压缩标记，结合带版本的 LiteLLM 价格快照展示目录价费用与缓存占比；未计价请求单独标注，不记作 $0。"
       },
       {
         id: "bottlenecks",
@@ -93,6 +101,8 @@ export const zhCN = {
       messages: "可见消息",
       removed: "压缩隐藏",
       unavailable: "不可用",
+      sawRecorded: "已记录槽位",
+      sawAll: "显示不可用",
       toolCount: "24 个工具",
       eventCount: "18 条事件",
       hiddenCount: "34 条事件",
@@ -103,90 +113,107 @@ export const zhCN = {
       subagent: "子代理",
       searchQuery: "分页大小",
       searchHits: ["把分页大小改为 50", "从请求中读取分页大小"],
+      searchHighlight: "高亮匹配",
+      searchTop: "定位首条",
       openEvent: "打开事件",
-      findProgress: "3 / 42",
+      findProgress: ["第 1 处，共 3 处", "第 2 处，共 3 处", "第 3 处，共 3 处"],
+      findNext: "下一处",
+      compactionBefore: "压缩前",
+      compactionAfter: "压缩后",
+      tokensPeak: "峰值",
+      tokensPost: "压缩后",
       toolCalls: "工具调用",
       calls: "调用",
       failedCalls: "失败",
       totalTime: "总时长",
       toolRows: [
-        { tool: "Bash", calls: "11", failed: "2", time: "24.8 秒" },
-        { tool: "Read", calls: "10", failed: "0", time: "2 秒" },
-        { tool: "Edit", calls: "9", failed: "1", time: "900 毫秒" }
+        { tool: "Bash", calls: "11", failed: "2", failedCount: 2, time: "24.8 秒" },
+        { tool: "Read", calls: "10", failed: "0", failedCount: 0, time: "2 秒" },
+        { tool: "Edit", calls: "9", failed: "1", failedCount: 1, time: "900 毫秒" }
       ],
       metric: "指标",
       change: "变化",
+      compareSnapshot: "LiteLLM 2026-11-23-e6573ba",
+      compareForward: "A → B",
+      compareReverse: "B → A",
       compareRows: [
-        { metric: "目录价费用", a: "$0.35", b: "$0.22", change: "−$0.13" },
-        { metric: "输出 Token", a: "6,192", b: "3,619", change: "−2,573" },
-        { metric: "输入 Token", a: "911,563", b: "609,723", change: "−301,840" }
-      ]
+        { metric: "目录价费用", a: "$0.35", b: "$0.22", change: "−$0.13", reverseChange: "+$0.13" },
+        { metric: "输出 Token", a: "6,192", b: "3,619", change: "−2,573", reverseChange: "+2,573" },
+        { metric: "输入 Token", a: "911,563", b: "609,723", change: "−301,840", reverseChange: "+301,840" }
+      ],
+      lanesTrace: "追踪分支",
+      lanesAll: "全部泳道"
     }
   },
   showcase: {
-    eyebrow: "演示视频",
-    title: "32 秒工作区演示",
-    lead: "基于示例会话展示会话检索、压缩边界、模型所见、目录价费用、工具瓶颈与会话对比。",
-    label: "Estela 演示视频：会话检索、压缩边界、模型所见、目录价费用、工具瓶颈与会话对比",
-    meta: "1920 × 1080 · 60 fps · 含音频 · 英文深色界面演示"
+    title: "观看会话检查演示（32 秒）",
+    lead: "了解如何检查上下文、压缩边界、Token 用量、工具瓶颈与会话对比。",
+    label: "Estela 演示视频：上下文检查、压缩边界、Token 用量、工具瓶颈与会话对比",
+    meta: "从一次请求开始，查看请求上下文、压缩前后的变化，并比较两次会话。"
   },
   demo: {
-    eyebrow: "在线演示",
-    title: "静态报告预览",
-    lead: "由内置示例会话生成的单文件脱敏 index.html，无需服务端即可离线打开。",
-    open: "新标签页打开",
-    frame: "内置示例会话的 Estela 报告",
-    small: "桌面端工作区预览。请在更宽的屏幕上查看或在新标签页打开。"
+    title: "查看示例会话",
+    lead: "选中一次请求，查看当时的上下文。这份脱敏 HTML 报告也可以离线打开。",
+    open: "在新标签页打开示例报告",
+    frame: "Estela 示例会话的交互式报告",
+    small: "在新标签页打开报告，即可查看请求详情。",
+    outputLabel: "输出"
   },
   commands: {
-    eyebrow: "命令行",
-    title: "常用命令",
+    title: "在本机运行 Estela",
     lead: "在 localhost:7392 启动本地服务并自动索引会话，同时提供终端选择、静态报告导出与 stdio MCP。",
+    pathHint: "将 path/to/session.jsonl 替换为你的日志路径。",
     rows: [
       { command: "npx @rivus/estela", what: "打开本地会话浏览器。" },
-      { command: "npx @rivus/estela <path>", what: "打开指定路径的会话工作区。" },
+      { command: "npx @rivus/estela path/to/session.jsonl", what: "打开指定路径的会话日志。" },
       { command: "npx @rivus/estela --pick", what: "打开终端会话选择器。" },
-      { command: "npx @rivus/estela build <path>", what: "生成单文件脱敏 index.html 报告。" },
+      {
+        command: "npx @rivus/estela build path/to/session.jsonl",
+        what: "生成单文件脱敏 index.html 报告。"
+      },
       { command: "npx @rivus/estela mcp", what: "启动提供十个只读工具的 stdio MCP 服务。" }
     ]
   },
   elsewhere: {
-    eyebrow: "集成与导出",
-    title: "导出格式、MCP 与插件",
+    title: "在其他工具中使用会话数据",
     items: [
       {
+        id: "atif",
         name: "ATIF v1.8",
-        command: "npx @rivus/estela export-atif <path>",
+        commands: ["npx @rivus/estela export-atif path/to/session.jsonl"],
         body: "面向 Harbor 评测的 trajectory JSON，保留每步对应的规范事件 ID 与可选目录价费用。"
       },
       {
+        id: "otlp",
         name: "OTLP/JSON",
-        command: "npx @rivus/estela export-otlp <path>",
-        body: "携带 OpenTelemetry GenAI 属性的 ExportTraceServiceRequest，适配 Langfuse、LangSmith 与 Phoenix。"
+        commands: ["npx @rivus/estela export-otlp path/to/session.jsonl"],
+        body: "将 OpenTelemetry 追踪保存为 JSON 文件。导出指南介绍如何发送到你的后端。"
       },
       {
+        id: "mcp",
         name: "MCP",
-        command: "npx @rivus/estela mcp",
+        linkLabel: "查看 MCP 配置指南",
+        linkSplat: "guide/mcp",
         body: "通过 stdio 提供十个只读工具，供代理检索历史会话、读取事件与费用并对比请求上下文。"
       },
       {
+        id: "dsh",
         name: "dsh 插件",
-        command: "dsh plugin add @rivus/dsh-estela",
-        body: "嵌入 DeepSeek Harness 网页端，在 Chat 与 Trajectory 旁直接打开当前会话工作区。"
+        commands: ["dsh plugin --profile web add @rivus/dsh-estela", "dsh web"],
+        body: "在 DeepSeek Harness 网页端检查当前会话。"
       }
     ]
   },
   agents: {
-    eyebrow: "支持的代理",
-    title: "十八种代理，直接读取原生日志路径",
-    lead: "各代理的主目录覆盖环境变量均生效。目录不存在时显示 0 个会话与检查路径；无法解析的文件报告路径、行号与原因。",
-    grok: "Grok Build 与 Cline CLI 按轮次记录用量，DimCode 按结算记录用量；其余代理按请求记录。"
+    title: "支持的编码代理（18 种）",
+    lead: "各代理的主目录覆盖环境变量均生效。目录不存在时显示 0 个会话与检查路径；读取失败时显示可用诊断信息。",
+    matrixLink: "默认路径与记录限制",
+    grok: "Grok Build 与 Cline CLI 按轮次记录用量，Cline CLI 只提供输入 Token 数。DimCode 的一次结算可能包含多次调用；其余代理按模型调用记录。"
   },
   privacy: {
-    eyebrow: "隐私",
-    title: "本地处理与明确边界",
+    title: "哪些数据保存在本机？",
     items: [
-      { title: "仅限本地", body: "解析与渲染全部在本机完成。开发服务默认绑定 localhost，不发送任何遥测数据。" },
+      { title: "默认仅限本地", body: "本地服务默认只监听 localhost。Estela 不发送遥测数据。" },
       { title: "只读访问", body: "从不修改会话日志文件。浏览器 URL 仅携带不透明会话 ID，不暴露文件系统路径。" },
       {
         title: "规则脱敏",
@@ -197,35 +224,49 @@ export const zhCN = {
         body: "无论 ESTELA_REDACT 取值如何，静态报告始终脱敏。分享前仍需检查提示词与文件片段。"
       },
       {
-        title: "可清除索引",
-        body: "仅当前用户可读写的本地索引（权限 0600）按原样缓存标题、路径、指标与提示词，并为每个会话缓存最多 32 KiB 脱敏正文。可用 --no-content-index 或 --no-index 跳过。"
+        title: "本地索引控制",
+        body: "仅当前用户可读写的索引（POSIX 权限 0600）按原样保存标题、路径和提示词。--no-content-index 跳过回复、推理和工具结果的索引，标题和提示词仍会保存。--no-index 停止读写索引。要清除已有索引，请先退出 Estela，再删除其缓存目录。"
       }
     ]
   },
   docs: {
-    eyebrow: "文档",
     title: "指南与参考",
     links: [
-      { id: "readme", label: "README", body: "概览、常用命令与支持代理。" },
-      { id: "guide", label: "用户指南", body: "概念、工作区、导出、MCP、dsh 插件、隐私与排障。" },
-      { id: "reference", label: "参考文档", body: "公共接口、MCP 工具与导出格式。" },
-      { id: "architecture", label: "架构", body: "包分层、通信协议与运行时约束。" },
-      { id: "design", label: "视觉设计", body: "界面、设计令牌与视觉编码规则。" },
-      { id: "contributing", label: "贡献指南", body: "开发工作流、校验门禁与发布规则。" }
-    ]
+      { id: "getting-started", splat: "guide/getting-started", label: "快速上手", body: "打开你的第一个本地会话。" },
+      {
+        id: "public-interface",
+        splat: "reference/public-interface",
+        label: "命令行参考",
+        body: "查询命令、选项和退出码。"
+      },
+      {
+        id: "mcp-tools",
+        splat: "reference/mcp-tools",
+        label: "MCP 工具",
+        body: "查询工具参数和返回字段。"
+      },
+      {
+        id: "export-formats",
+        splat: "reference/export-formats",
+        label: "导出格式",
+        body: "查看会话数据如何映射到 ATIF 和 OpenTelemetry。"
+      }
+    ],
+    contributingLabel: "在 GitHub 查看贡献指南（英文）"
   },
   docsSidebar: {
     guide: "用户指南",
     reference: "参考文档",
-    design: "视觉设计",
-    fallbackNotice: "此页尚无中文译本，以下为英文原文。",
-    loadErrorNotice: "此页中文版本未能加载。",
-    retry: "重试"
+    fallbackNotice: "本页目前提供英文版。",
+    loadErrorEn: "未能加载英文版。",
+    loadErrorZh: "未能加载中文版。",
+    retryEn: "重试加载英文版",
+    retryZh: "重试加载中文版"
   },
   footer: {
-    wake: "Estela（西班牙语：航迹）——以只读方式检查代理留下的会话日志。",
+    wake: "Estela 在西班牙语中指船驶过水面留下的航迹。",
     license: "GPL-3.0-only",
-    changelog: "更新日志",
-    security: "安全"
+    changelog: "版本记录",
+    security: "安全政策"
   }
 } satisfies Dictionary;

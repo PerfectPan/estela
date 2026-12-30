@@ -8,7 +8,7 @@ One conversation with an agent, as the agent saved it: a JSONL file, a folder of
 
 ## Event
 
-One thing the log records, in order. Every event can show the log record it came from (the Raw tab). The kinds:
+One thing the log records, in order. In the local viewer, every event can show the log record it came from (the Raw tab). A report lists every event. If its full record wasn't included (reports pack full details up to the first 2,000 events or 20 MB), open the original session locally and select Raw. The kinds:
 
 | Kind | Shown as | What it is |
 |---|---|---|
@@ -16,7 +16,7 @@ One thing the log records, in order. Every event can show the log record it came
 | `assistant` | REPLY | Text the model wrote |
 | `reasoning` | REASONING | The model's recorded reasoning text |
 | `tool_call`, `tool_result` | TOOL | A tool the model called, and what came back; a failed result is marked |
-| `request` | REQUEST | One model request with its recorded usage (below) |
+| `request` | REQUEST | Recorded usage for a model call, turn, or settlement (below) |
 | `system` | SYSTEM | Agent bookkeeping: prompt snapshots, turn durations, instructions |
 | `hook` | HOOK | A hook the agent ran |
 | `compaction` | COMPACTED | A compaction (below) |
@@ -26,7 +26,7 @@ A log line that is not valid JSON is skipped and counted; it does not stop the s
 
 ## Request
 
-One call to the model, with what the log recorded about it: the model, input tokens (cache reads and writes included), output tokens, cache-read and cache-write tokens, the finish reason, and the duration. A field the log does not record is missing, not zero. Most agents record one request per model call; Grok Build records usage once per turn, so each Grok Build request covers a whole turn (see [Supported agents](supported-agents.md#known-limits)).
+Usage recorded for a model call, turn, or settlement: the model, input tokens (cache reads and writes included), output tokens, cache-read and cache-write tokens, the finish reason, and the duration. A field the log does not record is missing, not zero. Most agents report usage per model call. Grok Build and Cline CLI report it per turn; Cline CLI provides input tokens only. A DimCode settlement can cover several calls (see [Supported agents](supported-agents.md#known-limits)).
 
 ## Turn
 
