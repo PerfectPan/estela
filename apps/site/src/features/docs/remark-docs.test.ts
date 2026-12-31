@@ -138,10 +138,21 @@ describe("remarkDocsPre", () => {
     if (second?.type !== "mdxJsxFlowElement") {
       throw new Error("expected second CodeBlockTabs node");
     }
+    const triggerList = second.children[0];
+    if (triggerList?.type !== "mdxJsxFlowElement") {
+      throw new Error("expected CodeBlockTabsList node");
+    }
+    expect(triggerList.children).toEqual(
+      ["npm", "pnpm", "bun"].map((pm) => ({
+        type: "mdxJsxFlowElement",
+        name: "CodeBlockTabsTrigger",
+        attributes: [{ type: "mdxJsxAttribute", name: "value", value: pm }],
+        children: [{ type: "text", value: pm }]
+      }))
+    );
     expect(second.children.slice(1).map((tab) => (tab.type === "mdxJsxFlowElement" ? tab.children[0] : null))).toEqual([
       { type: "code", lang: "sh", value: "npm install -g @rivus/estela\nestela" },
       { type: "code", lang: "sh", value: "pnpm add -g @rivus/estela\nestela" },
-      { type: "code", lang: "sh", value: "yarn global add @rivus/estela\nestela" },
       { type: "code", lang: "sh", value: "bun add -g @rivus/estela\nestela" }
     ]);
   });

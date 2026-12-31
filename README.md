@@ -9,7 +9,7 @@
 <h1 align="center">Estela</h1>
 
 <p align="center">
-  <strong>Inspect coding-agent sessions from local logs, including recorded context, token usage, and list-price cost where available.</strong>
+  <strong>Inspect agent sessions from local logs, including recorded context, token usage, and list-price cost where available.</strong>
 </p>
 
 <p align="center">
@@ -30,7 +30,7 @@
 npx @rivus/estela
 ```
 
-Also works with `pnpm dlx @rivus/estela`, `yarn dlx @rivus/estela`, or `bunx @rivus/estela`.
+Also works with `pnpm dlx @rivus/estela`, `yarn dlx @rivus/estela` (Yarn 2+), or `bunx @rivus/estela`.
 
 Needs Node.js 24 or later, on macOS, Linux, or Windows. It lists the sessions of the agents on this machine and opens them in your browser. Nothing leaves your machine.
 

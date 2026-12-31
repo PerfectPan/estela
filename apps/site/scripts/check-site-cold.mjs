@@ -27,6 +27,63 @@ async function withIsolated(ctx, prefix, lang, run, disableCache = false) {
 const reduceMotion = (cdp) =>
   cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
 
+async function checkZhSidebarNoBlank(run, withDelay, base) {
+  const sequence = [
+    ["docs/guide/supported-agents/", "支持的代理"],
+    ["docs/guide/workspace/", "工作区"],
+    ["docs/guide/getting-started/", "入门"],
+    ["docs/guide/troubleshooting/", "故障排查"]
+  ];
+  await withDelay(150, 150, () =>
+    run(
+      "zh-sidebar-no-blank",
+      "zh-CN",
+      async (p) => {
+        await p.nav("docs/guide/mcp/");
+        await p.h1("MCP 工具", "zh sidebar initial mcp", { ready: true });
+        await p.ev(`(() => {
+          const initial = document.getElementById('nd-page');
+          const baseLeft = initial ? initial.getBoundingClientRect().left : null;
+          window.__navProbe = { baseLeft, blankCount: 0, maxShift: 0, stopped: false };
+          const sample = () => {
+            const el = document.getElementById('nd-page');
+            if (!el) {
+              window.__navProbe.blankCount += 1;
+              return;
+            }
+            if (baseLeft !== null) {
+              const shift = Math.abs(el.getBoundingClientRect().left - baseLeft);
+              if (shift > window.__navProbe.maxShift) {
+                window.__navProbe.maxShift = shift;
+              }
+            }
+          };
+          const obs = new MutationObserver(sample);
+          obs.observe(document.body, { subtree: true, childList: true });
+          const tick = () => {
+            if (window.__navProbe.stopped) {
+              obs.disconnect();
+              return;
+            }
+            sample();
+            requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        })()`);
+        for (const [rel, heading] of sequence) {
+          await p.click(`#nd-sidebar a[href="${base}${rel}"]`);
+          await p.h1(heading, `zh sidebar -> ${rel}`, { path: `${base}${rel}`, timeoutMs: 5_000 });
+          await sleep(120);
+        }
+        const probe = await p.ev(`(() => { window.__navProbe.stopped = true; return window.__navProbe; })()`);
+        assert(probe.blankCount === 0, `zh sidebar navigation dropped #nd-page (${probe.blankCount} sample(s))`);
+        assert(probe.maxShift <= 1, `zh sidebar navigation shifted #nd-page horizontally by ${probe.maxShift}px`);
+      },
+      true
+    )
+  );
+}
+
 export async function runColdChecks(ctx) {
   const { base, setJsDelayMs } = ctx;
   const run = (prefix, lang, fn, noCache = false) => withIsolated(ctx, prefix, lang, fn, noCache);
@@ -177,7 +234,10 @@ export async function runColdChecks(ctx) {
     )
   );
 
-  // 8. Repeated isolated cold loads settle cleanly on the active locale.
+  // 8. Chinese sidebar clicks never flash blank or shift horizontally under JS latency.
+  await checkZhSidebarNoBlank(run, withDelay, base);
+
+  // 9. Repeated isolated cold loads settle cleanly on the active locale.
   const runs = [
     ...Array.from({ length: 10 }, () => ["zh-CN", "docs/guide/getting-started/", "入门"]),
     ...Array.from({ length: 10 }, () => ["en", "docs/guide/privacy/", "Privacy and redaction"])

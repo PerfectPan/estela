@@ -1,5 +1,25 @@
 import { describe, expect, it } from "vite-plus/test";
-import { resolveCrossLocaleId } from "./use-hash-scroll.ts";
+import { canCommitHashScroll, resolveCrossLocaleId } from "./use-hash-scroll.ts";
+
+describe("canCommitHashScroll", () => {
+  const base = {
+    scrolledEntryKey: null,
+    entryKey: "k1",
+    path: "guide/concepts.zh-CN.md",
+    targetPath: "guide/concepts.zh-CN.md",
+    committedLang: "zh-CN" as const,
+    readerLang: "zh-CN" as const,
+    docsPending: false
+  };
+
+  it("allows committing only when the target page, locale, and pending state match", () => {
+    expect(canCommitHashScroll(base)).toBe(true);
+    expect(canCommitHashScroll({ ...base, path: "guide/privacy.zh-CN.md" })).toBe(false);
+    expect(canCommitHashScroll({ ...base, scrolledEntryKey: "k1" })).toBe(false);
+    expect(canCommitHashScroll({ ...base, committedLang: "en" })).toBe(false);
+    expect(canCommitHashScroll({ ...base, docsPending: true })).toBe(false);
+  });
+});
 
 describe("resolveCrossLocaleId", () => {
   it("maps a decoded sibling heading id to the matching index in currentToc", () => {

@@ -46,8 +46,8 @@ const DOC_DESCRIPTIONS = new Map<string, Record<Locale, string>>([
   [
     "guide/mcp",
     {
-      en: "Configure the stdio MCP server and grant coding agents read-only access to past session logs.",
-      "zh-CN": "配置 stdio MCP 服务器，让编码代理以只读方式查询历史会话日志。"
+      en: "Configure the stdio MCP server and grant agents read-only access to past session logs.",
+      "zh-CN": "配置 stdio MCP 服务器，让代理以只读方式查询历史会话日志。"
     }
   ],
   [

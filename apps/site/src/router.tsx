@@ -7,7 +7,8 @@ export const getRouter = () =>
     routeTree,
     basepath: normalizeBasePath(import.meta.env.BASE_URL),
     trailingSlash: "always",
-    scrollRestoration: true
+    scrollRestoration: true,
+    scrollRestorationBehavior: "instant"
   });
 
 declare module "@tanstack/react-router" {

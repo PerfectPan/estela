@@ -3,9 +3,9 @@
 
 export const en = {
   meta: {
-    title: "Estela — Local session inspector for coding agents",
+    title: "Estela — Local session inspector for agents",
     description:
-      "Inspect local coding-agent session logs: see which messages were in context, what compaction removed, token usage, list cost, and session comparisons."
+      "Inspect local agent session logs: see which messages were in context, what compaction removed, token usage, list cost, and session comparisons."
   },
   nav: {
     label: "Primary",
@@ -22,7 +22,7 @@ export const en = {
   },
   hero: {
     title: "Estela",
-    subtitle: "Local session inspector for coding agents",
+    subtitle: "Local session inspector for agents",
     lead: "When an agent misses an instruction, open its local session log and select the request. See which messages were still in context and which ones compaction removed.",
     copy: "Copy command",
     copyCommandLabel: "Copy command:",
@@ -210,7 +210,7 @@ export const en = {
     ]
   },
   agents: {
-    title: "Supported coding agents (18)",
+    title: "Supported agents (18)",
     lead: "Each agent’s home directory override applies. Missing directories show 0 sessions and the checked path; failed reads show the available diagnostic.",
     matrixLink: "Default paths and recording limits",
     grok: "Grok Build and Cline CLI record usage per turn; Cline CLI provides input tokens only. DimCode records usage per settlement. Other agents record usage per model call."
@@ -276,8 +276,10 @@ export const en = {
     fallbackNotice: "This page is available in English.",
     loadErrorEn: "Couldn't load English.",
     loadErrorZh: "Couldn't load Chinese.",
+    loadErrorPage: "Couldn't load this page.",
     retryEn: "Retry English",
-    retryZh: "Retry Chinese"
+    retryZh: "Retry Chinese",
+    retryPage: "Retry"
   },
   footer: {
     wake: "Estela is Spanish for the wake a ship leaves behind.",

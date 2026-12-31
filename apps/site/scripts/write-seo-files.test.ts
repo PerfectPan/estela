@@ -36,7 +36,7 @@ function createFixtureDist() {
     mkdirSync(path.dirname(file), { recursive: true });
     writeFileSync(file, `<html><head><title>${title}</title><meta name="description" content="${desc}"></head></html>`);
   };
-  writePage("index.html", "Estela — Local session inspector", "Inspect local coding-agent session logs.");
+  writePage("index.html", "Estela — Local session inspector", "Inspect local agent session logs.");
   writePage("docs/index.html", "User guide · Estela", "Redirect shell.");
   writePage("demo/index.html", "Demo", "Sample report.");
   for (const [rel, title, desc] of CANONICAL_DOCS) {

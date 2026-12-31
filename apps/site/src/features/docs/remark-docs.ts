@@ -3,7 +3,7 @@ import { generateCodeBlockTabs } from "fumadocs-core/mdx-plugins/codeblock-utils
 import type { Code, Image, Parents, Root } from "mdast";
 import type { MdxJsxFlowElement } from "mdast-util-mdx-jsx";
 import { visit } from "unist-util-visit";
-import { PACKAGE_MANAGERS, PM_STORAGE_KEY, rewritePmBlock } from "../../lib/pm-command.ts";
+import { GLOBAL_PACKAGE_MANAGERS, PACKAGE_MANAGERS, PM_STORAGE_KEY, rewritePmBlock } from "../../lib/pm-command.ts";
 
 const REPOSITORY_BLOB = "https://github.com/PerfectPan/estela/blob/main";
 // Keep paired with `docs.docs.files` in `source.ts`.
@@ -114,12 +114,14 @@ function replaceHtmlOrCode(parent: Parents, index: number, node: MdxJsxFlowEleme
 }
 
 function makePmTabs(code: string, meta?: string | null): MdxJsxFlowElement {
+  const isGlobalInstall = code.split("\n").some((line) => line.trim().startsWith("npm install -g "));
+  const managers = isGlobalInstall ? GLOBAL_PACKAGE_MANAGERS : PACKAGE_MANAGERS;
   return generateCodeBlockTabs({
     defaultValue: "npm",
     persist: { id: PM_STORAGE_KEY },
     attributes: [{ type: "mdxJsxAttribute", name: "data-pm-tabs", value: "" }],
-    triggers: PACKAGE_MANAGERS.map((pm) => ({ value: pm, children: [{ type: "text", value: pm }] })),
-    tabs: PACKAGE_MANAGERS.map((pm) => {
+    triggers: managers.map((pm) => ({ value: pm, children: [{ type: "text", value: pm }] })),
+    tabs: managers.map((pm) => {
       const block: Code = { type: "code", lang: "sh", value: rewritePmBlock(code, pm) };
       if (meta) {
         block.meta = meta;

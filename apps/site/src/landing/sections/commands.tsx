@@ -35,7 +35,7 @@ export function Commands({ t, headingId }: SectionProps) {
               return (
                 <div key={r.command} className="px-4 py-3.5 md:px-5 md:py-4">
                   <div className="flex items-center gap-2">
-                    <dt className="min-w-0 flex-1 overflow-x-auto font-mono text-[13px] whitespace-nowrap text-foreground">
+                    <dt className="no-scrollbar min-w-0 flex-1 overflow-x-auto font-mono text-[13px] whitespace-nowrap text-foreground">
                       <span className="mr-2 text-subtle select-none" aria-hidden="true">
                         $
                       </span>

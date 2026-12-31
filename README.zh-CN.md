@@ -1,4 +1,4 @@
-<!-- source-blob: 9a3323350f2d723ca434dc0dffcf6190cae2aeab -->
+<!-- source-blob: 029bf0bf7ee333a919d8847e5e2364292b619fa0 -->
 
 <p align="center">
   <a href="README.md">English</a> · <strong>简体中文</strong>
@@ -11,7 +11,7 @@
 <h1 align="center">Estela</h1>
 
 <p align="center">
-  <strong>从本机日志检查编码代理会话，查看已记录的上下文、Token 用量，以及可按目录价计算的费用。</strong>
+  <strong>从本机日志检查代理会话，查看已记录的上下文、Token 用量，以及可按目录价计算的费用。</strong>
 </p>
 
 <p align="center">
@@ -32,7 +32,7 @@
 npx @rivus/estela
 ```
 
-也可使用 `pnpm dlx @rivus/estela`、`yarn dlx @rivus/estela` 或 `bunx @rivus/estela`。
+也可使用 `pnpm dlx @rivus/estela`、`yarn dlx @rivus/estela`（Yarn 2+）或 `bunx @rivus/estela`。
 
 需要 Node.js 24 或更高版本，支持 macOS、Linux 和 Windows。它列出本机代理的会话，并在浏览器中打开。任何数据都不会离开本机。
 

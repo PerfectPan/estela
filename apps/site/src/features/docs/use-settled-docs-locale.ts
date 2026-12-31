@@ -2,16 +2,33 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Locale } from "@/i18n/locale.ts";
 import { isDocLoaded, loadDoc } from "./doc-loader.ts";
 
-type Settled = { readonly splatKey: string; readonly lang: Locale };
-type ResolveArgs = { settled: Settled; splatKey: string; lang: Locale; targetLoaded: boolean };
+export type SettledDocsTarget = {
+  readonly splatKey: string;
+  readonly lang: Locale;
+  readonly path: string;
+};
+
+type ResolveArgs = {
+  settled: SettledDocsTarget;
+  target: SettledDocsTarget;
+  targetLoaded: boolean;
+  settledLoaded: boolean;
+};
 
 /** @internal */
-export const resolveActiveLocale = ({ settled, splatKey, lang, targetLoaded }: ResolveArgs): Locale =>
-  settled.splatKey !== splatKey || settled.lang === lang || targetLoaded ? lang : settled.lang;
+export const resolveActiveDocsTarget = ({
+  settled,
+  target,
+  targetLoaded,
+  settledLoaded
+}: ResolveArgs): SettledDocsTarget =>
+  (settled.splatKey === target.splatKey && settled.lang === target.lang) || targetLoaded || !settledLoaded
+    ? target
+    : settled;
 
 /** @internal */
-export const reconcileSettledState = (current: Settled, next: Settled): Settled =>
-  current.splatKey === next.splatKey && current.lang === next.lang ? current : next;
+export const reconcileSettledState = (current: SettledDocsTarget, next: SettledDocsTarget): SettledDocsTarget =>
+  current.splatKey === next.splatKey && current.lang === next.lang && current.path === next.path ? current : next;
 
 /** @internal */
 export const resolveLoadFailureAction = (
@@ -29,11 +46,17 @@ export function useSettledDocsLocale({
   lang: Locale;
   targetPath: string;
 }) {
-  const [settled, setSettled] = useState<Settled>({ splatKey, lang });
+  const [settled, setSettled] = useState<SettledDocsTarget>(() => ({ splatKey, lang, path: targetPath }));
   const [failedPath, setFailedPath] = useState<string | null>(null);
   const [retryCount, setRetryCount] = useState(0);
   const retryingRef = useRef(false);
-  const activeLang = resolveActiveLocale({ settled, splatKey, lang, targetLoaded: isDocLoaded(targetPath) });
+  const target: SettledDocsTarget = { splatKey, lang, path: targetPath };
+  const active = resolveActiveDocsTarget({
+    settled,
+    target,
+    targetLoaded: isDocLoaded(targetPath),
+    settledLoaded: isDocLoaded(settled.path)
+  });
 
   useEffect(() => {
     let cancelled = false;
@@ -42,7 +65,7 @@ export function useSettledDocsLocale({
         if (!cancelled) {
           retryingRef.current = false;
           setFailedPath(null);
-          setSettled((cur) => reconcileSettledState(cur, { splatKey, lang }));
+          setSettled((cur) => reconcileSettledState(cur, { splatKey, lang, path: targetPath }));
         }
       },
       (error: unknown) => {
@@ -67,5 +90,5 @@ export function useSettledDocsLocale({
     setFailedPath(null);
     setRetryCount((c) => c + 1);
   }, []);
-  return { activeLang, loadError: failedPath === targetPath, retry };
+  return { activePath: active.path, activeLang: active.lang, loadError: failedPath === targetPath, retry };
 }
