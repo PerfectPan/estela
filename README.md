@@ -41,10 +41,12 @@ _Estela_ is Spanish for a ship's wake: the trail left on the water. Agents leave
 
 ## Installation
 
-Requires Node.js 24 or later, on macOS, Linux, or Windows. Run directly without installing (`npx @rivus/estela`, `pnpm dlx @rivus/estela`, `yarn dlx @rivus/estela` on Yarn 2+, or `bunx @rivus/estela`), or install the `estela` command globally (`npm install -g @rivus/estela`, `pnpm add -g @rivus/estela`, or `bun add -g @rivus/estela`):
+Requires Node.js 24 or later on macOS, Linux, or Windows. Run directly without installing (see [Quick start](#quick-start)), or install the `estela` command globally:
 
 ```sh
 npm install -g @rivus/estela
+# or: pnpm add -g @rivus/estela
+# or: bun add -g @rivus/estela
 ```
 
 ### Build from source
@@ -61,6 +63,9 @@ node apps/cli/dist/bin.mjs
 
 ```sh
 npx @rivus/estela
+# or: pnpm dlx @rivus/estela
+# or: yarn dlx @rivus/estela   # Yarn 2+
+# or: bunx @rivus/estela
 ```
 
 Estela scans the session folders of the supported agents on this machine, starts a local server on `http://localhost:7392`, and opens the session browser in your default browser.
@@ -86,11 +91,9 @@ See [Getting started](docs/guide/getting-started.md), [Reports and exports](docs
 
 Each agent's home environment override is honored. What each agent's log records (system prompt, tool definitions, usage, subagents, compaction) differs; see [Supported agents](docs/guide/supported-agents.md) for default log locations and recorded fields.
 
-## Privacy
+### Privacy and redaction
 
-Estela reads session logs locally. The CLI dev server (`@rivus/estela`) binds `localhost`. Its cache in `~/.cache/rivus-estela/` stores titles, paths, numbers and up to 200 of your prompts per session **without redaction**. Searching across sessions in the session browser also caches up to 32 KiB of redacted replies, reasoning and tool results per session. Use `--no-content-index` to skip this additional cache or `--no-index` to skip both. Neither flag erases existing data. The DeepSeek Harness plugin (`@rivus/dsh-estela`) reads logs inside `dsh` without opening a port or creating this index.
-
-Redaction replaces home directories, known token shapes and the values of labelled credentials such as `PASSWORD=`. File contents and unrecognized secrets can remain in search excerpts and reports. Read a report before sharing it. See [Privacy and redaction](docs/guide/privacy.md) for the limits and how to delete the cache.
+Estela reads session logs locally without modifying them or sending telemetry; the CLI dev server (`@rivus/estela`) binds `localhost` by default and uses opaque session IDs instead of file paths in browser URLs. Its owner-only cache in `~/.cache/rivus-estela/` (`0600` on POSIX) stores titles, paths, counts, and up to 200 of your prompts per session **without redaction**, plus up to 32 KiB of redacted replies, reasoning, and tool results per session for cross-session search. Use `--no-content-index` to skip content excerpts or `--no-index` to skip reading and writing the cache; neither flag erases existing data, and the DeepSeek Harness plugin (`@rivus/dsh-estela`) reads logs inside `dsh` without opening a port or creating this index. Redaction (always applied to reports regardless of `ESTELA_REDACT`) replaces home directories (`~`), known API key/token formats, private-key blocks, and labelled credential values such as `PASSWORD=`; file contents and unrecognized secrets can remain in search excerpts and reports, so read a report before sharing it. See [Privacy and redaction](docs/guide/privacy.md) for redaction and cache limits and how to remove the cache.
 
 ## Documentation
 

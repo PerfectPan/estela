@@ -1,4 +1,4 @@
-<!-- source-blob: fd596b4db9c1cabb387edd8adfe33de5ee787ea7 -->
+<!-- source-blob: 4e4b499c7ead6f971b538d56760bd3bda5d1ee58 -->
 
 <p align="center">
   <a href="README.md">English</a> · <strong>简体中文</strong>
@@ -43,10 +43,12 @@ _Estela_ 在西班牙语中指船驶过水面留下的航迹。代理运行后�
 
 ## 安装
 
-需要 Node.js 24 或更高版本，支持 macOS、Linux 和 Windows。无需安装即可直接运行（`npx @rivus/estela`、`pnpm dlx @rivus/estela`、Yarn 2+ 的 `yarn dlx @rivus/estela` 或 `bunx @rivus/estela`），也可全局安装 `estela` 命令（`npm install -g @rivus/estela`、`pnpm add -g @rivus/estela` 或 `bun add -g @rivus/estela`）：
+需要 Node.js 24 或更高版本，支持 macOS、Linux 和 Windows。无需安装即可直接运行（见[快速开始](#快速开始)），也可全局安装 `estela` 命令：
 
 ```sh
 npm install -g @rivus/estela
+# or: pnpm add -g @rivus/estela
+# or: bun add -g @rivus/estela
 ```
 
 ### 从源码构建
@@ -63,6 +65,9 @@ node apps/cli/dist/bin.mjs
 
 ```sh
 npx @rivus/estela
+# or: pnpm dlx @rivus/estela
+# or: yarn dlx @rivus/estela   # Yarn 2+
+# or: bunx @rivus/estela
 ```
 
 Estela 会扫描本机受支持代理的会话目录，在 `http://localhost:7392` 启动本地服务，并在默认浏览器中打开会话浏览器。
@@ -88,11 +93,9 @@ npx @rivus/estela mcp
 
 各代理的主目录环境变量覆盖都会生效。各代理日志记录的内容（系统提示词、工具定义、用量、子代理、上下文压缩）不同，默认日志路径与记录字段见[支持的代理](docs/guide/supported-agents.zh-CN.md)。
 
-## 隐私
+### 隐私与脱敏
 
-Estela 在本地读取会话日志。CLI 开发服务器（`@rivus/estela`）监听 `localhost`。`~/.cache/rivus-estela/` 中的缓存保存标题、路径、统计数字以及每个会话最多 200 条你输入的提示词，**这些内容不脱敏**。在会话浏览器中跨会话搜索还会缓存脱敏后的回复、推理和工具结果，每个会话最多 32 KiB。使用 `--no-content-index` 可跳过正文索引，使用 `--no-index` 可跳过全部索引。这两个选项都不会清除已有数据。DeepSeek Harness 插件（`@rivus/dsh-estela`）在 `dsh` 内部读取日志，不监听端口，也不创建这个索引。
-
-脱敏会替换主目录、已知格式的令牌以及 `PASSWORD=` 这类带名称凭据的值。搜索片段和报告中仍可能保留文件内容和未识别的密钥。分享报告前请先阅读。存储上限和清除缓存的方法见[隐私与脱敏](docs/guide/privacy.zh-CN.md)。
+Estela 在本地只读检查会话日志，不修改原文件也不发送遥测；CLI 开发服务器（`@rivus/estela`）默认监听 `localhost`，浏览器 URL 使用不透明会话 ID 而非文件路径。`~/.cache/rivus-estela/` 中的仅属主可读写缓存（POSIX 权限 `0600`）保存标题、路径、统计数字以及每个会话最多 200 条你输入的提示词（**不脱敏**），并在跨会话搜索时缓存每个会话最多 32 KiB 的脱敏回复、推理和工具结果。使用 `--no-content-index` 可跳过正文片段索引，使用 `--no-index` 可跳过读写缓存；两者都不会清除已有数据，DeepSeek Harness 插件（`@rivus/dsh-estela`）在 `dsh` 内部读取日志，不监听端口也不创建该索引。脱敏（无论 `ESTELA_REDACT` 如何设置，报告始终执行脱敏）会将主目录替换为 `~`，并替换已知 API 密钥/令牌格式、私钥块以及 `PASSWORD=` 等带名称凭据的值；搜索片段和报告中仍可能保留文件内容和未识别的密钥，分享报告前请先检查。脱敏边界、存储上限和删除缓存的方法见[隐私与脱敏](docs/guide/privacy.zh-CN.md)。
 
 ## 文档
 

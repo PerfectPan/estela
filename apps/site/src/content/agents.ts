@@ -1,4 +1,4 @@
-// Mirrors the README's "Supported agents" table and docs/guide/supported-agents.md overrides.
+// Mirrors docs/guide/supported-agents.md.
 // id | name | paths (comma-separated) | env overrides (comma-separated)
 const SPEC = `
 agy         | Antigravity CLI    | ~/.gemini/antigravity-cli/brain/<conversation-id>/.system_generated/logs/transcript_full.jsonl | ANTIGRAVITY_GEMINI_DIR
