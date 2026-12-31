@@ -16,17 +16,13 @@ export function DocsScreen({ splat }: { splat?: string }) {
   if (!targetPage) {
     throw notFound();
   }
-  const { activeLang, loadError, retry } = useSettledDocsLocale({
+  const { activePath, activeLang, loadError, retry } = useSettledDocsLocale({
     splatKey: slugs.join("/"),
     lang,
     targetPath: targetPage.path
   });
-  const page = source.getPage(slugs, activeLang);
-  if (!page) {
-    throw notFound();
-  }
   const sidebar = { className: "bg-fd-background border-e-fd-border/60", footer: <DocsSidebarFooter /> };
-  const fallback = activeLang === "zh-CN" && !page.path.endsWith(".zh-CN.md");
+  const fallback = activeLang === "zh-CN" && !activePath.endsWith(".zh-CN.md");
   return (
     // Tailwind needs DOCS_PENDING_CLASS spelled out here.
     <div data-docs="" className="in-[.estela-docs-pending]:invisible">
@@ -39,7 +35,8 @@ export function DocsScreen({ splat }: { splat?: string }) {
       >
         <Suspense>
           <DocsArticle
-            path={page.path}
+            path={activePath}
+            targetPath={targetPage.path}
             fallback={fallback}
             lang={activeLang}
             targetLang={lang}

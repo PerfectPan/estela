@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
-import { rewritePmBlock, rewritePmCommand } from "./pm-command.ts";
+import { GLOBAL_PACKAGE_MANAGERS, rewritePmBlock, rewritePmCommand } from "./pm-command.ts";
 
 describe("rewritePmCommand", () => {
-  it("rewrites npx and global npm installs for every supported package manager", () => {
+  it("rewrites npx and global npm installs for supported package managers", () => {
+    expect(GLOBAL_PACKAGE_MANAGERS).toEqual(["npm", "pnpm", "bun"]);
     expect(rewritePmCommand("npx @rivus/estela", "npm")).toBe("npx @rivus/estela");
     expect(rewritePmCommand("npx @rivus/estela", "pnpm")).toBe("pnpm dlx @rivus/estela");
     expect(rewritePmCommand("npx @rivus/estela", "yarn")).toBe("yarn dlx @rivus/estela");
@@ -13,7 +14,7 @@ describe("rewritePmCommand", () => {
     );
     expect(rewritePmCommand("npm install -g @rivus/estela", "npm")).toBe("npm install -g @rivus/estela");
     expect(rewritePmCommand("npm install -g @rivus/estela", "pnpm")).toBe("pnpm add -g @rivus/estela");
-    expect(rewritePmCommand("npm install -g @rivus/estela", "yarn")).toBe("yarn global add @rivus/estela");
+    expect(rewritePmCommand("npm install -g @rivus/estela", "yarn")).toBe("npm install -g @rivus/estela");
     expect(rewritePmCommand("npm install -g @rivus/estela", "bun")).toBe("bun add -g @rivus/estela");
   });
 

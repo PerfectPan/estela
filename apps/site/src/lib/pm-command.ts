@@ -1,6 +1,9 @@
 export const PACKAGE_MANAGERS = ["npm", "pnpm", "yarn", "bun"] as const;
 export type PackageManager = (typeof PACKAGE_MANAGERS)[number];
 
+export const GLOBAL_PACKAGE_MANAGERS = ["npm", "pnpm", "bun"] as const;
+type GlobalPackageManager = (typeof GLOBAL_PACKAGE_MANAGERS)[number];
+
 export const PM_STORAGE_KEY = "estela-pm";
 
 export function isPackageManager(value: unknown): value is PackageManager {
@@ -14,10 +17,9 @@ const NPX_RUNNER: Record<PackageManager, string> = {
   bun: "bunx "
 };
 
-const GLOBAL_INSTALL: Record<PackageManager, string> = {
+const GLOBAL_INSTALL: Record<GlobalPackageManager, string> = {
   npm: "npm install -g ",
   pnpm: "pnpm add -g ",
-  yarn: "yarn global add ",
   bun: "bun add -g "
 };
 
@@ -29,7 +31,7 @@ export function rewritePmCommand(command: string, pm: PackageManager): string {
     return `${NPX_RUNNER[pm]}${command.slice(4)}`;
   }
   if (command.startsWith("npm install -g ")) {
-    return `${GLOBAL_INSTALL[pm]}${command.slice(15)}`;
+    return pm === "yarn" ? command : `${GLOBAL_INSTALL[pm]}${command.slice(15)}`;
   }
   return command;
 }

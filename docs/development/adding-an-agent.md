@@ -1,6 +1,6 @@
 # Adding an agent
 
-Audience: contributors adding session-reading support for a new coding agent, or extending an existing reader with new capabilities.
+Audience: contributors adding session-reading support for a new agent, or extending an existing reader with new capabilities.
 
 Session reading lives in [`@rivus/agent-kit`](https://github.com/PerfectPan/agent-kit); Estela bundles the kit and wires the reader's fixtures, display metadata, UI colors, and docs. Adding a new agent therefore spans two repositories in order: first the reader and its conformance suite in `agent-kit`, then the pickup in `estela`.
 

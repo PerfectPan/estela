@@ -5,8 +5,8 @@ import type { Dictionary } from "./dictionary.en.ts";
 
 export const zhCN = {
   meta: {
-    title: "Estela — 编码代理的本地会话检查器",
-    description: "检查本机编码代理会话日志：查看当次请求上下文、压缩移除的消息、Token 用量、目录价费用与会话对比。"
+    title: "Estela — 本地代理会话检查器",
+    description: "检查本机代理会话日志：查看当次请求上下文、压缩移除的消息、Token 用量、目录价费用与会话对比。"
   },
   nav: {
     label: "主导航",
@@ -23,7 +23,7 @@ export const zhCN = {
   },
   hero: {
     title: "Estela",
-    subtitle: "编码代理的本地会话检查器",
+    subtitle: "本地代理会话检查器",
     lead: "代理漏掉一条指令时，打开本机会话日志，选中当次请求，查看哪些消息仍在上下文中、哪些已被压缩移除。",
     copy: "复制命令",
     copyCommandLabel: "复制命令：",
@@ -206,7 +206,7 @@ export const zhCN = {
     ]
   },
   agents: {
-    title: "支持的编码代理（18 种）",
+    title: "支持的代理（18 种）",
     lead: "各代理的主目录覆盖环境变量均生效。目录不存在时显示 0 个会话与检查路径；读取失败时显示可用诊断信息。",
     matrixLink: "默认路径与记录限制",
     grok: "Grok Build 与 Cline CLI 按轮次记录用量，Cline CLI 只提供输入 Token 数。DimCode 的一次结算可能包含多次调用；其余代理按模型调用记录。"
@@ -261,12 +261,14 @@ export const zhCN = {
     fallbackNotice: "本页目前提供英文版。",
     loadErrorEn: "未能加载英文版。",
     loadErrorZh: "未能加载中文版。",
+    loadErrorPage: "未能加载该页面。",
     retryEn: "重试加载英文版",
-    retryZh: "重试加载中文版"
+    retryZh: "重试加载中文版",
+    retryPage: "重试"
   },
   footer: {
     wake: "Estela 在西班牙语中指船驶过水面留下的航迹。",
-    builtWithPrefix: "本地 CLI 服务与 MCP 宿主基于 ",
+    builtWithPrefix: "本地服务与 MCP 宿主基于 ",
     builtWithSuffix: " 构建。",
     license: "GPL-3.0-only",
     changelog: "版本记录",

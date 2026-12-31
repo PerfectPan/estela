@@ -1,4 +1,4 @@
-<!-- source-blob: 9a3323350f2d723ca434dc0dffcf6190cae2aeab -->
+<!-- source-blob: 8c605d9f9ee92ade3cb4155597c17a1def916be5 -->
 
 <p align="center">
   <a href="README.md">English</a> · <strong>简体中文</strong>
@@ -11,7 +11,7 @@
 <h1 align="center">Estela</h1>
 
 <p align="center">
-  <strong>从本机日志检查编码代理会话，查看已记录的上下文、Token 用量，以及可按目录价计算的费用。</strong>
+  <strong>从本机日志检查代理会话，查看已记录的上下文、Token 用量，以及可按目录价计算的费用。</strong>
 </p>
 
 <p align="center">
@@ -32,13 +32,13 @@
 npx @rivus/estela
 ```
 
-也可使用 `pnpm dlx @rivus/estela`、`yarn dlx @rivus/estela` 或 `bunx @rivus/estela`。
+也可使用 `pnpm dlx @rivus/estela`、`yarn dlx @rivus/estela`（Yarn 2+）或 `bunx @rivus/estela`。
 
 需要 Node.js 24 或更高版本，支持 macOS、Linux 和 Windows。它列出本机代理的会话，并在浏览器中打开。任何数据都不会离开本机。
 
 ## 用途
 
-代理会保存详细的日志，但日志很难读。代理出错时，需要知道它当时实际看到了什么。Estela 仅凭日志回答三个问题：
+_Estela_ 在西班牙语中指船驶过水面留下的航迹。代理运行后也会在本机留下详细的日志；当代理出错时，你需要知道它当时实际看到了什么。Estela 仅凭日志回答三个问题：
 
 - **代理为什么这样做？** 对任意请求，Estela 重建模型收到的上下文：系统提示词、工具、之前的消息和当前轮次。
 - **上下文压缩移除了什么？** 它显示压缩把哪些事件移出了模型的视野，并对比压缩前后的上下文。
@@ -111,13 +111,10 @@ node apps/cli/dist/bin.mjs
 
 [CONTRIBUTING.md](CONTRIBUTING.md) 中有首次贡献的步骤和检查。
 
-## 名字
-
-_Estela_ 是西班牙语，指船驶过水面后留下的航迹。会话日志是代理运行后留下的痕迹，Estela 读的就是它。包发布在 `@rivus` scope 下，_rivus_ 是拉丁语的“溪流”。
-
 ## 致谢
 
-Estela 的本地 CLI 服务、流式 RPC 与 MCP 宿主基于 [DevFrame](https://github.com/devframes/devframe) 构建。
+- [DevFrame](https://github.com/devframes/devframe)：驱动本地服务、流式 RPC 与 MCP 宿主。
+- [Bombshell](https://github.com/bombshell-dev)（[`@bomb.sh/router`](https://github.com/bombshell-dev/router) 与 [`@clack/prompts`](https://github.com/bombshell-dev/clack)）：驱动 CLI 路由与终端交互提示。
 
 ## 许可证
 

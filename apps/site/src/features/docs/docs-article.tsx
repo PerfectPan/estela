@@ -22,6 +22,7 @@ const RETRY_CLS = buttonVariants({ variant: "outline", className: "ms-2 h-7 px-2
 
 type ArticleProps = {
   path: string;
+  targetPath: string;
   fallback: boolean;
   lang: Locale;
   targetLang: Locale;
@@ -29,7 +30,7 @@ type ArticleProps = {
   onRetry: () => void;
 };
 
-export function DocsArticle({ path, fallback, lang, targetLang, loadError, onRetry }: ArticleProps) {
+export function DocsArticle({ path, targetPath, fallback, lang, targetLang, loadError, onRetry }: ArticleProps) {
   const page = docs.getPage(path);
   if (!page) {
     throw new Error(`unknown page: ${path}`);
@@ -45,6 +46,9 @@ export function DocsArticle({ path, fallback, lang, targetLang, loadError, onRet
   }, [root, treePath, page.title]);
   const slugKey = path.replace(/(?:\.zh-CN)?\.md$/, "").replace(/\/README$/, "");
   useLayoutEffect(() => {
+    if (path !== targetPath) {
+      return;
+    }
     if (lang === "zh-CN") {
       document.documentElement.classList.remove(DOCS_PENDING_CLASS);
     }
@@ -52,9 +56,20 @@ export function DocsArticle({ path, fallback, lang, targetLang, loadError, onRet
       title: formatDocsTitle(page.title),
       description: docDescription(slugKey, lang) ?? t.meta.description
     });
-  }, [path, slugKey, lang, page.title, t.meta.description]);
-  useHashScroll(path, lang, loaded.toc);
+  }, [path, targetPath, slugKey, lang, page.title, t.meta.description]);
+  useHashScroll(path, targetPath, lang, loaded.toc);
   const tocOpts = { single: true, list: TOC_LIST };
+  const sameLang = lang === targetLang;
+  const loadErrorText = sameLang
+    ? errDict.docsSidebar.loadErrorPage
+    : targetLang === "en"
+      ? errDict.docsSidebar.loadErrorEn
+      : errDict.docsSidebar.loadErrorZh;
+  const retryText = sameLang
+    ? errDict.docsSidebar.retryPage
+    : targetLang === "en"
+      ? errDict.docsSidebar.retryEn
+      : errDict.docsSidebar.retryZh;
   return (
     <DocsPage
       toc={loaded.toc}
@@ -67,9 +82,9 @@ export function DocsArticle({ path, fallback, lang, targetLang, loadError, onRet
       <DocsBody className={cx(BODY_CLS, lang === "zh-CN" && "[line-break:strict]")}>
         {loadError ? (
           <Callout>
-            <span>{targetLang === "en" ? errDict.docsSidebar.loadErrorEn : errDict.docsSidebar.loadErrorZh}</span>{" "}
+            <span>{loadErrorText}</span>{" "}
             <button type="button" onClick={onRetry} className={RETRY_CLS}>
-              {targetLang === "en" ? errDict.docsSidebar.retryEn : errDict.docsSidebar.retryZh}
+              {retryText}
             </button>
           </Callout>
         ) : null}

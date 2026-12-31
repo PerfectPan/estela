@@ -22,7 +22,7 @@ const GUIDE_ORDER = [
 ];
 const REFERENCE_ORDER = ["reference/public-interface/", "reference/mcp-tools/", "reference/export-formats/"];
 const SUMMARY_LINES = [
-  "Estela reads local coding-agent session logs without modifying them, listens on localhost by default, and sends no telemetry.",
+  "Estela reads local agent session logs without modifying them, listens on localhost by default, and sends no telemetry.",
   "Run `npx @rivus/estela` to browse sessions across 18 supported agents, inspect per-request context and compaction boundaries, and track token usage and list prices.",
   "Export redacted single-file HTML reports, ATIF v1.8 trajectories, and OTLP/JSON traces, or connect agents through 10 read-only stdio MCP tools."
 ];

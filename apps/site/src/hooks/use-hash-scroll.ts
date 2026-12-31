@@ -30,7 +30,30 @@ export function resolveCrossLocaleId(
   return match ? decodeHashId(match.url) : undefined;
 }
 
-export function useHashScroll(path: string, committedLang: Locale, currentToc: readonly { url: string }[]): void {
+/** @internal */
+export function canCommitHashScroll(args: {
+  scrolledEntryKey: string | null;
+  entryKey: string;
+  path: string;
+  targetPath: string;
+  committedLang: Locale;
+  readerLang: Locale;
+  docsPending: boolean;
+}): boolean {
+  return (
+    args.scrolledEntryKey !== args.entryKey &&
+    args.path === args.targetPath &&
+    args.committedLang === args.readerLang &&
+    !args.docsPending
+  );
+}
+
+export function useHashScroll(
+  path: string,
+  targetPath: string,
+  committedLang: Locale,
+  currentToc: readonly { url: string }[]
+): void {
   const entryKey = useRouterState({
     select: (s) => {
       const loc = s.resolvedLocation ?? s.location;
@@ -48,9 +71,15 @@ export function useHashScroll(path: string, committedLang: Locale, currentToc: r
   useEffect(() => {
     const readerLang: Locale = document.documentElement.lang === "zh-CN" ? "zh-CN" : "en";
     if (
-      scrolledRef.current === entryKey ||
-      committedLang !== readerLang ||
-      document.documentElement.classList.contains(DOCS_PENDING_CLASS)
+      !canCommitHashScroll({
+        scrolledEntryKey: scrolledRef.current,
+        entryKey,
+        path,
+        targetPath,
+        committedLang,
+        readerLang,
+        docsPending: document.documentElement.classList.contains(DOCS_PENDING_CLASS)
+      })
     ) {
       return;
     }
@@ -106,5 +135,5 @@ export function useHashScroll(path: string, committedLang: Locale, currentToc: r
     return () => {
       cancelled = true;
     };
-  }, [entryKey, path, committedLang, saved]);
+  }, [entryKey, path, targetPath, committedLang, saved]);
 }

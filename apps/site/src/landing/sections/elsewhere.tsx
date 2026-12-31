@@ -34,7 +34,7 @@ export function Elsewhere({ t, headingId }: SectionProps) {
                   return (
                     <div key={rawCmd}>
                       <div className="flex items-center gap-2 rounded-md border border-border bg-secondary py-1 pr-1 pl-3">
-                        <code className="min-w-0 flex-1 overflow-x-auto font-mono text-[12.5px] whitespace-nowrap text-foreground select-all">
+                        <code className="no-scrollbar min-w-0 flex-1 overflow-x-auto font-mono text-[12.5px] whitespace-nowrap text-foreground select-all">
                           {cmd}
                         </code>
                         <CopyCommandButton

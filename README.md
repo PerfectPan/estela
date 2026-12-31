@@ -9,7 +9,7 @@
 <h1 align="center">Estela</h1>
 
 <p align="center">
-  <strong>Inspect coding-agent sessions from local logs, including recorded context, token usage, and list-price cost where available.</strong>
+  <strong>Inspect agent sessions from local logs, including recorded context, token usage, and list-price cost where available.</strong>
 </p>
 
 <p align="center">
@@ -30,13 +30,13 @@
 npx @rivus/estela
 ```
 
-Also works with `pnpm dlx @rivus/estela`, `yarn dlx @rivus/estela`, or `bunx @rivus/estela`.
+Also works with `pnpm dlx @rivus/estela`, `yarn dlx @rivus/estela` (Yarn 2+), or `bunx @rivus/estela`.
 
 Needs Node.js 24 or later, on macOS, Linux, or Windows. It lists the sessions of the agents on this machine and opens them in your browser. Nothing leaves your machine.
 
 ## Why
 
-Agents keep detailed logs, but the logs are hard to read. When an agent goes wrong, you want to know what it actually had in front of it. Estela answers three questions from the logs alone:
+_Estela_ is Spanish for a ship's wake: the trail left on the water. Agents leave detailed logs behind too, and when an agent goes wrong you want to know what it actually had in front of it. Estela answers three questions from the logs alone:
 
 - **Why did the agent do that?** For any request, Estela rebuilds the context the model received: the system prompt, the tools, the earlier messages, and the current turn.
 - **What did a compaction remove?** It shows which events a compaction took out of the model's view, and compares the context before and after.
@@ -109,13 +109,10 @@ node apps/cli/dist/bin.mjs
 
 [CONTRIBUTING.md](CONTRIBUTING.md) has the first-contribution steps and the checks.
 
-## Name
+## Acknowledgments
 
-_Estela_ is Spanish for a wake: the trail a ship leaves on the water. A session log is the trail an agent leaves behind, and Estela reads it. The package is published in the `@rivus` scope; _rivus_ is Latin for a stream.
-
-## Acknowledgements
-
-Estela's local CLI server, streaming RPC, and MCP host are built on [DevFrame](https://github.com/devframes/devframe).
+- [DevFrame](https://github.com/devframes/devframe) powers the local server, streaming RPC, and MCP host.
+- [Bombshell](https://github.com/bombshell-dev) ([`@bomb.sh/router`](https://github.com/bombshell-dev/router) and [`@clack/prompts`](https://github.com/bombshell-dev/clack)) powers CLI routing and terminal prompts.
 
 ## License
 

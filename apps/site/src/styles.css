@@ -89,7 +89,7 @@
 }
 
 html.estela-docs-pending [data-docs] { opacity: 0; }
-html { scroll-behavior: smooth; scroll-padding-top: 56px; }
+html { scroll-behavior: smooth; scroll-padding-top: 56px; scrollbar-gutter: stable; }
 body {
   margin: 0; background: var(--background); color: var(--foreground); font-family: var(--font-sans);
   font-size: 15px; line-height: 1.55; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
@@ -167,7 +167,7 @@ html[lang="zh-CN"] #nd-page :is(h2, h3, h4) { word-break: keep-all; }
 #nd-page > .prose :where(pre), #nd-page > .prose :where(figure.shiki), #nd-page > .prose :where(table), #nd-page > .prose :where([data-pm-tabs]) { max-width: min(52rem, 100%); }
 [data-pm-tabs] { background-color: var(--secondary); border-color: var(--border); overflow: hidden; }
 [data-pm-tabs] [role="tablist"] { border-bottom: 1px solid var(--border); }
-[data-pm-tabs] [role="tabpanel"] > figure.shiki { background-color: var(--muted); border: 0; border-radius: 0; }
+[data-pm-tabs] [role="tabpanel"] > figure.shiki { background-color: var(--muted); border: 0; border-radius: 0; margin: 0; }
 #nd-page > .prose :where(a):not(:where(.not-prose *, h1 *, h2 *, h3 *, h4 *)) {
   color: inherit; font-weight: 500; text-decoration-line: underline; text-decoration-thickness: 1px;
   text-decoration-color: color-mix(in srgb, var(--link) 55%, transparent);
@@ -179,8 +179,10 @@ html[lang="zh-CN"] #nd-page :is(h2, h3, h4) { word-break: keep-all; }
   margin-inline-start: 1rem;
   padding-inline-start: 0.625rem !important;
 }
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
 :is(#nd-sidebar, #nd-sidebar-mobile) a[data-active="true"] {
-  font-weight: 600; background-color: var(--accent); color: var(--foreground);
+  font-weight: 400; background-color: var(--accent); color: var(--foreground);
 }
 :is(#nd-sidebar, #nd-sidebar-mobile) a[data-active="true"]::before { content: none; }
 :is(#nd-sidebar, #nd-sidebar-mobile) div[id^="radix-"] a[data-active="true"]::before {
