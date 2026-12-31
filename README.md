@@ -1,18 +1,32 @@
-# Estela
+<p align="center">
+  <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a>
+</p>
 
-English | [简体中文](README.zh-CN.md)
+<p align="center">
+  <img src="docs/assets/logo.svg" width="96" height="96" alt="Estela">
+</p>
 
-[![npm](https://img.shields.io/npm/v/@rivus/estela)](https://www.npmjs.com/package/@rivus/estela)
-[![Node.js](https://img.shields.io/node/v/@rivus/estela)](https://nodejs.org)
-[![License: GPL-3.0-only](https://img.shields.io/npm/l/@rivus/estela)](LICENSE)
+<h1 align="center">Estela</h1>
 
-**Estela** inspects agent sessions from local logs in your browser — rebuilding the context the model received at each request (system prompt, tool definitions, earlier messages, and the current turn), showing what compaction removed, and pricing recorded tokens at list rates. Anything a log does not record is shown as `unavailable`, never estimated.
+<p align="center">
+  <strong>Inspect agent sessions from local logs, including recorded context, token usage, and list-price cost where available.</strong>
+</p>
 
-_Estela_ is Spanish for a ship's wake: the trail left on the water. Agents leave detailed logs behind too, and when an agent goes wrong you want to know why it acted that way, what a compaction took out of view, and where the tokens and money went — all on `localhost`, without sending data off your machine.
+<p align="center">
+  <a href="https://estela.run/">Website</a> · <a href="https://estela.run/docs/guide/">Docs</a>
+</p>
 
-Website and live demo: [estela.run](https://estela.run/) · [User guide](https://estela.run/docs/guide/).
+<p align="center">
+  <a href="https://www.npmjs.com/package/@rivus/estela"><img src="https://img.shields.io/npm/v/@rivus/estela?style=flat-square" alt="npm version"></a>
+  <a href="https://nodejs.org"><img src="https://img.shields.io/node/v/@rivus/estela?style=flat-square" alt="Node.js 24 or later"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/npm/l/@rivus/estela?style=flat-square" alt="GPL-3.0-only"></a>
+</p>
 
-![The Estela workspace: a session's timeline of requests and a compaction, the event ledger, and the context the model saw at one request](docs/assets/workspace-dark.webp)
+<p align="center">
+  <img src="docs/assets/workspace-dark.webp" width="800" alt="The Estela workspace: a session's timeline of requests and a compaction, the event ledger, and the context the model saw at one request">
+</p>
+
+_Estela_ is Spanish for a ship's wake: the trail left on the water. Agents leave detailed logs behind too, and **Estela** reads them locally in your browser — rebuilding the context the model received at each request (system prompt, tool definitions, earlier messages, and the current turn), showing what compaction removed, and pricing recorded tokens at list rates, without sending data off your machine. Anything a log does not record is shown as `unavailable`, never estimated.
 
 ## Features
 
@@ -66,30 +80,11 @@ npx @rivus/estela mcp
 
 See [Getting started](docs/guide/getting-started.md), [Reports and exports](docs/guide/exports.md), and [MCP tools](docs/guide/mcp.md) for all options and setup examples.
 
-## Supported agents
+### Supported agents
 
-| Agent | Sessions found in |
-|---|---|
-| Antigravity CLI | `~/.gemini/antigravity-cli/brain/` |
-| Auggie CLI | `~/.augment/sessions-v2/` |
-| Claude Code | `~/.claude/projects/` |
-| Cline CLI | `~/.cline/data/sessions/` |
-| Codex | `~/.codex/sessions/`, `~/.codex/archived_sessions/` |
-| DeepSeek Harness | `~/.dsh/sessions/` |
-| DimCode | `~/.dimcode/v2/dimcode.sqlite` |
-| Gemini CLI | `~/.gemini/tmp/` |
-| GitHub Copilot CLI | `~/.copilot/session-state/` |
-| Goose | `~/.local/share/goose/sessions/sessions.db` |
-| Grok Build | `~/.grok/sessions/` |
-| Kilo CLI | `~/.local/share/kilo/kilo.db` |
-| Kimi Code | `~/.kimi-code/sessions/` |
-| OpenCode | `~/.local/share/opencode/opencode.db` |
-| Pi | `~/.pi/agent/sessions/` |
-| Qoder CLI | `~/.qoder/projects/` |
-| Qwen Code | `~/.qwen/projects/` |
-| ZCode | `~/.zcode/cli/db/db.sqlite` |
+`Antigravity CLI` · `Auggie CLI` · `Claude Code` · `Cline CLI` · `Codex` · `DeepSeek Harness` · `DimCode` · `Gemini CLI` · `GitHub Copilot CLI` · `Goose` · `Grok Build` · `Kilo CLI` · `Kimi Code` · `OpenCode` · `Pi` · `Qoder CLI` · `Qwen Code` · `ZCode`
 
-Each agent's home override is honored. What each agent's log records (system prompt, tool definitions, usage, subagents, compaction) differs; see [Supported agents](docs/guide/supported-agents.md).
+Each agent's home environment override is honored. What each agent's log records (system prompt, tool definitions, usage, subagents, compaction) differs; see [Supported agents](docs/guide/supported-agents.md) for default log locations and recorded fields.
 
 ## Privacy
 

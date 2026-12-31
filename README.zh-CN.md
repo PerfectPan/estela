@@ -1,20 +1,34 @@
-<!-- source-blob: eb0dadde24feadf81adf1b23e9c58dc7d82f2ddf -->
+<!-- source-blob: fd596b4db9c1cabb387edd8adfe33de5ee787ea7 -->
 
-# Estela
+<p align="center">
+  <a href="README.md">English</a> · <strong>简体中文</strong>
+</p>
 
-[English](README.md) | 简体中文
+<p align="center">
+  <img src="docs/assets/logo.svg" width="96" height="96" alt="Estela">
+</p>
 
-[![npm](https://img.shields.io/npm/v/@rivus/estela)](https://www.npmjs.com/package/@rivus/estela)
-[![Node.js](https://img.shields.io/node/v/@rivus/estela)](https://nodejs.org)
-[![License: GPL-3.0-only](https://img.shields.io/npm/l/@rivus/estela)](LICENSE)
+<h1 align="center">Estela</h1>
 
-**Estela** 在浏览器中检查本机代理会话日志——重建每次请求时模型收到的上下文（系统提示词、工具定义、之前的消息与当前轮次），展示上下文压缩移除了什么，并按目录价计算所记录 Token 的费用。日志未记录的内容显示为 `unavailable`，从不估算。
+<p align="center">
+  <strong>从本机日志检查代理会话，查看已记录的上下文、Token 用量，以及可按目录价计算的费用。</strong>
+</p>
 
-_Estela_ 在西班牙语中指船驶过水面留下的航迹。代理运行后也会在本机留下详细的日志；当代理出错时，你需要知道它为何这样做、上下文压缩移除了什么、Token 和费用花在哪里——一切都在 `localhost` 完成，数据不会离开本机。
+<p align="center">
+  <a href="https://estela.run/">网站</a> · <a href="https://estela.run/docs/guide/">文档</a>
+</p>
 
-网站与在线演示：[estela.run](https://estela.run/) · [用户指南](https://estela.run/docs/guide/)。
+<p align="center">
+  <a href="https://www.npmjs.com/package/@rivus/estela"><img src="https://img.shields.io/npm/v/@rivus/estela?style=flat-square" alt="npm 版本"></a>
+  <a href="https://nodejs.org"><img src="https://img.shields.io/node/v/@rivus/estela?style=flat-square" alt="Node.js 24 或更高版本"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/npm/l/@rivus/estela?style=flat-square" alt="GPL-3.0-only"></a>
+</p>
 
-![Estela 工作区：一个会话的请求时间线与一次上下文压缩、事件列表，以及某个请求时模型看到的上下文](docs/assets/workspace-dark.webp)
+<p align="center">
+  <img src="docs/assets/workspace-dark.webp" width="800" alt="Estela 工作区：一个会话的请求时间线与一次上下文压缩、事件列表，以及某个请求时模型看到的上下文">
+</p>
+
+_Estela_ 在西班牙语中指船驶过水面留下的航迹。代理运行后也会在本机留下详细的日志，**Estela** 在浏览器中就地读取这些日志——重建每次请求时模型收到的上下文（系统提示词、工具定义、之前的消息与当前轮次），展示上下文压缩移除了什么，并按目录价计算所记录 Token 的费用，数据不会离开本机。日志未记录的内容显示为 `unavailable`，从不估算。
 
 ## 功能
 
@@ -68,30 +82,11 @@ npx @rivus/estela mcp
 
 完整选项与配置示例见[入门](docs/guide/getting-started.zh-CN.md)、[报告与导出](docs/guide/exports.zh-CN.md)和[MCP 工具](docs/guide/mcp.zh-CN.md)。
 
-## 支持的代理
+### 支持的代理
 
-| 代理 | 会话位置 |
-|---|---|
-| Antigravity CLI | `~/.gemini/antigravity-cli/brain/` |
-| Auggie CLI | `~/.augment/sessions-v2/` |
-| Claude Code | `~/.claude/projects/` |
-| Cline CLI | `~/.cline/data/sessions/` |
-| Codex | `~/.codex/sessions/`、`~/.codex/archived_sessions/` |
-| DeepSeek Harness | `~/.dsh/sessions/` |
-| DimCode | `~/.dimcode/v2/dimcode.sqlite` |
-| Gemini CLI | `~/.gemini/tmp/` |
-| GitHub Copilot CLI | `~/.copilot/session-state/` |
-| Goose | `~/.local/share/goose/sessions/sessions.db` |
-| Grok Build | `~/.grok/sessions/` |
-| Kilo CLI | `~/.local/share/kilo/kilo.db` |
-| Kimi Code | `~/.kimi-code/sessions/` |
-| OpenCode | `~/.local/share/opencode/opencode.db` |
-| Pi | `~/.pi/agent/sessions/` |
-| Qoder CLI | `~/.qoder/projects/` |
-| Qwen Code | `~/.qwen/projects/` |
-| ZCode | `~/.zcode/cli/db/db.sqlite` |
+`Antigravity CLI` · `Auggie CLI` · `Claude Code` · `Cline CLI` · `Codex` · `DeepSeek Harness` · `DimCode` · `Gemini CLI` · `GitHub Copilot CLI` · `Goose` · `Grok Build` · `Kilo CLI` · `Kimi Code` · `OpenCode` · `Pi` · `Qoder CLI` · `Qwen Code` · `ZCode`
 
-各代理的主目录覆盖变量都会生效。各代理日志记录的内容（系统提示词、工具定义、用量、子代理、上下文压缩）不同，见[支持的代理](docs/guide/supported-agents.zh-CN.md)。
+各代理的主目录环境变量覆盖都会生效。各代理日志记录的内容（系统提示词、工具定义、用量、子代理、上下文压缩）不同，默认日志路径与记录字段见[支持的代理](docs/guide/supported-agents.zh-CN.md)。
 
 ## 隐私
 
