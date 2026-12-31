@@ -5,10 +5,9 @@ import { dirname, join, relative } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { checkReadmePolicy } from "../packages/kernel/node_modules/@perfectpan/lint-config/readme-policy/index.js";
 import { checkViteConfigPolicy } from "../packages/kernel/node_modules/@perfectpan/lint-config/vite-config-policy/index.js";
 import { fmt, lint } from "../packages/kernel/node_modules/@perfectpan/lint-config/vite-plus.js";
-import { VITE_CONFIG_POLICY, checkName } from "./check-conventions.mjs";
+import { README_POLICY, VITE_CONFIG_POLICY, checkConventions, checkName } from "./check-conventions.mjs";
 
 const REPO_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 
@@ -97,18 +96,38 @@ describe("VITE_CONFIG_POLICY", () => {
 });
 
 describe("README policy", () => {
-  it("accepts the repository README pair", () => {
-    const result = checkReadmePolicy({ root: REPO_ROOT });
+  it("enforces bilingual README policy through checkConventions on the repository", async () => {
+    assert.equal(README_POLICY.requireTranslation, true);
+    const result = await checkConventions({ root: REPO_ROOT });
     assert.deepEqual(result.problems, []);
-    assert.deepEqual(result.files, ["README.md", "README.zh-CN.md"]);
   });
 
-  it("rejects a disallowed top-level ## Privacy heading", () => {
+  it("rejects missing README.zh-CN.md and disallowed ## Privacy headings through checkConventions", async () => {
     const dir = mkdtempSync(join(tmpdir(), "estela-readme-policy-"));
     try {
+      writeFileSync(join(dir, "vite.config.ts"), "");
+      const loadConfig = async () => ({
+        fmt: { ...fmt },
+        lint: {
+          ...lint,
+          overrides: [
+            ...lint.overrides,
+            { files: ["**/*.test.{ts,mts,cts,tsx}"], rules: { "no-restricted-globals": "off" } }
+          ]
+        }
+      });
+
+      writeFileSync(join(dir, "README.md"), "# Demo\n\n## Contributing\n\n## License\n");
+      const missingZh = await checkConventions({ root: dir, files: ["README.md"], loadConfig });
+      assert.ok(missingZh.problems.some((p) => p.includes("README.zh-CN.md: file not found")));
+
+      writeFileSync(join(dir, "README.zh-CN.md"), "# 示例\n\n## 参与贡献\n\n## 许可证\n");
+      const clean = await checkConventions({ root: dir, files: ["README.md", "README.zh-CN.md"], loadConfig });
+      assert.deepEqual(clean.problems, []);
+
       writeFileSync(join(dir, "README.md"), "# Demo\n\n## Privacy\n\n## Contributing\n\n## License\n");
-      const result = checkReadmePolicy({ root: dir });
-      assert.ok(result.problems.some((p) => p.includes('disallowed "## Privacy"')));
+      const disallowed = await checkConventions({ root: dir, files: ["README.md", "README.zh-CN.md"], loadConfig });
+      assert.ok(disallowed.problems.some((p) => p.includes('disallowed "## Privacy"')));
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

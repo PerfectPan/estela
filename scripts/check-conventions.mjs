@@ -42,6 +42,10 @@ export const VITE_CONFIG_POLICY = {
   }
 };
 
+export const README_POLICY = {
+  requireTranslation: true
+};
+
 export function checkName(path, problems) {
   if (SKIP_NAME.test(path)) {
     return;
@@ -66,11 +70,15 @@ export function checkName(path, problems) {
   });
 }
 
-async function main() {
-  const root = dirname(dirname(fileURLToPath(import.meta.url)));
-  const files = execFileSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8" })
+function listTrackedFiles(root) {
+  return execFileSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8" })
     .split("\0")
     .filter((p) => p.length > 0 && existsSync(resolve(root, p)));
+}
+
+export async function checkConventions(options = {}) {
+  const root = options.root ?? dirname(dirname(fileURLToPath(import.meta.url)));
+  const files = options.files ?? listTrackedFiles(root);
   const problems = new Set();
   for (const path of files) {
     checkName(path, problems);
@@ -82,20 +90,32 @@ async function main() {
       }
     }
   }
-  const policy = await checkViteConfigPolicy({ root, ...VITE_CONFIG_POLICY });
+  const viteOptions =
+    options.loadConfig === undefined
+      ? { root, ...VITE_CONFIG_POLICY }
+      : { root, ...VITE_CONFIG_POLICY, loadConfig: options.loadConfig };
+  const policy = await checkViteConfigPolicy(viteOptions);
   for (const problem of policy.problems) {
     problems.add(problem);
   }
-  const readmePolicy = checkReadmePolicy({ root });
+  const readmePolicy = checkReadmePolicy({ root, ...README_POLICY });
   for (const problem of readmePolicy.problems) {
     problems.add(problem);
   }
-  if (problems.size) {
+  return {
+    fileCount: files.length,
+    problems: [...problems].toSorted((a, b) => a.localeCompare(b))
+  };
+}
+
+async function main() {
+  const { fileCount, problems } = await checkConventions();
+  if (problems.length > 0) {
     console.error("check-conventions: failed");
-    [...problems].toSorted((a, b) => a.localeCompare(b)).forEach((p) => console.error(`  - ${p}`));
+    problems.forEach((p) => console.error(`  - ${p}`));
     process.exit(1);
   }
-  console.log(`check-conventions: ok (${files.length} files)`);
+  console.log(`check-conventions: ok (${fileCount} files)`);
 }
 
 const canonical = (p) => {
