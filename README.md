@@ -36,7 +36,7 @@ Needs Node.js 24 or later, on macOS, Linux, or Windows. It lists the sessions of
 
 ## Why
 
-Agents keep detailed logs, but the logs are hard to read. When an agent goes wrong, you want to know what it actually had in front of it. Estela answers three questions from the logs alone:
+_Estela_ is Spanish for a ship's wake: the trail left on the water. Agents leave detailed logs behind too, and when an agent goes wrong you want to know what it actually had in front of it. Estela answers three questions from the logs alone:
 
 - **Why did the agent do that?** For any request, Estela rebuilds the context the model received: the system prompt, the tools, the earlier messages, and the current turn.
 - **What did a compaction remove?** It shows which events a compaction took out of the model's view, and compares the context before and after.
@@ -109,13 +109,9 @@ node apps/cli/dist/bin.mjs
 
 [CONTRIBUTING.md](CONTRIBUTING.md) has the first-contribution steps and the checks.
 
-## Name
+## Acknowledgments
 
-_Estela_ is Spanish for a wake: the trail a ship leaves on the water. A session log is the trail an agent leaves behind, and Estela reads it. The package is published in the `@rivus` scope; _rivus_ is Latin for a stream.
-
-## Acknowledgements
-
-Estela's local CLI server, streaming RPC, and MCP host are built on [DevFrame](https://github.com/devframes/devframe).
+Estela's local server, streaming RPC, and MCP host are built on [DevFrame](https://github.com/devframes/devframe).
 
 ## License
 

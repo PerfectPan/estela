@@ -1,4 +1,4 @@
-<!-- source-blob: 029bf0bf7ee333a919d8847e5e2364292b619fa0 -->
+<!-- source-blob: e0f708c31859286291c1e0fe06d0ad90c7cf2ccf -->
 
 <p align="center">
   <a href="README.md">English</a> · <strong>简体中文</strong>
@@ -38,7 +38,7 @@ npx @rivus/estela
 
 ## 用途
 
-代理会保存详细的日志，但日志很难读。代理出错时，需要知道它当时实际看到了什么。Estela 仅凭日志回答三个问题：
+_Estela_ 在西班牙语中指船驶过水面留下的航迹。代理运行后也会在本机留下详细的日志；当代理出错时，你需要知道它当时实际看到了什么。Estela 仅凭日志回答三个问题：
 
 - **代理为什么这样做？** 对任意请求，Estela 重建模型收到的上下文：系统提示词、工具、之前的消息和当前轮次。
 - **上下文压缩移除了什么？** 它显示压缩把哪些事件移出了模型的视野，并对比压缩前后的上下文。
@@ -111,13 +111,9 @@ node apps/cli/dist/bin.mjs
 
 [CONTRIBUTING.md](CONTRIBUTING.md) 中有首次贡献的步骤和检查。
 
-## 名字
-
-_Estela_ 是西班牙语，指船驶过水面后留下的航迹。会话日志是代理运行后留下的痕迹，Estela 读的就是它。包发布在 `@rivus` scope 下，_rivus_ 是拉丁语的“溪流”。
-
 ## 致谢
 
-Estela 的本地 CLI 服务、流式 RPC 与 MCP 宿主基于 [DevFrame](https://github.com/devframes/devframe) 构建。
+Estela 的本地服务、流式 RPC 与 MCP 宿主基于 [DevFrame](https://github.com/devframes/devframe) 构建。
 
 ## 许可证
 

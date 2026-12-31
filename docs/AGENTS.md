@@ -37,6 +37,7 @@ Other surfaces keep their own scope: `README.md` (orientation and quick start), 
 - **Be honest about validation.** Separate verified automated gates from manual or unverified checks. Keep examples runnable when practical; label schematic examples as illustrative and state the validation gap.
 - **Keep translations in sync.** If `docs/README.md` declares translated copies, update them in the same PR/MR or open an issue marking them stale.
 - **Use neutral placeholders.** Use `OWNER/REPO`, `/work/...`, or `/fake-home/...` in examples and fixtures.
+- **Keep `README.md` focused on orientation and quick start.** Open with what the project does, who it helps, and a runnable example. Fold a project-name etymology note, if any, into one sentence of the opening motivation rather than the hero tagline or a standalone `## Name` section. Add `## Acknowledgments` (US spelling; `## 致谢` in `.zh-CN.md`) immediately above `## License` only for foundational upstream substrates, adapted code/specs/test suites, or direct architectural prior art — name the specific part and link the source without promotional adjectives, leaving routine dependencies to `package.json` and third-party license notices.
 
 ## 4. Retiring A Plan
 
