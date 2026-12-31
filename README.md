@@ -111,7 +111,8 @@ node apps/cli/dist/bin.mjs
 
 ## Acknowledgments
 
-Estela's local server, streaming RPC, and MCP host are built on [DevFrame](https://github.com/devframes/devframe).
+- [DevFrame](https://github.com/devframes/devframe) powers the local server, streaming RPC, and MCP host.
+- [Bombshell](https://github.com/bombshell-dev) ([`@bomb.sh/router`](https://github.com/bombshell-dev/router) and [`@clack/prompts`](https://github.com/bombshell-dev/clack)) powers CLI routing and terminal prompts.
 
 ## License
 

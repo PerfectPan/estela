@@ -283,7 +283,7 @@ export const en = {
   },
   footer: {
     wake: "Estela is Spanish for the wake a ship leaves behind.",
-    builtWithPrefix: "Local CLI server and MCP host built on ",
+    builtWithPrefix: "Local server and MCP host built on ",
     builtWithSuffix: ".",
     license: "GPL-3.0-only",
     changelog: "Release notes",

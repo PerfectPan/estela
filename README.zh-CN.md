@@ -1,4 +1,4 @@
-<!-- source-blob: e0f708c31859286291c1e0fe06d0ad90c7cf2ccf -->
+<!-- source-blob: 8c605d9f9ee92ade3cb4155597c17a1def916be5 -->
 
 <p align="center">
   <a href="README.md">English</a> · <strong>简体中文</strong>
@@ -113,7 +113,8 @@ node apps/cli/dist/bin.mjs
 
 ## 致谢
 
-Estela 的本地服务、流式 RPC 与 MCP 宿主基于 [DevFrame](https://github.com/devframes/devframe) 构建。
+- [DevFrame](https://github.com/devframes/devframe)：驱动本地服务、流式 RPC 与 MCP 宿主。
+- [Bombshell](https://github.com/bombshell-dev)（[`@bomb.sh/router`](https://github.com/bombshell-dev/router) 与 [`@clack/prompts`](https://github.com/bombshell-dev/clack)）：驱动 CLI 路由与终端交互提示。
 
 ## 许可证
 

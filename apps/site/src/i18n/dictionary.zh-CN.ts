@@ -268,7 +268,7 @@ export const zhCN = {
   },
   footer: {
     wake: "Estela 在西班牙语中指船驶过水面留下的航迹。",
-    builtWithPrefix: "本地 CLI 服务与 MCP 宿主基于 ",
+    builtWithPrefix: "本地服务与 MCP 宿主基于 ",
     builtWithSuffix: " 构建。",
     license: "GPL-3.0-only",
     changelog: "版本记录",
