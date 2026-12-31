@@ -2,6 +2,14 @@
 
 Versions up to 0.1.0 were published as `@rivus/agent-trace`.
 
+## 1.0.2
+
+### Patch Changes
+
+- [#259](https://github.com/PerfectPan/estela/pull/259) [`daa83b2`](https://github.com/PerfectPan/estela/commit/daa83b26182f25f94df197ac4548e0ed925b9cdf) Thanks [@PerfectPan](https://github.com/PerfectPan)! - Clarify public interface, MCP, and export documentation and remove maintainer-only notes from user references.
+
+- [#261](https://github.com/PerfectPan/estela/pull/261) [`adfcdc8`](https://github.com/PerfectPan/estela/commit/adfcdc834b82def2976eb6f7162cbab5f8285836) Thanks [@PerfectPan](https://github.com/PerfectPan)! - Add a Quick start section to the user guide, document draggable workspace panes, package-manager runners, DevFrame credit, and JSON inspection controls, add JSON syntax highlighting and copy controls in the inspector, add draggable timeline and inspector resizers, exclude standalone browser and comparison sources from plugin embed Tailwind builds, and split standalone browser i18n messages.
+
 ## 1.0.1
 
 ### Patch Changes
