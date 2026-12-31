@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 // Tracked-file conventions: kebab-case paths, <= 500 lines per production code file,
-// and unified root lint/fmt config via @perfectpan/lint-config/vite-config-policy.
+// unified root lint/fmt config via @perfectpan/lint-config/vite-config-policy,
+// and top-level README section headings via @perfectpan/lint-config/readme-policy.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
+import { checkReadmePolicy } from "../packages/kernel/node_modules/@perfectpan/lint-config/readme-policy/index.js";
 import { checkViteConfigPolicy } from "../packages/kernel/node_modules/@perfectpan/lint-config/vite-config-policy/index.js";
 
 const MAX_LINES = 500;
@@ -82,6 +84,10 @@ async function main() {
   }
   const policy = await checkViteConfigPolicy({ root, ...VITE_CONFIG_POLICY });
   for (const problem of policy.problems) {
+    problems.add(problem);
+  }
+  const readmePolicy = checkReadmePolicy({ root });
+  for (const problem of readmePolicy.problems) {
     problems.add(problem);
   }
   if (problems.size) {
