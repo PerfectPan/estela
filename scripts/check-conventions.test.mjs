@@ -5,6 +5,7 @@ import { dirname, join, relative } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { checkReadmePolicy } from "../packages/kernel/node_modules/@perfectpan/lint-config/readme-policy/index.js";
 import { checkViteConfigPolicy } from "../packages/kernel/node_modules/@perfectpan/lint-config/vite-config-policy/index.js";
 import { fmt, lint } from "../packages/kernel/node_modules/@perfectpan/lint-config/vite-plus.js";
 import { VITE_CONFIG_POLICY, checkName } from "./check-conventions.mjs";
@@ -89,6 +90,25 @@ describe("VITE_CONFIG_POLICY", () => {
       const drifted = await checkViteConfigPolicy({ root: dir, ...VITE_CONFIG_POLICY, loadConfig });
       assert.ok(drifted.problems.some((p) => p.includes("fmt.semi")));
       assert.ok(drifted.problems.some((p) => p.includes("complexity")));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("README policy", () => {
+  it("accepts the repository README pair", () => {
+    const result = checkReadmePolicy({ root: REPO_ROOT });
+    assert.deepEqual(result.problems, []);
+    assert.deepEqual(result.files, ["README.md", "README.zh-CN.md"]);
+  });
+
+  it("rejects a disallowed top-level ## Privacy heading", () => {
+    const dir = mkdtempSync(join(tmpdir(), "estela-readme-policy-"));
+    try {
+      writeFileSync(join(dir, "README.md"), "# Demo\n\n## Privacy\n\n## Contributing\n\n## License\n");
+      const result = checkReadmePolicy({ root: dir });
+      assert.ok(result.problems.some((p) => p.includes('disallowed "## Privacy"')));
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
